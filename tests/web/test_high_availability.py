@@ -6,6 +6,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect
 import ui_helpers  # noqa: F401  (installs the form-grid sweep; see ui_helpers.py)
+from ui_helpers import sends
 
 from advanced_fixture import STAGE, AdvancedBrowserCase, AdvancedFixture
 
@@ -204,7 +205,8 @@ class HighAvailabilityBrowserTests(AdvancedBrowserCase):
         configured(self.server.state)
         self.server.state["status"]["test"] = None
         self.open()
-        self.page.get_by_role("button", name="Test connection").click()
+        with sends(self.page):
+            self.page.get_by_role("button", name="Test connection").click()
         put = self.server.puts[-1]
         self.assertEqual((put["command"], put["path"]), ("testHaSyncConnection", API + "/test"))
         self.assertEqual(list(put["body"]), ["revision"])
@@ -225,7 +227,8 @@ class HighAvailabilityBrowserTests(AdvancedBrowserCase):
         self.server.state["status"]["sync"] = None
         self.open()
         self.page.on("dialog", lambda d: d.accept())
-        self.page.get_by_role("button", name="Sync now").click()
+        with sends(self.page):
+            self.page.get_by_role("button", name="Sync now").click()
         self.assertEqual(self.server.puts[-1]["command"], "runHaSync")
         expect(self.page.locator("[data-ha-status]")).to_contain_text("Sections sent: 1, 2 KiB")
 

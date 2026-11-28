@@ -17,7 +17,7 @@ from threading import Thread
 
 from playwright.sync_api import expect, sync_playwright
 import ui_helpers  # noqa: F401  (installs the form-grid sweep; see ui_helpers.py)
-from ui_helpers import workspace_mount
+from ui_helpers import signed_in, workspace_mount
 from menu_fixture import with_menu
 
 STAGE = Path(__file__).resolve().parents[2]
@@ -154,6 +154,7 @@ class AdvancedBrowserCase(unittest.TestCase):
         self.page.goto(self.url + path)
         self.page.get_by_label("API key", exact=True).fill("fixture-key")
         self.page.get_by_role("button", name="Sign in").click()
+        signed_in(self.page)
 
     def shot(self, name):
         self.page.screenshot(path=EVIDENCE / f"{self.name}-{name}.png", full_page=False)

@@ -289,7 +289,9 @@ section > form { margin-top: .85rem; max-width: 58rem; }
 section > form > button[type="submit"] { margin-top: .7rem; }
 .rule-editor { margin: .8rem 0; border-block-start: 1px solid var(--line); padding: .35rem 0 .9rem; }
 .rule-editor legend { padding-right: 1rem; font-weight: 650; }
-.rule-fields, .list-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); align-items: baseline; gap: 1rem; }
+/* A rule's fields are form rows in the shared grid (label left, control right); side by side they had no room for either. */
+.rule-fields { display: grid; grid-template-columns: minmax(0, 1fr); }
+.list-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); align-items: baseline; gap: 1rem; }
 .rule-editor details { padding-block: .4rem; }
 .row-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .package-list { list-style: none; padding: 0; }
@@ -327,7 +329,6 @@ section > form > button[type="submit"] { margin-top: .7rem; }
 	#sign-out { margin-left: auto; }
 	th, td { min-width: 5.5rem; }
 	.facts { gap: .8rem 1.5rem; }
-	.rule-fields { gap: .35rem .75rem; }
 }
 
 .api-key-dialog { width: min(34rem, calc(100% - 2rem)); max-height: min(85dvh, 48rem); padding: 1.35rem; border: 1px solid var(--line); border-radius: .55rem; background: var(--surface); color: var(--ink); }

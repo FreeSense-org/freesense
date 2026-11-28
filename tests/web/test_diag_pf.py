@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 import ui_helpers  # noqa: F401  (installs the form-grid sweep; see ui_helpers.py)
-from ui_helpers import workspace_mount
+from ui_helpers import idle, signed_in, until, workspace_mount
 from menu_fixture import with_menu
 
 STAGE = Path(__file__).resolve().parents[2]
@@ -341,9 +341,10 @@ class PfBrowserTests(unittest.TestCase):
         expect(self.field("pfInfo", "view")).to_have_value("interfaces")
         # Automatic refresh reads again and can be paused.
         before = len(self.reads("info"))
-        self.page.wait_for_timeout(3200)
-        self.assertGreater(len(self.reads("info")), before)
+        until(self.page, lambda: len(self.reads("info")) > before)
         self.page.get_by_role("button", name="Pause live updates").click()
+        expect(self.page.get_by_role("button", name="Resume live updates")).to_be_visible()
+        idle(self.page)
         paused = len(self.reads("info"))
         self.page.wait_for_timeout(3000)
         self.assertEqual(len(self.reads("info")), paused)
@@ -521,7 +522,7 @@ class PfBrowserTests(unittest.TestCase):
         self.page.goto(self.url + PAGES["top"])
         self.page.get_by_label("API key", exact=True).fill("fixture-key")
         self.page.get_by_role("button", name="Sign in").click()
-        self.page.wait_for_timeout(600)
+        signed_in(self.page)
         expect(self.page.locator("table")).to_have_count(0)
         self.assertEqual(self.reads("top"), [])
 

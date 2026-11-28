@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import expect
 import ui_helpers  # noqa: F401  (installs the form-grid sweep; see ui_helpers.py)
-from ui_helpers import pick
+from ui_helpers import pick, sends
 
 from advanced_fixture import AdvancedBrowserCase, AdvancedFixture
 
@@ -283,7 +283,8 @@ class PackageBrowserTests(AdvancedBrowserCase):
         expect(self.page.get_by_role("heading", name="Install tool")).to_be_visible()
         expect(self.page.get_by_text("Repository: acme")).to_be_visible()
         expect(self.page.locator("tbody tr")).to_have_text([re.compile("Install.*tool.*3.0.*acme")])
-        self.page.get_by_role("button", name="Install", exact=True).click()
+        with sends(self.page):
+            self.page.get_by_role("button", name="Install", exact=True).click()
         self.assertEqual((self.server.puts[-1]["command"], self.server.puts[-1]["body"]), ("startPackageOperation", {"operation": "install", "name": "tool", "repository": "acme"}))
         expect(self.page.locator("[data-badge=info]")).to_have_text("Running")
         expect(self.page.locator("[data-package-log]")).to_contain_text("Updating FreeSense repository catalogue")
@@ -301,7 +302,8 @@ class PackageBrowserTests(AdvancedBrowserCase):
 
     def test_refresh_package_lists_starts_the_job_and_shows_it(self):
         self.sign_in(BASE + "/available")
-        self.page.get_by_role("button", name="Refresh package lists").click()
+        with sends(self.page):
+            self.page.get_by_role("button", name="Refresh package lists").click()
         self.assertEqual((self.server.puts[-1]["command"], self.server.puts[-1]["body"]), ("refreshPackageRepository", {"repository": ""}))
         expect(self.page.get_by_role("heading", name="Refresh")).to_be_visible()
 
@@ -326,7 +328,8 @@ class PackageBrowserTests(AdvancedBrowserCase):
         self.assertEqual(questions, ["Remove hello and the packages listed?"])
         self.assertEqual([p for p in self.server.puts if p["command"] == "startPackageOperation"], [])
         self.page.once("dialog", lambda d: d.accept())
-        self.page.get_by_role("button", name="Remove", exact=True).click()
+        with sends(self.page):
+            self.page.get_by_role("button", name="Remove", exact=True).click()
         self.assertEqual(self.server.puts[-1]["body"], {"operation": "remove", "name": "hello", "repository": "acme"})
         expect(self.page.locator("[data-package-log]")).to_be_visible()
 
@@ -431,7 +434,8 @@ class PackageBrowserTests(AdvancedBrowserCase):
 
     def test_repository_refresh_runs_as_a_job(self):
         self.sign_in(BASE + "/repositories")
-        self.page.get_by_role("button", name="Refresh the package list of acme").click()
+        with sends(self.page):
+            self.page.get_by_role("button", name="Refresh the package list of acme").click()
         self.assertEqual((self.server.puts[-1]["command"], self.server.puts[-1]["body"]), ("refreshPackageRepository", {"repository": "acme"}))
         expect(self.page.get_by_role("heading", name="Refresh")).to_be_visible()
 

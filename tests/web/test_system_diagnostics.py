@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 import ui_helpers  # noqa: F401  (installs the form-grid sweep; see ui_helpers.py)
-from ui_helpers import workspace_mount
+from ui_helpers import idle, workspace_mount
 from menu_fixture import with_menu
 
 CANDIDATE = Path(__file__).resolve().parents[3]
@@ -349,6 +349,8 @@ class SystemDiagnosticsBrowserTests(unittest.TestCase):
         expect(first).not_to_have_text(shown, timeout=7000)
         self.assertGreater(len(self.reads(ACTIVITY)), before)
         self.page.get_by_role("button", name="Pause live updates", exact=True).click()
+        expect(self.page.get_by_role("button", name="Resume live updates", exact=True)).to_be_visible()
+        idle(self.page)
         settled = len(self.reads(ACTIVITY))
         time.sleep(3.2)
         self.assertEqual(len(self.reads(ACTIVITY)), settled)

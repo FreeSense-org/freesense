@@ -8,11 +8,17 @@ select, so a test names the control by its label whichever it is.
 Importing this module also installs the grid sweep: every page a test opens gets a watcher that checks, on a wide window, that each
 [data-field] row of a form panel (and each repeater) keeps its label and its control in the two shared columns. The first violation
 fails the test when its page closes, so a page that renders one row label-above or off the grid cannot ship unnoticed.
+
+A click returns before the page has done anything about it. A test waits for what the person would see, or with
+`sends` for the server's answer, before it reads the page or the fixture's records; `signed_in` waits for the first page
+after a sign-in. Fixed sleeps are not waits.
 """
+from contextlib import contextmanager
 import os
+import time
 
 from playwright.sync_api import Browser, BrowserContext, Locator, Page
-from playwright.sync_api import LocatorAssertions
+from playwright.sync_api import LocatorAssertions, expect
 
 def workspace_mount(root) -> str:
     """The Docker mount source for the workspace. tools/check.py holds a snapshot volume of the tree (a Windows bind mount costs a
@@ -129,7 +135,87 @@ def _watch(page):
     page.csp_violations = []
     page.on("console", lambda message: page.csp_violations.append(message.text[:200])
             if message.type == "error" and "Content Security Policy" in message.text else None)
+    page.add_init_script(COUNT_FETCHES)
     return page
+
+
+# The fetches under way, counted in the page. Listening to Playwright's request events instead slowed every page load
+# so much on Windows that sign-in timed out.
+COUNT_FETCHES = r"""
+(() => {
+	let open = 0;
+	const real = window.fetch.bind(window);
+	window.fetch = (...args) => { open += 1; return real(...args).finally(() => { open -= 1; }); };
+	Object.defineProperty(window, '__fsOpenFetches', {get: () => open});
+})();
+"""
+
+
+def idle(page, seconds=5.0):
+    """Wait until every fetch the page has started is answered (at most `seconds`).
+
+    The fixture servers record a request when their thread gets to it, which on a busy machine is after the page is gone.
+    """
+    deadline = time.monotonic() + seconds
+    while page.evaluate("window.__fsOpenFetches || 0") and time.monotonic() < deadline:
+        page.wait_for_timeout(10)
+
+
+RENDERED = """() => Promise.race([
+	new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))),
+	new Promise(done => setTimeout(done, 1000))])"""
+
+
+def rendered(page):
+    """Wait for two frames: layout is done and the page's resize and media-query listeners have run."""
+    page.evaluate(RENDERED)
+
+
+_set_viewport_size = Page.set_viewport_size
+
+
+def _resized(self, *args, **kwargs):
+    # The new width reaches the page's listeners with the next frame; a measurement taken before that sees the old layout.
+    _set_viewport_size(self, *args, **kwargs)
+    try:
+        rendered(self)
+    except Exception:
+        pass
+
+
+Page.set_viewport_size = _resized
+
+
+def sends(page):
+    """`with sends(page): click()` returns once the server has answered the change that the action sends."""
+    return page.expect_response(lambda response: response.request.method not in ("GET", "HEAD"))
+
+
+def until(page, condition, seconds=10.0):
+    """Wait for a condition that only the test can see (a record of the fixture server); the browser keeps running."""
+    deadline = time.monotonic() + seconds
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError("the condition did not come true in time")
+        page.wait_for_timeout(20)
+
+
+@contextmanager
+def renders_again(page):
+    """`with renders_again(page): click()` returns once the page has been built anew (a save or Refresh) and has loaded.
+
+    Without it the next step can act on the old forms a moment before they are replaced.
+    """
+    page.evaluate("() => { const old = document.querySelector('#content > *'); if (old) old.dataset.stale = ''; }")
+    yield
+    expect(page.locator("#content > [data-stale]")).to_have_count(0)
+    expect(page.locator("#content[data-loading]")).to_have_count(0)
+
+
+def signed_in(page):
+    """Wait for the shell of a successful sign-in and for its first page (loaded or refused)."""
+    expect(page.locator("html[data-signed-in]")).to_have_count(1)
+    expect(page.locator("#content[data-loading]")).to_have_count(0)
 
 
 def _watched_new_page(self, *args, **kwargs):
@@ -143,7 +229,15 @@ def _watched_context_page(self, *args, **kwargs):
 def _checked_close(self, *args, **kwargs):
     problems = []
     try:
+        if not self.is_closed():
+            # The sweep judges a finished page: no stylesheet or data still on its way. That also keeps a late request out of
+            # the next test's records.
+            idle(self)
+    except Exception:
+        pass
+    try:
         if not self.is_closed() and self.url.startswith("http"):
+            rendered(self)
             problems = self.evaluate("window.__fsGrid ? window.__fsGrid() : []")
     except Exception:
         problems = []

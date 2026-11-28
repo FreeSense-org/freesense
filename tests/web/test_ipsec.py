@@ -8,6 +8,7 @@ import unittest
 
 from playwright.sync_api import expect
 import ui_helpers  # noqa: F401  (installs the form-grid sweep; see ui_helpers.py)
+from ui_helpers import sends
 
 from advanced_fixture import AdvancedBrowserCase, AdvancedFixture
 
@@ -264,13 +265,14 @@ class IpsecBrowserTests(AdvancedBrowserCase):
 
     def test_toggle_phase1(self):
         self.sign_in(TUNNELS)
-        self.page.get_by_role("row", name="Site A").get_by_role("button", name="Disable").click()
+        with sends(self.page):
+            self.page.get_by_role("row", name="Site A").get_by_role("button", name="Disable").click()
         put = self.server.puts[-1]
         self.assertEqual((put["command"], put["body"]["action"], put["body"]["target"]), ("ipsecTunnelAction", "toggle-phase1", "1"))
 
     def test_mobile_clients_conditional_rows(self):
         self.sign_in(MOBILE)
-        expect(self.page.get_by_role("heading", name="Mobile Clients", exact=True)).to_be_visible()
+        expect(self.page.locator("#content").get_by_role("heading", name="Mobile Clients", exact=True)).to_be_visible()
         expect(self.page.get_by_label("Network", exact=True)).to_have_value("10.7.200.0")
         self.page.get_by_text("DNS", exact=True).first.click()
         expect(self.page.get_by_label("Default domain", exact=True)).to_be_hidden()
@@ -278,7 +280,8 @@ class IpsecBrowserTests(AdvancedBrowserCase):
         expect(self.page.get_by_label("Default domain", exact=True)).to_be_visible()
         self.page.get_by_label("Default domain", exact=True).fill("example.test")
         self.shot("mobile")
-        self.page.get_by_role("button", name="Save", exact=True).click()
+        with sends(self.page):
+            self.page.get_by_role("button", name="Save", exact=True).click()
         body = self.server.puts[-1]["body"]
         self.assertEqual((body["dns_domain_enable"], body["dns_domain"], body["user_source"]), (True, "example.test", ["Local Database"]))
 
@@ -295,7 +298,8 @@ class IpsecBrowserTests(AdvancedBrowserCase):
         dialog.get_by_label("Identifier", exact=True).fill("carol")
         dialog.get_by_label("Pre-Shared Key", exact=True).fill("carol-secret")
         self.shot("keys")
-        dialog.get_by_role("button", name="Save", exact=True).click()
+        with sends(self.page):
+            dialog.get_by_role("button", name="Save", exact=True).click()
         body = self.server.puts[-1]["body"]
         self.assertEqual((body["ident"], body["type"], body["psk"], body["id"]), ("carol", "EAP", "carol-secret", ""))
 
@@ -304,7 +308,8 @@ class IpsecBrowserTests(AdvancedBrowserCase):
         expect(self.page.get_by_label("IPsec Filter Mode", exact=True)).to_have_value("enc")
         self.page.get_by_label("Configure Unique IDs as", exact=True).select_option("keep")
         self.shot("advanced")
-        self.page.get_by_role("button", name="Save", exact=True).click()
+        with sends(self.page):
+            self.page.get_by_role("button", name="Save", exact=True).click()
         body = self.server.puts[-1]["body"]
         self.assertEqual((body["uniqueids"], body["autoexcludelanaddress"], body["logging"]["ike"]), ("keep", True, "1"))
 

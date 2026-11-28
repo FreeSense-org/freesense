@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from playwright.sync_api import expect, sync_playwright
 import ui_helpers  # noqa: F401  (installs the form-grid sweep; see ui_helpers.py)
+from ui_helpers import renders_again, sends
 from menu_fixture import with_menu
 
 SRC = Path(__file__).resolve().parents[2] / "src/usr/local"
@@ -457,7 +458,8 @@ class WebShellTests(unittest.TestCase):
         self.assertEqual([r["action"] for r in values["rules"]], ["block", "pass"])
         self.assertEqual(values["rules"][1]["id"], RULE["id"])
         self.page.get_by_role("combobox", name="NAT mode", exact=True).select_option("automatic")
-        with self.page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("outbound-mode")):
+        with renders_again(self.page), self.page.expect_response(
+                lambda r: r.request.method == "PUT" and r.url.endswith("outbound-mode")):
             self.page.get_by_role("button", name="Save NAT mode").click()
         self.assertEqual(self.server.puts[-1][-1], {"mode": "automatic", "revision": REV})
         upload = self.page.get_by_label("JSON rules file")
@@ -497,7 +499,7 @@ class WebShellTests(unittest.TestCase):
         button.click()
         self.assertFalse(self.server.puts)
         self.page.once("dialog", lambda dialog: dialog.accept())
-        with self.page.expect_response(lambda r: r.request.method == "PUT"):
+        with renders_again(self.page), sends(self.page):
             button.click()
         self.assertEqual(self.server.puts[-1][-1], {"revision": REV, "filename": "boot.txt"})
         self.assertEqual(self.server.puts[-1][0], "package.tftp.remove")
@@ -506,7 +508,7 @@ class WebShellTests(unittest.TestCase):
         data = b"\x00\xff\x81binary\r\n"
         pick.set_input_files([{"name": "new.bin", "mimeType": "application/octet-stream", "buffer": data},
                               {"name": "second.bin", "mimeType": "application/octet-stream", "buffer": b"\x81\xff"}])
-        with self.page.expect_response(lambda response: response.url.endswith("/files/upload")):
+        with renders_again(self.page), self.page.expect_response(lambda response: response.url.endswith("/files/upload")):
             upload.get_by_role("button", name="Upload file").click()
         self.assertEqual(self.server.puts[-1][-1]["file[]"], [("new.bin", data), ("second.bin", b"\x81\xff")])
         pick.set_input_files({"name": "boot.txt", "mimeType": "application/octet-stream", "buffer": b""})
@@ -756,18 +758,20 @@ class WebShellTests(unittest.TestCase):
         protocol.select_option("icmp")
         expect(code(1)).to_have_value("8")
         expect(code(2)).to_have_value("0")
-        with self.page.expect_response(lambda r: r.request.method == "PUT"):
+        with renders_again(self.page), self.page.expect_response(lambda r: r.request.method == "PUT"):
             save.click()
         expected = {**RULE, "protocol": "icmp", "icmp_types": [8, 0]}
         self.assertEqual(self.server.puts[-1][-1]["rules"], [expected])
         self.server.writable = False
-        self.page.get_by_role("button", name="Refresh").click()
+        with renders_again(self.page):
+            self.page.get_by_role("button", name="Refresh").click()
         expect(self.page.get_by_text("icmp · types 8, 0", exact=True)).to_be_visible()
         self.server.writable = True
-        self.page.get_by_role("button", name="Refresh").click()
+        with renders_again(self.page):
+            self.page.get_by_role("button", name="Refresh").click()
         for _ in range(2):
             types.get_by_role("button", name="Remove", exact=True).first.click()
-        with self.page.expect_response(lambda r: r.request.method == "PUT"):
+        with renders_again(self.page), self.page.expect_response(lambda r: r.request.method == "PUT"):
             save.click()
         self.assertEqual(self.server.puts[-1][-1]["rules"], [{**RULE, "protocol": "icmp"}])
         count = len(self.server.puts)

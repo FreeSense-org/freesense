@@ -471,7 +471,9 @@ class DashboardBrowserTests(AdvancedBrowserCase):
         dialog.get_by_role("button", name="Cancel", exact=True).click()
         expect(dialog).to_have_count(0)
         self.item(self.menu("Interfaces"), "Settings…").click()
+        expect(dialog).to_be_visible()
         self.page.keyboard.press("Escape")
+        expect(dialog).to_have_count(0)
         expect(self.card("Interfaces").get_by_role("button", name="Options for Interfaces")).to_be_focused()
         self.assertEqual(len(self.saved()), saves)
         # Traffic: interface and window.
@@ -573,7 +575,7 @@ class DashboardBrowserTests(AdvancedBrowserCase):
                 self.page.wait_for_timeout(200)
                 self.page.screenshot(path=SHOTS / f"widget-menu-{mode}-{nav}.png")
                 self.item(self.card("Interfaces"), "Settings…").click()
-                self.page.wait_for_timeout(200)
+                expect(self.page.get_by_role("dialog", name="Interfaces settings")).to_be_visible()
                 self.page.screenshot(path=SHOTS / f"widget-settings-{mode}-{nav}.png")
                 self.page.keyboard.press("Escape")
                 self.item(self.menu("DHCP leases"), "Collapse").click()

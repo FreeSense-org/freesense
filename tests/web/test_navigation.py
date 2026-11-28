@@ -292,7 +292,7 @@ class NavigationBrowserTests(AdvancedBrowserCase):
         self.page.evaluate("() => { document.documentElement.dataset.nav = 'side'; }")
         expect(self.page.locator(".shell-submenu").first).to_be_hidden()
         self.page.set_viewport_size({"width": 390, "height": 844})
-        self.assertEqual(self.page.evaluate("getComputedStyle(document.querySelector('.shell-panel-head')).display"), "none")
+        expect(self.page.locator(".shell-panel-head").first).to_have_css("display", "none")
 
     def test_top_menu_opens_one_wide_panel_with_filter_and_columns(self):
         panel = self.open_top()
