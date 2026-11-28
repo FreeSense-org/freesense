@@ -1,0 +1,60 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Config\JsonInput;
+use FreeSense\Network\VirtualIp\VirtualIps;
+use FreeSense\Network\VirtualIp\VirtualIpService;
+use FreeSense\System\LocalAdministrator;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+
+$command = $argv[1] ?? '';
+if ((['list'=>2, 'replace'=>3, 'apply'=>3, 'rollback'=>3, 'status'=>2, 'start4'=>2, 'start6'=>2][$command] ?? 0) !== $argc) {
+	fwrite(STDERR, "Usage: freesense-vip list | replace REVISION < aliases.json | apply REVISION | status | rollback ACTIVE | start4 | start6\n");
+	exit(64);
+}
+set_error_handler(static function (): never {
+	throw new RuntimeException('Cannot access the virtual IP configuration.');
+}, E_WARNING);
+try {
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	if ($command === 'list') {
+		$result = $store->withLockedDocument(VirtualIps::draft(...));
+	} elseif ($command === 'replace') {
+		$limit = 65536;
+		$json = stream_get_contents(STDIN, $limit + 1);
+		$rows = $json === false ? null : JsonInput::decode($json, $limit);
+		if (!is_array($rows) || count($rows) > VirtualIps::MAX) {
+			throw new InvalidArgumentException('Expected a bounded JSON list of virtual IP objects.');
+		}
+		foreach ($rows as &$row) {
+			if (!$row instanceof stdClass) {
+				throw new InvalidArgumentException('Each virtual IP must be a JSON object.');
+			}
+			$row = get_object_vars($row);
+		}
+		unset($row);
+		$result = $store->editDocument(fn (DOMDocument $doc): array => VirtualIps::replace($doc, $argv[2], $rows));
+	} else {
+		LocalAdministrator::requireFreeBsd();
+		$service = new VirtualIpService($store);
+		$result = $store->withLockedDocument(fn (DOMDocument $doc): array => match ($command) {
+			'status' => $service->status(),
+			'start4', 'start6' => $service->start($doc, $command === 'start4' ? 4 : 6),
+			default => $service->apply($doc, $argv[2], $command === 'rollback'),
+		});
+	}
+	$output = json_encode($result, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+	if (fwrite(STDOUT, $output) !== strlen($output)) {
+		throw new RuntimeException('Cannot write the virtual IP result.');
+	}
+} catch (DomainException $error) {
+	fwrite(STDERR, $error->getMessage() . "\n");
+	exit(75);
+} catch (Throwable $error) {
+	$message = $error instanceof InvalidArgumentException || $error::class === RuntimeException::class ? $error->getMessage() : 'Cannot complete the virtual IP command.';
+	fwrite(STDERR, $message . "\n");
+	exit(1);
+}

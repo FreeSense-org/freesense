@@ -1,0 +1,87 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Network\Ppp\PppLink;
+use FreeSense\Network\Ppp\PppResetSchedule;
+use FreeSense\Vpn\PppServer\PppServers;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+
+/*
+ * PPP links and servers (mpd5). Boot and operators: start | configure ROLE | stop ROLE | servers | status | reset DEVICE.
+ * mpd5 hooks (through /usr/local/libexec/freesense-ppp-*): linkup ARGS... | linkdown ARGS... | session poes|l2tps up|down ARGS...
+ */
+$command = $argv[1] ?? '';
+$usage = "Usage: freesense-ppp start | configure ROLE | stop ROLE | servers | status | reset DEVICE | linkup ARGS | linkdown ARGS | session KIND up|down ARGS\n";
+if (!in_array($command, ['start', 'configure', 'stop', 'servers', 'status', 'reset', 'linkup', 'linkdown', 'session'], true)
+	|| (in_array($command, ['configure', 'stop', 'reset'], true) && $argc !== 3) || (in_array($command, ['start', 'servers', 'status'], true) && $argc !== 2)
+	|| (in_array($command, ['linkup', 'linkdown'], true) && ($argc < 4 || $argc > 12)) || ($command === 'session' && ($argc < 6 || $argc > 14))) {
+	fwrite(STDERR, $usage);
+	exit(64);
+}
+if (posix_geteuid() !== 0) {
+	fwrite(STDERR, "freesense-ppp must run as root.\n");
+	exit(77);
+}
+openlog('freesense-ppp', LOG_PID, LOG_DAEMON);
+try {
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	$link = new PppLink();
+	$servers = new PppServers();
+	$result = $store->withLockedDocument(function (DOMDocument $doc) use ($command, $argv, $link, $servers): mixed {
+		switch ($command) {
+			case 'start':
+				$out = [];
+				foreach (PppLink::roles($doc) as $role) {
+					try {
+						$out[] = $link->configure($doc, $role);
+					} catch (Throwable $error) {
+						$out[] = "$role: " . $error->getMessage();
+						syslog(LOG_ERR, "PPP link of $role did not start: " . $error->getMessage());
+					}
+				}
+				(new PppResetSchedule())->write($doc);
+				return [...$out, ...$servers->apply($doc)];
+			case 'configure':
+				$message = $link->configure($doc, $argv[2]);
+				(new PppResetSchedule())->write($doc);
+				return $message;
+			case 'stop':
+				$link->stop($argv[2]);
+				return "Stopped the PPP link of {$argv[2]}.";
+			case 'servers':
+				return $servers->apply($doc);
+			case 'status':
+				return ['links' => $link->status($doc), 'servers' => $servers->status($doc)];
+			case 'reset':
+				$role = \FreeSense\Network\Ppp\PppLinks::role($doc, $argv[2]) ?? throw new InvalidArgumentException('The PPP device is not assigned.');
+				$link->stop($role);
+				syslog(LOG_NOTICE, "PPPoE periodic reset executed on $role");
+				return $link->configure($doc, $role);
+			case 'linkup':
+			case 'linkdown':
+				$args = array_slice($argv, 2);
+				$message = $command === 'linkup' ? $link->linkUp($doc, $args) : $link->linkDown($doc, $args);
+				// Followers run after the lock is released (they take it themselves).
+				return ['message' => $message, 'followers' => PppLink::routingFollowers($doc, $args[0], $args[1] ?? '')];
+			default:
+				$servers->session($argv[2], $argv[3] === 'up', array_slice($argv, 4));
+				return ['message' => 'Session recorded.', 'followers' => $argv[3] === 'up' ? PppServers::sessionFollowers($doc, $argv[2], $argv[4] ?? '') : []];
+		}
+	});
+	if (in_array($command, ['linkup', 'linkdown', 'session'], true) && is_array($result) && in_array(true, $result['followers'] ?? [], true)) {
+		$result['refreshed'] = $link->refreshRouting($result['followers']);
+	}
+	$output = json_encode($result, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+	fwrite(STDOUT, $output);
+} catch (DomainException $error) {
+	fwrite(STDERR, $error->getMessage() . "\n");
+	exit(75);
+} catch (Throwable $error) {
+	$message = $error instanceof InvalidArgumentException || $error::class === RuntimeException::class ? $error->getMessage() : 'Cannot complete the PPP command.';
+	syslog(LOG_ERR, $message);
+	fwrite(STDERR, $message . "\n");
+	exit(1);
+}

@@ -1,0 +1,152 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+/* Inspect, edit and check the configured policy through the local administrator CLI. */
+
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Firewall\Nat\OneToOneMappings;
+use FreeSense\Firewall\Nat\OutboundNat;
+use FreeSense\Firewall\Nat\OutboundMappings;
+use FreeSense\Config\JsonInput;
+use FreeSense\Firewall\Activation\FsFilterSyntax;
+use FreeSense\Firewall\GatewayRuleRoutes;
+use FreeSense\Firewall\Activation\PolicyActivation;
+use FreeSense\Firewall\RuleListJson;
+use FreeSense\Firewall\Activation\SavedCandidate;
+use FreeSense\Firewall\Activation\StoredPolicy;
+use FreeSense\System\LocalAdministrator;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+
+$verb = $argv[1] ?? '';
+$counts = ['preview' => 2, 'list' => 2, 'save' => 3, 'preview-saved' => 2, 'check' => 2, 'nat' => 2, 'nat-set' => 4, 'nat-mappings' => 2, 'nat-replace' => 3,
+	'one-to-one' => 2, 'one-to-one-replace' => 3,
+	'refresh-hostnames' => 2, 'poll-hostnames' => 2, 'schedule-hostnames' => 2, 'reconcile-gateways' => 2, 'status' => 2, 'apply' => 3, 'rollback' => 3, 'recover' => 2];
+if (($counts[$verb] ?? 0) !== $argc) {
+	fwrite(STDERR, "Usage: freesense-firewall preview|list|save REVISION|preview-saved|check|nat|nat-set REVISION MODE"
+		. "|nat-mappings|nat-replace REVISION|one-to-one|one-to-one-replace REVISION|status|apply CHECKED_SHA256|rollback ACTIVE_SHA256|recover|reconcile-gateways|refresh-hostnames|poll-hostnames|schedule-hostnames\n");
+	exit(64);
+}
+// PHP stream warnings can contain private configuration paths.
+set_error_handler(static function (): never {
+	throw new RuntimeException('Firewall operation failed.');
+}, E_WARNING);
+$problem = 'Cannot read the firewall input.';
+try {
+	if ($verb === 'preview' || $verb === 'save') {
+		$json = stream_get_contents(STDIN, RuleListJson::MAX_BYTES + 1);
+		if ($json === false) {
+			throw new RuntimeException($problem);
+		}
+		$input = RuleListJson::decode($json);
+	}
+	$problem = 'Cannot read a valid fresh-install configuration.';
+	$directory = getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense';
+	$store = new ConfigurationStore($directory);
+	switch ($verb) {
+		case 'schedule-hostnames':
+			LocalAdministrator::requireFreeBsd();
+			$activation = PolicyActivation::forStore($store);
+			\FreeSense\Dns\ResolutionSchedule::minute(static function () use ($activation): ?int {
+				$next = null;
+				$activation->reconcileHostnames(static function (int $interval, array $sources) use (&$next): bool {
+					return \FreeSense\Firewall\Aliases\HostnameAliasTimer::due($interval, $sources, $next);
+				});
+				return $next;
+			});
+			$result = ['scheduled'=>true];
+			break;
+		case 'poll-hostnames':
+		case 'refresh-hostnames':
+			LocalAdministrator::requireFreeBsd();
+			$result = ['active_sha256'=>PolicyActivation::forStore($store)->reconcileHostnames(
+				$verb === 'poll-hostnames' ? \FreeSense\Firewall\Aliases\HostnameAliasTimer::due(...) : null)];
+			break;
+		case 'reconcile-gateways':
+			LocalAdministrator::requireFreeBsd();
+			$result = ['active_sha256'=>PolicyActivation::forStore($store)->reconcileGateways()];
+			break;
+		case 'status':
+		case 'apply':
+		case 'rollback':
+		case 'recover':
+			LocalAdministrator::requireFreeBsd();
+			$problem = 'Could not reconcile the native firewall generation.';
+			$activation = PolicyActivation::forStore($store);
+			$result = match ($verb) {
+				'status' => $activation->status(),
+				'apply' => ['active_sha256' => $activation->apply($argv[2])],
+				'rollback' => ['active_sha256' => $activation->rollback($argv[2])],
+				'recover' => ['active_sha256' => $activation->recover()],
+			};
+			break;
+		case 'list':
+			$result = (new StoredPolicy($store))->read();
+			break;
+		case 'save':
+			$problem = 'Could not save the firewall policy.';
+			$result = (new StoredPolicy($store))->replace($argv[2], $input);
+			break;
+		case 'preview':
+			$output = $store->withLockedDocument(static fn(DOMDocument $doc): string =>
+				SavedCandidate::previewRules($doc,$input,selectGroups: GatewayRuleRoutes::observer($store)));
+			break;
+		case 'nat':
+			$result = array_diff_key(OutboundMappings::draft($store->document()), ['mappings' => true]);
+			break;
+		case 'nat-set':
+			$problem = 'Could not save outbound NAT.';
+			$result = OutboundNat::change($store, $argv[2], $argv[3]);
+			break;
+		case 'one-to-one':
+			$result = OneToOneMappings::draft($store->document());
+			break;
+		case 'nat-mappings':
+			$result = OutboundMappings::draft($store->document());
+			break;
+		case 'nat-replace':
+		case 'one-to-one-replace':
+			$json = stream_get_contents(STDIN, 65537);
+			$rows = is_string($json) ? JsonInput::decode($json, 65536) : null;
+			if (!is_array($rows) || count($rows) > ($verb === 'nat-replace' ? OutboundMappings::MAX : OneToOneMappings::MAX)) {
+				throw new InvalidArgumentException('Submit a bounded JSON list of mappings.');
+			}
+			$rows = array_map(static fn(mixed $row): array => $row instanceof stdClass ? get_object_vars($row)
+				: throw new InvalidArgumentException('Each mapping must be a JSON object.'), $rows);
+			$result = $store->editDocument(static fn(DOMDocument $doc): array =>
+				$verb === 'nat-replace' ? OutboundMappings::save($doc, $argv[2], OutboundNat::mode($doc), $rows)
+					: OneToOneMappings::replace($doc, $argv[2], $rows));
+			break;
+		case 'preview-saved':
+		case 'check':
+			// Read policy and interface bindings from the same atomic configuration snapshot.
+			$candidate = $store->withLockedDocument(static fn(DOMDocument $doc): SavedCandidate =>
+				SavedCandidate::fromDocument($doc,selectGroups: GatewayRuleRoutes::observer($store)));
+			$output = $candidate->text;
+			if ($verb === 'check') {
+				$problem = 'Could not invoke the native FreeBSD PF parser.';
+				$diagnostic = (new FsFilterSyntax())->diagnostic($output);
+				if ($diagnostic !== null) {
+					throw new InvalidArgumentException("PF parser check failed: $diagnostic");
+				}
+				$result = ['revision' => $candidate->ruleRevision, 'nat_revision' => $candidate->natRevision,
+					'candidate_sha256' => hash('sha256', $output), 'syntax' => 'ok'];
+			}
+			break;
+	}
+	if (isset($result)) {
+		$output = json_encode($result, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+	}
+	$problem = 'Could not write the firewall command result.';
+	if (fwrite(STDOUT, $output) !== strlen($output)) {
+		throw new RuntimeException($problem);
+	}
+} catch (DomainException $conflict) {
+	fwrite(STDERR, $conflict->getMessage() . "\n");
+	exit(75);
+} catch (Throwable $error) {
+	$message = $error instanceof InvalidArgumentException ? $error->getMessage() : $problem;
+	fwrite(STDERR, "Firewall $verb failed: $message\n");
+	exit(1);
+}

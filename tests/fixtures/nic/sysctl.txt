@@ -1,0 +1,40 @@
+dev.em.0.%desc=Intel(R) Legacy PRO/1000 MT 82545EM (Copper)
+dev.em.0.%driver=em
+dev.em.0.%pnpinfo=vendor=0x8086 device=0x100f subvendor=0x15ad subdevice=0x0750 class=0x020000
+dev.em.0.%location=slot=17 function=0 dbsf=pci0:0:17:0 handle=\_SB_.PCI0.P2P0
+dev.em.0.fc=3
+dev.em.0.enable_aim=1
+dev.em.0.iflib.override_nrxqs=0
+dev.em.0.iflib.override_ntxqs=0
+dev.em.0.iflib.override_nrxds=0
+dev.em.0.iflib.override_ntxds=0
+dev.em.0.iflib.tx_abdicate=0
+dev.em.0.iflib.driver_version=7.7.8-fbsd
+dev.em.0.iflib.allocated_msix_vectors=1
+dev.em.0.iflib.rxq0.cpu=0
+dev.em.0.iflib.txq0.r_drops=0
+dev.em.0.iflib.txq0.no_desc_avail=0
+dev.em.0.dropped=0
+dev.em.0.rx_overruns=1
+dev.em.0.mac_stats.missed_packets=2
+dev.ix.0.%desc=Intel(R) X550-T2
+dev.ix.0.%driver=ix
+dev.ix.0.%pnpinfo=vendor=0x8086 device=0x1563 subvendor=0x15d9 subdevice=0x1563 class=0x020000
+dev.ix.0.%location=slot=0 function=0 dbsf=pci0:5:0:0
+dev.ix.0.fc=3
+dev.ix.0.enable_aim=1
+dev.ix.0.iflib.override_nrxqs=0
+dev.ix.0.iflib.override_ntxqs=0
+dev.ix.0.iflib.override_nrxds=0
+dev.ix.0.iflib.override_ntxds=0
+dev.ix.0.iflib.tx_abdicate=0
+dev.ix.0.iflib.driver_version=5.0.1-k
+dev.ix.0.iflib.allocated_msix_vectors=5
+dev.ix.0.iflib.rxq0.cpu=0
+dev.ix.0.iflib.rxq1.cpu=1
+dev.ix.0.iflib.txq0.r_drops=3
+dev.ix.0.iflib.txq1.r_drops=4
+dev.ix.0.iflib.txq0.no_desc_avail=0
+dev.ix.0.dropped=7
+dev.ix.0.mac_stats.missed_packets=5
+dev.ix.0.mac_stats.recv_no_buff=0

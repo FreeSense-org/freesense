@@ -1,0 +1,31 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# PROVIDE: freesense_ra
+# REQUIRE: freesense_ipv6 freesense_config
+# BEFORE: LOGIN
+# KEYWORD: shutdown
+# shellcheck source=/dev/null
+. /etc/rc.subr
+name=freesense_ra
+# shellcheck disable=SC2034
+rcvar=freesense_ra_enable
+# shellcheck disable=SC2034
+freesense_ra_svcj=NO
+# shellcheck disable=SC2034
+start_cmd=freesense_ra_start
+# shellcheck disable=SC2034
+stop_cmd='/usr/local/sbin/freesense-ra stop'
+# shellcheck disable=SC2034
+status_cmd='/usr/local/sbin/freesense-ra status'
+freesense_ra_start() {
+	if checkyesno rtadvd_enable || checkyesno radvd_enable; then
+		warn "Disable the competing rtadvd or radvd service before starting FreeSense router advertisements."
+		return 1
+	fi
+	/usr/local/sbin/freesense-ra start
+}
+load_rc_config "$name"
+# On by default: the command does nothing unless the configuration enables the service (1.2 started it at boot).
+: "${freesense_ra_enable:=YES}"
+: "${radvd_enable:=NO}"
+run_rc_command "$1"

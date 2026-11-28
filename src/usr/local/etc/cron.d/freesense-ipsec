@@ -1,0 +1,2 @@
+# IPsec keep-alive ping hosts, keep alive and host-name peer re-resolution (each job keeps its own 1.2 interval).
+* * * * * root /usr/local/sbin/freesense-ipsec monitor >/dev/null 2>&1

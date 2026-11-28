@@ -1,0 +1,22 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# Writes /var/etc/ntpd.conf and /etc/rc.conf.d/ntpd from the saved NTP settings before base rc.d/ntpd reads them.
+# PROVIDE: freesense_ntpd
+# REQUIRE: freesense_config netif
+# BEFORE: ntpd
+# KEYWORD: nojail
+
+# shellcheck source=/dev/null
+. /etc/rc.subr
+name=freesense_ntpd
+# shellcheck disable=SC2034
+rcvar=freesense_ntpd_enable
+# shellcheck disable=SC2034
+freesense_ntpd_svcj=NO
+# shellcheck disable=SC2034
+start_cmd='/usr/local/sbin/freesense-ntp render >/dev/null'
+# shellcheck disable=SC2034
+stop_cmd=':'
+load_rc_config "$name"
+: "${freesense_ntpd_enable:=YES}"
+run_rc_command "$1"

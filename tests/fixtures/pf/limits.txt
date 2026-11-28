@@ -1,0 +1,6 @@
+states        hard limit   100000
+src-nodes     hard limit    10000
+frags         hard limit     5000
+table-entries hard limit   200000
+anchors       hard limit      512
+eth-anchors   hard limit      512

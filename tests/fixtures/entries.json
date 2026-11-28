@@ -1,0 +1,391 @@
+[
+    {
+        "name": "wan",
+        "description": "WAN",
+        "device": "igc0",
+        "port": "igc0",
+        "kind": "ethernet",
+        "enabled": true,
+        "link": {
+            "state": "up",
+            "status": "active",
+            "media": "Ethernet autoselect (2500Base-T <full-duplex>)",
+            "kind": "ethernet",
+            "selected": "autoselect",
+            "active": "2500Base-T <full-duplex>",
+            "autoneg": true,
+            "speed_mbps": 2500,
+            "duplex": "full",
+            "flowcontrol": null
+        },
+        "mac": "00:0c:29:aa:bb:01",
+        "vendor": "",
+        "mtu": 1500,
+        "ipv4": [
+            {
+                "address": "203.0.113.10",
+                "prefix": 24
+            }
+        ],
+        "ipv6": [
+            {
+                "address": "fe80::20c:29ff:feaa:bb01",
+                "prefix": 64,
+                "scope": "link",
+                "flags": []
+            },
+            {
+                "address": "2001:db8:10::10",
+                "prefix": 64,
+                "scope": "global",
+                "flags": []
+            },
+            {
+                "address": "2001:db8:10::99",
+                "prefix": 64,
+                "scope": "global",
+                "flags": [
+                    "deprecated",
+                    "autoconf"
+                ]
+            }
+        ],
+        "addressing": {
+            "ipv4": "dhcp",
+            "ipv6": "dhcp6"
+        },
+        "gateway": {
+            "ipv4": "",
+            "ipv6": ""
+        },
+        "vlan": null,
+        "lagg": null,
+        "groups": [],
+        "hardware": null,
+        "counters": {
+            "in_bytes": null,
+            "out_bytes": null,
+            "in_packets": null,
+            "out_packets": null,
+            "in_errors": null,
+            "out_errors": null,
+            "in_drops": null,
+            "out_drops": null,
+            "collisions": null
+        },
+        "dhcp6": {
+            "mode": "dhcp6",
+            "state": "waiting",
+            "addresses": [],
+            "prefixes": [],
+            "delegated": null,
+            "dns": [],
+            "router": null,
+            "updated": null
+        },
+        "ppp": null
+    },
+    {
+        "name": "opt1",
+        "description": "Office <WiFi>",
+        "device": "ath0_wlan0",
+        "port": "ath0_wlan0",
+        "kind": "wireless",
+        "enabled": true,
+        "link": {
+            "state": "up",
+            "status": "running",
+            "media": "IEEE 802.11 Wireless Ethernet autoselect mode 11ng <hostap>",
+            "kind": "wireless",
+            "selected": "autoselect mode 11ng <hostap>",
+            "active": "",
+            "autoneg": true,
+            "speed_mbps": null,
+            "duplex": null,
+            "flowcontrol": null
+        },
+        "mac": "04:f0:21:00:00:01",
+        "vendor": "",
+        "mtu": 1500,
+        "ipv4": [],
+        "ipv6": [],
+        "addressing": {
+            "ipv4": "none",
+            "ipv6": "none"
+        },
+        "gateway": {
+            "ipv4": "",
+            "ipv6": ""
+        },
+        "vlan": null,
+        "lagg": null,
+        "groups": [
+            "wlan"
+        ],
+        "hardware": null,
+        "counters": {
+            "in_bytes": null,
+            "out_bytes": null,
+            "in_packets": null,
+            "out_packets": null,
+            "in_errors": null,
+            "out_errors": null,
+            "in_drops": null,
+            "out_drops": null,
+            "collisions": null
+        },
+        "dhcp6": null,
+        "ppp": null
+    },
+    {
+        "name": "lan",
+        "description": "LAN",
+        "device": "igc1.10",
+        "port": "igc1.10",
+        "kind": "vlan",
+        "enabled": false,
+        "link": {
+            "state": "up",
+            "status": "active",
+            "media": "Ethernet autoselect (1000baseT <full-duplex>)",
+            "kind": "ethernet",
+            "selected": "autoselect",
+            "active": "1000baseT <full-duplex>",
+            "autoneg": true,
+            "speed_mbps": 1000,
+            "duplex": "full",
+            "flowcontrol": null
+        },
+        "mac": "00:0c:29:aa:bb:02",
+        "vendor": "",
+        "mtu": 1500,
+        "ipv4": [
+            {
+                "address": "10.10.0.1",
+                "prefix": 24
+            }
+        ],
+        "ipv6": [],
+        "addressing": {
+            "ipv4": "static",
+            "ipv6": "none"
+        },
+        "gateway": {
+            "ipv4": "",
+            "ipv6": ""
+        },
+        "vlan": {
+            "tag": 10,
+            "proto": "802.1q",
+            "pcp": 0,
+            "parent": "igc1"
+        },
+        "lagg": null,
+        "groups": [
+            "vlan"
+        ],
+        "hardware": null,
+        "counters": {
+            "in_bytes": null,
+            "out_bytes": null,
+            "in_packets": null,
+            "out_packets": null,
+            "in_errors": null,
+            "out_errors": null,
+            "in_drops": null,
+            "out_drops": null,
+            "collisions": null
+        },
+        "dhcp6": null,
+        "ppp": null
+    },
+    {
+        "name": "opt2",
+        "description": "Uplink",
+        "device": "pppoe0",
+        "port": "igc2",
+        "kind": "ppp",
+        "enabled": false,
+        "link": {
+            "state": "up",
+            "status": "no carrier",
+            "media": "Ethernet autoselect",
+            "kind": "ethernet",
+            "selected": "autoselect",
+            "active": "",
+            "autoneg": true,
+            "speed_mbps": null,
+            "duplex": null,
+            "flowcontrol": null
+        },
+        "mac": "00:0c:29:aa:bb:03",
+        "vendor": "",
+        "mtu": 1492,
+        "ipv4": [
+            {
+                "address": "198.51.100.7",
+                "prefix": 32
+            }
+        ],
+        "ipv6": [],
+        "addressing": {
+            "ipv4": "pppoe",
+            "ipv6": "none"
+        },
+        "gateway": {
+            "ipv4": "",
+            "ipv6": ""
+        },
+        "vlan": null,
+        "lagg": null,
+        "groups": [],
+        "hardware": null,
+        "counters": {
+            "in_bytes": null,
+            "out_bytes": null,
+            "in_packets": null,
+            "out_packets": null,
+            "in_errors": null,
+            "out_errors": null,
+            "in_drops": null,
+            "out_drops": null,
+            "collisions": null
+        },
+        "dhcp6": null,
+        "ppp": {
+            "mode": "pppoe",
+            "state": "down",
+            "since": null,
+            "uptime": null,
+            "total": null,
+            "local": null,
+            "remote": null
+        }
+    },
+    {
+        "name": "opt3",
+        "description": "Bundle",
+        "device": "lagg0",
+        "port": "lagg0",
+        "kind": "lagg",
+        "enabled": false,
+        "link": {
+            "state": "up",
+            "status": "active",
+            "media": "Ethernet autoselect",
+            "kind": "ethernet",
+            "selected": "autoselect",
+            "active": "",
+            "autoneg": true,
+            "speed_mbps": null,
+            "duplex": null,
+            "flowcontrol": null
+        },
+        "mac": "3c:ec:ef:00:00:10",
+        "vendor": "",
+        "mtu": 1500,
+        "ipv4": [
+            {
+                "address": "10.20.0.1",
+                "prefix": 24
+            }
+        ],
+        "ipv6": [],
+        "addressing": {
+            "ipv4": "none",
+            "ipv6": "none"
+        },
+        "gateway": {
+            "ipv4": "",
+            "ipv6": ""
+        },
+        "vlan": null,
+        "lagg": {
+            "proto": "lacp",
+            "hash": "l2,l3,l4",
+            "ports": [
+                {
+                    "name": "ix0",
+                    "active": true,
+                    "flags": [
+                        "ACTIVE",
+                        "COLLECTING",
+                        "DISTRIBUTING"
+                    ]
+                },
+                {
+                    "name": "ix1",
+                    "active": false,
+                    "flags": []
+                }
+            ]
+        },
+        "groups": [
+            "lagg"
+        ],
+        "hardware": null,
+        "counters": {
+            "in_bytes": null,
+            "out_bytes": null,
+            "in_packets": null,
+            "out_packets": null,
+            "in_errors": null,
+            "out_errors": null,
+            "in_drops": null,
+            "out_drops": null,
+            "collisions": null
+        },
+        "dhcp6": null,
+        "ppp": null
+    },
+    {
+        "name": "opt4",
+        "description": "Missing port",
+        "device": "missing0",
+        "port": "missing0",
+        "kind": "other",
+        "enabled": false,
+        "link": {
+            "state": "down",
+            "status": "",
+            "media": "",
+            "kind": "other",
+            "selected": "",
+            "active": "",
+            "autoneg": false,
+            "speed_mbps": null,
+            "duplex": null,
+            "flowcontrol": null
+        },
+        "mac": "",
+        "vendor": "",
+        "mtu": null,
+        "ipv4": [],
+        "ipv6": [],
+        "addressing": {
+            "ipv4": "none",
+            "ipv6": "none"
+        },
+        "gateway": {
+            "ipv4": "",
+            "ipv6": ""
+        },
+        "vlan": null,
+        "lagg": null,
+        "groups": [],
+        "hardware": null,
+        "counters": {
+            "in_bytes": null,
+            "out_bytes": null,
+            "in_packets": null,
+            "out_packets": null,
+            "in_errors": null,
+            "out_errors": null,
+            "in_drops": null,
+            "out_drops": null,
+            "collisions": null
+        },
+        "dhcp6": null,
+        "ppp": null
+    }
+]

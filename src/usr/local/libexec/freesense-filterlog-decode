@@ -1,0 +1,20 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Firewall\FilterLog\FilterLogWorker;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+if ($argc !== 1) {
+	exit(64);
+}
+try {
+	if (!openlog('filterlog', LOG_PID | LOG_NDELAY, LOG_LOCAL0)) {
+		exit(1);
+	}
+	(new FilterLogWorker(static fn(string $line): bool => syslog(LOG_INFO, $line)))->run(STDIN, STDOUT);
+} catch (Throwable) {
+	exit(1);
+} finally {
+	closelog();
+}

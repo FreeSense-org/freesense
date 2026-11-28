@@ -1,0 +1,41 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Notifications\Dispatcher;
+use FreeSense\Notifications\Severity;
+use FreeSense\System\LocalAdministrator;
+
+/*
+ * Raise a notice from a script or the boot sequence, and deliver the queued ones. The notice reaches the notice centre in the
+ * web interface and every enabled channel; `--local` keeps it in the notice centre only.
+ *
+ *   freesense-notice send [--local] <info|warning|error|critical> <source> <subject> [body]
+ *   freesense-notice flush
+ */
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+$arguments = array_slice($argv, 1);
+$operation = array_shift($arguments);
+$local = $operation === 'send' && ($arguments[0] ?? '') === '--local';
+if ($local) array_shift($arguments);
+$severity = $operation === 'send' ? Severity::tryFrom($arguments[0] ?? '') : null;
+if (!in_array($operation, ['send', 'flush'], true) || ($operation === 'flush' && $arguments !== [])
+	|| ($operation === 'send' && ($severity === null || count($arguments) < 3 || count($arguments) > 4))) {
+	fwrite(STDERR, "Usage: freesense-notice send [--local] info|warning|error|critical SOURCE SUBJECT [BODY]\n       freesense-notice flush\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	if (posix_geteuid() !== 0) throw new RuntimeException('Only root can raise or deliver notices.');
+	umask(0077);
+	$dispatcher = Dispatcher::standard(new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense'));
+	if ($operation === 'flush') {
+		$dispatcher->flush();
+	} else {
+		$dispatcher->send($severity, $arguments[2], $arguments[3] ?? '', $arguments[1], localOnly: $local);
+	}
+} catch (Throwable $failure) {
+	fwrite(STDERR, (($failure instanceof RuntimeException || $failure instanceof DomainException) ? $failure->getMessage() : 'Cannot complete the notice command.') . "\n");
+	exit(1);
+}

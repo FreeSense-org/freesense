@@ -1,0 +1,32 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# PROVIDE: freesense_sysctl
+# REQUIRE: FILESYSTEMS sysctl
+# BEFORE: netif
+# KEYWORD: nojail
+# Built-in defaults, custom System Tunables and the Networking switches, before the network starts.
+# Recovery: freesense_sysctl_custom="NO" in rc.conf, or `freesense-sysctl disable-custom`, skips custom tunables.
+# shellcheck source=/dev/null
+. /etc/rc.subr
+name=freesense_sysctl
+# shellcheck disable=SC2034
+rcvar=freesense_config_enable
+# shellcheck disable=SC2034
+freesense_sysctl_svcj=NO
+# shellcheck disable=SC2034
+start_cmd=freesense_sysctl_start
+# shellcheck disable=SC2034
+stop_cmd=:
+freesense_sysctl_start() {
+	if checkyesno freesense_sysctl_custom; then
+		/usr/local/sbin/freesense-sysctl start
+	else
+		/usr/local/sbin/freesense-sysctl start --skip-custom
+	fi
+	# A failed tunable must not stop the boot.
+	return 0
+}
+load_rc_config "$name"
+: "${freesense_config_enable:=NO}"
+: "${freesense_sysctl_custom:=YES}"
+run_rc_command "$1"

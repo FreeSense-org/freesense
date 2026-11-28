@@ -1,0 +1,23 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# PROVIDE: freesense_ifgroups
+# REQUIRE: freesense_config netif
+# BEFORE: LOGIN
+# shellcheck source=/dev/null
+. /etc/rc.subr
+name=freesense_ifgroups
+# shellcheck disable=SC2034
+rcvar=freesense_ifgroups_enable
+# shellcheck disable=SC2034
+freesense_ifgroups_svcj=NO
+# shellcheck disable=SC2034
+start_cmd='/usr/local/sbin/freesense-ifgroups reconcile'
+# shellcheck disable=SC2034
+restart_cmd="$start_cmd"
+# shellcheck disable=SC2034
+status_cmd='/usr/local/sbin/freesense-ifgroups status'
+# shellcheck disable=SC2034
+stop_cmd=:
+load_rc_config "$name"
+: "${freesense_ifgroups_enable:=YES}"
+run_rc_command "$1"

@@ -1,0 +1,7 @@
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+/* Roboto (SIL OFL 1.1, assets/third-party/roboto), Latin subset, served from this origin only (font-src 'self'). */
+@font-face { font-family: Roboto; font-style: normal; font-weight: 300; font-display: swap; src: url(/assets/third-party/roboto/roboto-latin-300-normal.woff2) format("woff2"); }
+@font-face { font-family: Roboto; font-style: normal; font-weight: 400; font-display: swap; src: url(/assets/third-party/roboto/roboto-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: Roboto; font-style: italic; font-weight: 400; font-display: swap; src: url(/assets/third-party/roboto/roboto-latin-400-italic.woff2) format("woff2"); }
+@font-face { font-family: Roboto; font-style: normal; font-weight: 500; font-display: swap; src: url(/assets/third-party/roboto/roboto-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: Roboto; font-style: normal; font-weight: 700; font-display: swap; src: url(/assets/third-party/roboto/roboto-latin-700-normal.woff2) format("woff2"); }

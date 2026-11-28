@@ -1,0 +1,83 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationDocument;
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\System\LocalAdministrator;
+use FreeSense\System\Networking\NetworkingApplier;
+use FreeSense\System\Networking\NetworkingSettings;
+use FreeSense\System\Native\SystemInfo;
+use FreeSense\System\Performance\HardwareDetector;
+use FreeSense\System\Performance\PerformanceApplier;
+use FreeSense\System\Performance\PerformanceSettings;
+use FreeSense\System\Sysctl\TunableBootGuard;
+use FreeSense\System\Sysctl\TunableService;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+
+$usage = "Usage: freesense-sysctl start [--skip-custom] | status | disable-custom | enable-custom\n"
+	. "  start           apply the built-in defaults, the custom tunables and the Networking switches (boot)\n"
+	. "  disable-custom  recovery: skip custom tunables at the next boot\n"
+	. "  enable-custom   undo disable-custom and clear an unfinished boot marker\n";
+$verb = $argv[1] ?? '';
+$skip = ($argv[2] ?? '') === '--skip-custom';
+if (!in_array($verb, ['start', 'status', 'disable-custom', 'enable-custom'], true) || $argc > ($verb === 'start' ? 3 : 2) || ($argc === 3 && !$skip)) {
+	fwrite(STDERR, $usage);
+	exit(64);
+}
+$directory = getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense';
+try {
+	LocalAdministrator::requireFreeBsd();
+	$guard = new TunableBootGuard($directory);
+	switch ($verb) {
+		case 'disable-custom':
+			$guard->disable();
+			echo "Custom tunables will be skipped at the next boot. Undo with: freesense-sysctl enable-custom\n";
+			break;
+		case 'enable-custom':
+			$guard->enable();
+			echo "Custom tunables will be applied at boot again.\n";
+			break;
+		case 'status':
+			$reason = $guard->skipReason();
+			echo $reason === null ? "Custom tunables are applied at boot.\n" : $reason . "\n";
+			break;
+		default:
+			$store = new ConfigurationStore($directory);
+			try {
+				$doc = $store->document();
+			} catch (Throwable) {
+				// No readable configuration yet: the built-in defaults still apply.
+				$doc = ConfigurationDocument::parse(ConfigurationStore::INITIAL_XML);
+			}
+			$result = TunableService::standard($directory)->boot($doc, $skip);
+			printf("Kernel tunables: %d applied, %d unchanged, %d skipped (absent in this kernel), %d failed.\n",
+				$result['applied'], $result['unchanged'], $result['skipped'], count($result['failures']));
+			foreach ($result['failures'] as $failure) {
+				fwrite(STDERR, "WARNING: {$failure['name']}: {$failure['message']}\n");
+			}
+			if ($result['customSkipped'] !== null) {
+				fwrite(STDERR, 'WARNING: ' . $result['customSkipped'] . "\n");
+			}
+			try {
+				$changed = NetworkingApplier::standard()->apply(NetworkingSettings::fromDocument($doc));
+				echo $changed === [] ? "Networking switches already match the configuration.\n" : 'Networking switches set: ' . implode(', ', $changed) . ".\n";
+			} catch (Throwable) {
+				fwrite(STDERR, "WARNING: The Networking switches (ARP logging, address preference) could not be confirmed.\n");
+			}
+			try {
+				$boot = PerformanceApplier::standard()->boot(PerformanceSettings::fromDocument($doc), (new HardwareDetector(new SystemInfo()))->detect());
+				printf("Performance settings: %d applied, %d failed.\n", count($boot['applied']), count($boot['failures']));
+				foreach ($boot['failures'] as $failure) {
+					fwrite(STDERR, "WARNING: Performance: {$failure}\n");
+				}
+			} catch (Throwable) {
+				fwrite(STDERR, "WARNING: The Performance settings (modules, power preference, MDS mode) could not be confirmed.\n");
+			}
+	}
+} catch (Throwable $failure) {
+	fwrite(STDERR, ($failure instanceof InvalidArgumentException || $failure::class === RuntimeException::class
+		? $failure->getMessage() : 'Unable to complete the sysctl command.') . "\n");
+	exit(1);
+}

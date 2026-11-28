@@ -1,0 +1,57 @@
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.nic-mono { font-family: "IBM Plex Mono", Consolas, monospace; }
+.nic-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: .9rem 0 .3rem; }
+.nic-toolbar input[type="search"] { flex: 1 1 18rem; width: auto; max-width: 28rem; }
+.nic-toolbar :is(select, .fs-select) { min-width: 10rem; }
+.nic-profile { display: inline-flex; align-items: center; margin-inline-start: auto; padding: .25rem .75rem; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); text-decoration: none; font-size: .88rem; white-space: nowrap; }
+.nic-profile:hover, .nic-profile:focus-visible { border-color: var(--accent); color: var(--accent); }
+.nic-pager { align-items: center; margin-top: .75rem; }
+.nic-badge { display: inline-block; padding: 0 .45rem; border-radius: 999px; font-size: .78rem; font-weight: 600; line-height: 1.5; border: 1px solid var(--line); background: var(--inset); color: var(--ink); }
+.nic-badge.is-up { color: light-dark(#246728, #9ad79c); border-color: currentColor; background: transparent; }
+.nic-badge.is-down { color: var(--danger); border-color: currentColor; background: transparent; }
+.nic-badge.is-info { color: var(--accent); border-color: currentColor; background: transparent; }
+.nic-chips { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
+.nic-chip { position: relative; display: inline-block; min-width: 2.6rem; padding: .05rem .5rem; border-radius: .3rem; border: 1px solid var(--line); background: var(--inset); color: var(--muted); font-size: .8rem; font-weight: 600; text-align: center; }
+.nic-chip.is-on { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--accent); }
+.nic-chip.is-na { opacity: .55; text-decoration: line-through; }
+.nic-chip.is-custom::after { content: ""; position: absolute; top: -3px; right: -3px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.nic-cap { min-width: 0; font-family: "IBM Plex Mono", Consolas, monospace; }
+.nic-custom { margin-inline-start: .35rem; padding: 0 .35rem; border-radius: .25rem; background: color-mix(in srgb, var(--accent) 14%, var(--surface)); color: var(--accent); font-size: .78rem; font-weight: 600; }
+.nic-legend { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; align-items: center; font-size: .86rem; }
+.nic-legend .nic-chip { min-width: 0; margin-inline-end: .2rem; }
+.nic-dialog { width: min(46rem, calc(100% - 2rem)); max-height: min(88dvh, 52rem); padding: 1.35rem; border: 1px solid var(--line); border-radius: .55rem; background: var(--surface); color: var(--ink); overflow-y: auto; }
+.nic-dialog::backdrop { background: rgb(18 27 47 / .44); }
+.nic-dialog h2 { margin-bottom: .75rem; }
+.nic-form { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: .65rem 1rem; align-items: start; }
+.nic-form > label { margin: .45rem 0 0; font-weight: 600; }
+.nic-form :is(select, .fs-select), .nic-form input { max-width: 28rem; width: 100%; }
+.nic-help { margin: .25rem 0 0; font-size: .85rem; }
+:is(.nic-form, .nic-dialog) :is([data-error-for],[data-form-error]):empty { display: none; }
+.nic-subtitle { margin: 1.1rem 0 .4rem; font-size: 1rem; font-weight: 600; }
+.nic-warning, .nic-hint { margin: 1rem 0 0; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: .3rem; background: var(--inset); font-size: .9rem; }
+.nic-hint { border-color: var(--focus); }
+.nic-actions { justify-content: flex-end; margin-top: 1rem; }
+.nic-facts { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: .5rem 1rem; margin: 0 0 1rem; }
+.nic-facts dt { color: var(--muted); font-weight: 500; }
+.nic-facts dd { margin: 0; overflow-wrap: anywhere; }
+.nic-facts .quiet { margin: .2rem 0 0; }
+.nic-warn { color: var(--danger); font-weight: 600; }
+.nic-apply { margin-top: .5rem; }
+.nic-profiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .75rem; margin-top: .9rem; }
+.nic-profile-card { position: relative; display: flex; flex-direction: column; gap: .5rem; padding: .9rem 1rem .9rem 2.6rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--surface); cursor: pointer; font-weight: 400; }
+.nic-profile-card:hover { border-color: var(--muted); }
+.nic-profile-card:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.nic-profile-card:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+.nic-profile-card > input { position: absolute; top: 1.05rem; left: 1rem; width: 1.1rem; min-height: 0; height: 1.1rem; accent-color: var(--accent); }
+.nic-profile-name { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; font-weight: 650; }
+.nic-profile-help { color: var(--muted); font-size: .88rem; }
+.nic-check { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .6rem; align-items: center; margin-top: 1rem; }
+.nic-check input { width: 1.15rem; min-height: 0; height: 1.15rem; }
+.nic-check p { grid-column: 2; }
+form[aria-label="NIC profile"] > section { margin-top: 1.6rem; }
+form[aria-label="NIC profile"] > .nic-actions { max-width: 58rem; }
+@media (max-width: 36rem) {
+	.nic-form, .nic-facts { grid-template-columns: 1fr; gap: .25rem; }
+	.nic-form > label { margin-top: .6rem; }
+}

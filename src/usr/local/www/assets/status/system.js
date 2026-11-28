@@ -1,0 +1,107 @@
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+import {el} from '../shared/ui.js';
+import {liveChart} from '../shared/live-chart.js';
+import {subscribe} from '../shared/live.js';
+
+const number = new Intl.NumberFormat(undefined, {maximumFractionDigits: 1});
+const bytes = value => {
+	const units = ['B','KiB','MiB','GiB','TiB','PiB'];
+	let unit = 0;
+	while (value >= 1024 && unit < units.length-1) { value /= 1024; unit++; }
+	return number.format(value)+' '+units[unit];
+};
+
+// One chart outlives the widget repaints: its element is moved into each new paint, and it lets go of the socket
+// subscription once the widget has been off the page for a few seconds.
+let cpuLive = null;
+function releaseCpu() {
+	cpuLive.stop?.();
+	cpuLive.chart.destroy();
+	cpuLive = null;
+}
+// A paused dashboard ("widgets load once") keeps the chart without a subscription.
+function cpuChart(streaming) {
+	if (!cpuLive) {
+		const chart = liveChart({label:'CPU usage',series:[
+			{key:'user',label:'User',colorVar:'--fs-series-1'},{key:'system',label:'System',colorVar:'--fs-series-2'},
+			{key:'interrupt',label:'Interrupt',colorVar:'--fs-series-5'},{key:'other',label:'Other',colorVar:'--fs-series-other'}]});
+		cpuLive = {chart,seen:Date.now(),stop:null};
+	}
+	const state = cpuLive;
+	state.seen = Date.now();
+	if (streaming && !state.stop) state.stop = subscribe(['system'],({at,data})=>{
+		if (!state.chart.element.isConnected) { if (Date.now()-state.seen > 5000 && cpuLive === state) releaseCpu(); return; }
+		state.seen = Date.now();
+		if (data?.cpu) state.chart.push({at,user:data.cpu.user,system:data.cpu.system,interrupt:data.cpu.interrupt,other:data.cpu.nice});
+	});
+	else if (!streaming && state.stop) { state.stop(); state.stop = null; }
+	return state.chart.element;
+}
+
+const level = value => value >= 90 ? 'crit' : value >= 75 ? 'warn' : 'ok';
+
+function meter(parent, title, value, note) {
+	if (!Number.isFinite(value)) return;
+	const section = el('div'), label = el('div'), bar = el('div'), fill = el('span');
+	section.className = 'fs-sysm'; label.className = 'fs-res-row';
+	label.append(el('span',title),el('strong',number.format(value)+'%'));
+	bar.className = 'fs-meter fs-meter-'+level(value);
+	bar.setAttribute('role','progressbar'); bar.setAttribute('aria-label',title);
+	bar.setAttribute('aria-valuemin','0'); bar.setAttribute('aria-valuemax','100'); bar.setAttribute('aria-valuenow',String(Math.round(value)));
+	fill.style.width = Math.min(100,Math.max(0,value))+'%';
+	bar.append(fill);
+	section.append(label,bar);
+	if (note) section.append(el('small',note));
+	parent.append(section);
+}
+
+export function systemWidget(info, live, full, streaming = true) {
+	const region=el('div'); region.className='fs-system';
+	const hero=el('header'); hero.className='fs-sys-hero';
+	if (info?.name) { const name=el('strong',info.name); name.className='fs-sys-name'; hero.append(name); }
+	if (info) {
+		const versions=el('span'); versions.className='fs-sys-ver';
+		for (const [text,strong] of [[info.product,false],[info.version,true],[info.arch,false]]) if (text) {
+			const tag=el('span',text); tag.className='fs-wtag'+(strong ? ' fs-wtag--strong' : ''); versions.append(tag); }
+		hero.append(versions);
+	}
+	region.append(hero);
+	if (live) {
+		const cpu=live.cpu;
+		const meters=el('div'); meters.className='fs-sysload';
+		region.append(meters);
+		meter(meters,'CPU',cpu.usage);
+		const graph=el('div'); graph.className='fs-syscpu';
+		graph.append(cpuChart(streaming));
+		meters.append(graph);
+		const summary=[];
+		if (cpu.load?.length===3) summary.push('Load '+cpu.load.map(n=>number.format(n)).join(' · '));
+		if (cpu.freq_mhz>0) summary.push(number.format(cpu.freq_mhz)+' MHz');
+		if (cpu.usage!==null) summary.push('user '+number.format(cpu.user)+'%, system '+number.format(cpu.system)+'%, interrupt '+number.format(cpu.interrupt)+'%');
+		if (summary.length) meters.append(el('small',summary.join(' · ')));
+		for (const [label,entry] of [['Memory',live.memory],['Swap',live.swap]]) {
+			if (entry?.total_bytes>0) meter(meters,label,100*entry.used_bytes/entry.total_bytes,bytes(entry.used_bytes)+' of '+bytes(entry.total_bytes));
+		}
+	} else region.append(el('p','Live system measurements are unavailable.'));
+	if (!info) { region.append(el('p','System information is unavailable.')); return region; }
+	const facts=el('dl'); facts.className='fs-kv';
+	const row=(label,value)=>{
+		if (value!==null && value!==undefined && value!=='') { const line=el('div'); line.append(el('dt',label),el('dd',value)); facts.append(line); }
+	};
+	if (Number.isFinite(info.uptime_seconds)) {
+		const minutes=Math.floor(info.uptime_seconds/60);
+		row('Uptime',Math.floor(minutes/1440)+'d '+Math.floor(minutes%1440/60)+'h '+(minutes%60)+'m');
+	}
+	row('Hardware',info.hardware);
+	row('CPU',[info.cpu,info.cpu_count && info.cpu_count+' CPUs'].filter(Boolean).join(' · '));
+	row('DNS servers',info.dns_servers.join(', '));
+	if (info.config_changed) row('Config changed',new Date(info.config_changed*1000).toLocaleString());
+	if (full) {
+		row('Kernel',info.kernel);
+		row('BIOS',[info.bios.vendor,info.bios.version,info.bios.date].filter(Boolean).join(' · '));
+		row('Boot method',info.boot_method);
+		row('Time zone',info.timezone);
+	}
+	region.append(facts);
+	return region;
+}

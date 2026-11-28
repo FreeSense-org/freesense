@@ -1,0 +1,11 @@
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# Stock syslogd keeps its default Unix sockets and its existing local arguments.
+if _fs_remote_flags=$(/usr/local/sbin/freesense-remote-syslog rc-flags); then
+	if [ -n "$_fs_remote_flags" ]; then
+		syslogd_flags="${syslogd_flags} ${_fs_remote_flags}"
+	fi
+else
+	# The stock double-secure mode disables network use while keeping local logging available.
+	syslogd_flags="${syslogd_flags} -s -s"
+fi
+unset _fs_remote_flags

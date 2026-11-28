@@ -1,0 +1,6 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# dhcpcd hook (dhcpcd.conf "script"). dhcpcd runs it as root with the event in its environment; FreeSense records the
+# lease for status and reloads LAN router advertisements when a delegated prefix changes. It replaces dhcpcd-run-hooks,
+# so dhcpcd never edits resolv.conf or other system files itself.
+exec /usr/local/bin/php /usr/local/sbin/freesense-dhcp6-client hook

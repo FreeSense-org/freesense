@@ -1,0 +1,339 @@
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+
+namespace FreeSense\Installer;
+
+use InvalidArgumentException;
+use RuntimeException;
+
+/*
+ * The guided installer: one question at a time, with a sensible default for each, Back at every step and the real
+ * validators behind every answer. It returns the same configuration array the unattended file uses.
+ */
+final class GuidedInstaller {
+	public const string CONFIRM = 'INSTALL';
+	/** step method => heading, shown as "N of M  /  heading" like the 1.2 guided installer */
+	private const array STEPS = ['disks' => 'Choose storage', 'filesystem' => 'File system', 'swap' => 'Swap', 'identity' => 'Name and time zone',
+		'wan' => 'WAN connection', 'lan' => 'LAN network', 'webui' => 'Web interface', 'console' => 'Console', 'password' => 'Administrator password',
+		'confirm' => 'Review installation'];
+
+	/** @var array<string, mixed> */
+	private array $a = [];
+
+	/** Steps that a saved configuration answers: names, network, web interface and the administrator account. */
+	private const array SAVED = ['identity', 'wan', 'lan', 'webui', 'password'];
+
+	/** @param ?string $restoreXml a validated saved configuration: the wizard then asks only about storage and the console */
+	public function __construct(private readonly GuidedTerminal $t, private readonly SystemProbe $probe, private readonly string $repository = 'file:///media/repo',
+		private readonly ?string $restoreXml = null) {}
+
+	/** @return ?array<string, mixed> the installation configuration, or null when the administrator cancels */
+	public function run(): ?array {
+		$disks = $this->probe->disks();
+		if ($disks === []) {
+			$this->t->say('No installable disk was found. Disks that hold the installer medium or a mounted file system are hidden.');
+			return null;
+		}
+		if ($this->restoreXml === null && count($this->probe->nics()) < 2) {
+			$this->t->say('The installer needs two network devices, one for the WAN and one for the LAN.');
+			return null;
+		}
+		$this->t->say('Press Enter to accept a default. Esc or back returns to the previous question.');
+		$titles = $this->restoreXml === null ? self::STEPS : array_diff_key(self::STEPS, array_flip(self::SAVED));
+		$steps = array_keys($titles);
+		$this->t->begin(array_values($titles), ['Firmware' => strtoupper($this->probe->firmware()), 'Disks' => (string)count($disks),
+			'Network ports' => (string)count($this->probe->nics())]);
+		$i = 0;
+		while ($i < count($steps)) {
+			$this->t->step($i);
+			$result = $this->{$steps[$i]}();
+			if ($result === 'cancel') {
+				return null;
+			}
+			$i = $result === 'back' ? max(0, $i - 1) : $i + 1;
+		}
+		return $this->configuration();
+	}
+
+	/** @return array<string, mixed> */
+	public function configuration(): array {
+		$storage = ['disks' => $this->a['disks'], 'firmware' => 'auto', 'filesystem' => $this->a['filesystem'], 'layout' => $this->a['layout'],
+			'swap' => $this->a['swap'], 'pool' => 'FreeSense'];
+		if ($this->restoreXml !== null) {
+			return ['storage' => $storage, 'restore_configuration' => $this->restoreXml, 'repository' => $this->repository, 'console' => $this->a['console']];
+		}
+		return ['storage' => $storage, 'settings' => $this->settings(), 'repository' => $this->repository,
+			'console' => $this->a['console'], 'admin_password' => $this->a['password']];
+	}
+
+	private function disks(): string {
+		$disks = $this->probe->disks();
+		$names = array_keys($disks);
+		$this->t->say('Disks that can be installed on:');
+		foreach ($names as $n => $name) {
+			$this->t->say(sprintf('  %d  %-8s %7.1f GiB  %s', $n + 1, $name, $disks[$name]['bytes'] / 1073741824, $disks[$name]['model']));
+		}
+		while (true) {
+			$answer = $this->t->ask('Disk numbers or names to install on, separated by spaces', count($names) === 1 ? '1' : null);
+			if ($answer === null) {
+				return 'cancel';
+			}
+			$chosen = [];
+			foreach (preg_split('/[\s,]+/', trim($answer), -1, PREG_SPLIT_NO_EMPTY) ?: [] as $token) {
+				$name = ctype_digit($token) ? ($names[(int)$token - 1] ?? null) : (isset($disks[$token]) ? $token : null);
+				if ($name === null) {
+					$this->t->say("There is no disk $token.");
+					continue 2;
+				}
+				$chosen[$name] = true;
+			}
+			if ($chosen === []) {
+				$this->t->say('Choose at least one disk.');
+				continue;
+			}
+			$this->a['disks'] = array_keys($chosen);
+			return 'next';
+		}
+	}
+
+	private function filesystem(): string {
+		$count = count($this->a['disks']);
+		$options = ['zfs-stripe' => 'ZFS, no redundancy, with boot environments' . ($count > 1 ? ' (disks are striped)' : '')];
+		if ($count === 1) {
+			$options['ufs'] = 'UFS, one disk, simple and light';
+		}
+		foreach (['mirror' => 2, 'raidz1' => 3, 'raidz2' => 4, 'raidz3' => 5] as $layout => $minimum) {
+			if ($count >= $minimum) {
+				$options["zfs-$layout"] = "ZFS $layout" . ($layout === 'mirror' ? ', every disk holds a full copy'
+					: ', survives ' . substr($layout, -1) . ' failed disk' . (substr($layout, -1) === '1' ? '' : 's'));
+			}
+		}
+		$default = $count >= 2 ? ($count >= 3 ? 'zfs-raidz1' : 'zfs-mirror') : 'zfs-stripe';
+		$choice = $this->t->choose('File system', $options, $default);
+		if ($choice === null) {
+			return 'back';
+		}
+		$this->a['filesystem'] = $choice === 'ufs' ? 'ufs' : 'zfs';
+		$this->a['layout'] = $choice === 'ufs' ? 'stripe' : substr($choice, 4);
+		return 'next';
+	}
+
+	private function swap(): string {
+		while (true) {
+			$answer = $this->t->ask('Swap size in MiB, 0 for none', '1024');
+			if ($answer === null) {
+				return 'back';
+			}
+			if (!ctype_digit($answer)) {
+				$this->t->say('Enter a whole number.');
+				continue;
+			}
+			try {
+				$this->storageRequest((int)$answer);
+			} catch (InvalidArgumentException $error) {
+				$this->t->say($error->getMessage());
+				continue;
+			}
+			$this->a['swap'] = (int)$answer;
+			return 'next';
+		}
+	}
+
+	private function identity(): string {
+		while (true) {
+			$host = $this->t->ask('Host name', 'FreeSense');
+			if ($host === null) {
+				return 'back';
+			}
+			$domain = $this->t->ask('Domain', 'home.arpa');
+			$zone = $this->t->ask('Time zone', 'Etc/UTC');
+			$dns = $this->t->ask('DNS servers, separated by spaces, empty to use the ones the WAN provides', '');
+			if ($domain === null || $zone === null || $dns === null) {
+				return 'back';
+			}
+			$this->a['identity'] = ['hostname' => $host, 'domain' => $domain, 'timezone' => $zone, 'dns' => preg_split('/[\s,]+/', trim($dns), -1, PREG_SPLIT_NO_EMPTY) ?: []];
+			if ($this->validSettings()) {
+				return 'next';
+			}
+		}
+	}
+
+	private function wan(): string {
+		$nics = $this->probe->nics();
+		while (true) {
+			$device = $this->t->choose('WAN network device (towards the internet)', array_combine($nics, $nics), $nics[0]);
+			if ($device === null) {
+				return 'back';
+			}
+			$mode = $this->t->choose('WAN addressing', ['dhcp' => 'DHCP from your provider', 'static' => 'A fixed address'], 'dhcp');
+			if ($mode === null) {
+				continue;
+			}
+			$wan = ['device' => $device, 'mode' => $mode];
+			if ($mode === 'static') {
+				$address = $this->t->ask('WAN IPv4 address');
+				$prefix = $this->t->ask('WAN prefix length', '24');
+				$gateway = $this->t->ask('WAN gateway');
+				if ($address === null || $prefix === null || $gateway === null) {
+					continue;
+				}
+				$wan += ['address' => $address, 'prefix' => ctype_digit($prefix) ? (int)$prefix : -1, 'gateway' => $gateway];
+			}
+			$ipv6 = $this->t->choose('WAN IPv6', ['dhcp6' => 'Get an IPv6 address by DHCPv6', 'none' => 'No IPv6 on the WAN'], 'dhcp6');
+			if ($ipv6 === null) {
+				continue;
+			}
+			$wan['ipv6'] = $ipv6;
+			$this->a['wan'] = $wan;
+			if ($this->validSettings()) {
+				return 'next';
+			}
+		}
+	}
+
+	private function lan(): string {
+		$nics = array_values(array_diff($this->probe->nics(), [$this->a['wan']['device']]));
+		while (true) {
+			$device = $this->t->choose('LAN network device (your network)', array_combine($nics, $nics), $nics[0]);
+			if ($device === null) {
+				return 'back';
+			}
+			$address = $this->t->ask('LAN IPv4 address of this firewall', '192.168.1.1');
+			$prefix = $this->t->ask('LAN prefix length', '24');
+			if ($address === null || $prefix === null) {
+				continue;
+			}
+			$dhcp = $this->t->choose('DHCP server on the LAN', ['yes' => 'Hand out addresses to LAN clients', 'no' => 'No DHCP server'], 'yes');
+			if ($dhcp === null) {
+				continue;
+			}
+			$lan = ['device' => $device, 'address' => $address, 'prefix' => ctype_digit($prefix) ? (int)$prefix : -1, 'dhcp' => $dhcp === 'yes'];
+			if ($dhcp === 'yes') {
+				$from = $this->t->ask('DHCP range start, empty for the default pool', '');
+				$to = $from === null || $from === '' ? '' : $this->t->ask('DHCP range end', '');
+				if ($from === null || $to === null) {
+					continue;
+				}
+				if ($from !== '') {
+					$lan += ['from' => $from, 'to' => $to];
+				}
+			}
+			$this->a['lan'] = $lan;
+			if ($this->validSettings()) {
+				return 'next';
+			}
+		}
+	}
+
+	private function webui(): string {
+		while (true) {
+			$mode = $this->t->choose('Where the web interface listens', ['enabled' => 'On the LAN address, over HTTPS', 'disabled' => 'Nowhere, manage from the console only'], 'enabled');
+			if ($mode === null) {
+				return 'back';
+			}
+			$port = 443;
+			if ($mode === 'enabled') {
+				$answer = $this->t->ask('HTTPS port', '443');
+				if ($answer === null) {
+					continue;
+				}
+				$port = ctype_digit($answer) ? (int)$answer : -1;
+			}
+			$this->a['webui'] = ['mode' => $mode, 'port' => $port];
+			if ($this->validSettings()) {
+				return 'next';
+			}
+		}
+	}
+
+	private function console(): string {
+		$choice = $this->t->choose('Console', ['both' => 'Screen and serial port', 'video' => 'Screen only', 'serial' => 'Serial port only'], 'both');
+		if ($choice === null) {
+			return 'back';
+		}
+		$this->a['console'] = $choice;
+		return 'next';
+	}
+
+	private function password(): string {
+		while (true) {
+			$one = $this->t->askHidden('Administrator password for the user "admin" (8 to 72 characters)');
+			if ($one === null) {
+				return 'back';
+			}
+			if (strlen($one) < InstallConfiguration::MINIMUM_PASSWORD_BYTES || strlen($one) > InstallConfiguration::MAXIMUM_PASSWORD_BYTES) {
+				$this->t->say('The password must be 8 to 72 characters.');
+				continue;
+			}
+			$two = $this->t->askHidden('Type it again');
+			if ($two === null) {
+				continue;
+			}
+			if (!hash_equals($one, $two)) {
+				$this->t->say('The two passwords differ.');
+				continue;
+			}
+			$this->a['password'] = $one;
+			return 'next';
+		}
+	}
+
+	private function confirm(): string {
+		$s = $this->restoreXml === null ? $this->settings() : null;
+		$this->t->say("\nSummary");
+		$this->t->say('  Disks       ' . implode(', ', $this->a['disks']));
+		$this->t->say('  File system ' . ($this->a['filesystem'] === 'ufs' ? 'UFS' : 'ZFS ' . $this->a['layout']) . ', swap '
+			. ($this->a['swap'] === 0 ? 'none' : $this->a['swap'] . ' MiB'));
+		if ($s === null) {
+			$this->t->say('  Settings    restored from the saved configuration of ' . InstallConfiguration::restoredName($this->restoreXml));
+			$this->t->say('  Console     ' . $this->a['console']);
+			$this->t->say("\nEverything on the chosen disks will be erased. Network devices in the saved settings must exist on this machine.");
+			$answer = $this->t->ask('Type ' . self::CONFIRM . ' to install, or back to change something');
+			return $answer === self::CONFIRM ? 'next' : 'back';
+		}
+		$this->t->say("  Name        {$s['hostname']}.{$s['domain']}, time zone {$s['timezone']}");
+		$this->t->say("  WAN         {$s['wan']['device']} " . ($s['wan']['mode'] === 'dhcp' ? 'DHCP' : "{$s['wan']['address']}/{$s['wan']['prefix']} via {$s['wan']['gateway']}"));
+		$this->t->say("  LAN         {$s['lan']['device']} {$s['lan']['address']}/{$s['lan']['prefix']}"
+			. ($s['lan']['dhcp'] ? ", DHCP {$s['lan']['from']} to {$s['lan']['to']}" : ', no DHCP'));
+		$this->t->say('  Web UI      ' . ($s['webui']['mode'] === 'enabled' ? "https://{$s['lan']['address']}:{$s['webui']['port']}/" : 'off'));
+		$this->t->say('  Console     ' . $this->a['console']);
+		$this->t->say("\nEverything on the chosen disks will be erased.");
+		$answer = $this->t->ask('Type ' . self::CONFIRM . ' to install, or back to change something');
+		if ($answer === null) {
+			return 'back';
+		}
+		return $answer === self::CONFIRM ? 'next' : 'back';
+	}
+
+	/** @return array<string, mixed> */
+	private function settings(): array {
+		$nics = $this->probe->nics();
+		$settings = ['version' => FirstBootSettings::VERSION] + ($this->a['identity'] ?? ['hostname' => 'FreeSense', 'domain' => 'home.arpa', 'timezone' => 'Etc/UTC', 'dns' => []]);
+		$settings['wan'] = $this->a['wan'] ?? ['device' => $nics[0]];
+		$settings['lan'] = $this->a['lan'] ?? ['device' => $nics[1], 'address' => '192.168.1.1', 'prefix' => 24];
+		$settings['webui'] = $this->a['webui'] ?? ['mode' => 'enabled', 'port' => 443];
+		// The summary and the file carry the pool the DHCP range resolved to, so show the defaults the installer will use.
+		$full = FirstBootSettings::fromArray($settings);
+		return json_decode($full->toJson(), true, 8, JSON_THROW_ON_ERROR);
+	}
+
+	private function validSettings(): bool {
+		try {
+			$this->settings();
+			return true;
+		} catch (InvalidArgumentException $error) {
+			$this->t->say($error->getMessage());
+			return false;
+		}
+	}
+
+	private function storageRequest(int $swap): StorageRequest {
+		$disks = $this->probe->disks();
+		$sizes = [];
+		foreach ($this->a['disks'] as $name) {
+			$sizes[$name] = $disks[$name]['bytes'] ?? throw new RuntimeException("Disk $name disappeared.");
+		}
+		return new StorageRequest($sizes, $this->probe->firmware(), $this->a['filesystem'], $this->a['layout'], $swap, 'FreeSense');
+	}
+}

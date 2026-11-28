@@ -1,0 +1,265 @@
+[
+ {
+  "name": "lo0",
+  "type": "ethernet",
+  "mtu": 16384,
+  "flags": [
+   "UP",
+   "LOOPBACK",
+   "RUNNING",
+   "MULTICAST",
+   "LOWER_UP"
+  ],
+  "capabilities": [
+   "RXCSUM",
+   "TXCSUM",
+   "LINKSTATE",
+   "RXCSUM_IPV6",
+   "TXCSUM_IPV6"
+  ],
+  "options": [
+   "RXCSUM",
+   "TXCSUM",
+   "LINKSTATE",
+   "RXCSUM_IPV6",
+   "TXCSUM_IPV6"
+  ],
+  "groups": [],
+  "addresses": []
+ },
+ {
+  "name": "em0",
+  "type": "ethernet",
+  "mtu": 1500,
+  "flags": [
+   "UP",
+   "BROADCAST",
+   "RUNNING",
+   "PROMISC",
+   "SIMPLEX",
+   "MULTICAST",
+   "LOWER_UP"
+  ],
+  "capabilities": [
+   "RXCSUM",
+   "TXCSUM",
+   "VLAN_MTU",
+   "VLAN_HWTAGGING",
+   "JUMBO_MTU",
+   "VLAN_HWCSUM",
+   "TSO4",
+   "LRO",
+   "VLAN_HWFILTER",
+   "VLAN_HWTSO",
+   "NETMAP",
+   "RXCSUM_IPV6",
+   "TXCSUM_IPV6",
+   "HWSTATS",
+   "MEXTPG"
+  ],
+  "options": [
+   "RXCSUM",
+   "TXCSUM",
+   "VLAN_MTU",
+   "VLAN_HWTAGGING",
+   "JUMBO_MTU",
+   "VLAN_HWCSUM",
+   "LRO",
+   "VLAN_HWFILTER",
+   "VLAN_HWTSO",
+   "RXCSUM_IPV6",
+   "TXCSUM_IPV6",
+   "HWSTATS",
+   "MEXTPG"
+  ],
+  "groups": [],
+  "addresses": [],
+  "mac": "00:0c:29:aa:bb:01",
+  "media": {
+   "status": "active",
+   "type": "Ethernet",
+   "subtype": "1000baseT",
+   "options": [
+    "full-duplex"
+   ]
+  }
+ },
+ {
+  "name": "ix0",
+  "type": "ethernet",
+  "mtu": 1500,
+  "flags": [
+   "UP",
+   "BROADCAST",
+   "RUNNING",
+   "SIMPLEX",
+   "MULTICAST",
+   "LOWER_UP"
+  ],
+  "capabilities": [
+   "RXCSUM",
+   "TXCSUM",
+   "VLAN_MTU",
+   "VLAN_HWTAGGING",
+   "JUMBO_MTU",
+   "VLAN_HWCSUM",
+   "TSO4",
+   "TSO6",
+   "LRO",
+   "WOL_MAGIC",
+   "VLAN_HWFILTER",
+   "VLAN_HWTSO",
+   "RXCSUM_IPV6",
+   "TXCSUM_IPV6",
+   "HWSTATS",
+   "MEXTPG",
+   "IPSEC"
+  ],
+  "options": [
+   "RXCSUM",
+   "TXCSUM",
+   "VLAN_MTU",
+   "VLAN_HWTAGGING",
+   "JUMBO_MTU",
+   "VLAN_HWCSUM",
+   "VLAN_HWFILTER",
+   "VLAN_HWTSO",
+   "RXCSUM_IPV6",
+   "TXCSUM_IPV6",
+   "HWSTATS",
+   "MEXTPG"
+  ],
+  "groups": [],
+  "addresses": [],
+  "mac": "a0:36:9f:00:00:02",
+  "media": {
+   "status": "no carrier",
+   "type": "Ethernet",
+   "subtype": "10Gbase-T",
+   "options": [
+    "full-duplex"
+   ]
+  }
+ },
+ {
+  "name": "vtnet1",
+  "type": "ethernet",
+  "mtu": 1500,
+  "flags": [
+   "UP",
+   "BROADCAST",
+   "RUNNING",
+   "SIMPLEX",
+   "MULTICAST",
+   "LOWER_UP"
+  ],
+  "capabilities": [
+   "RXCSUM",
+   "TXCSUM",
+   "VLAN_MTU",
+   "VLAN_HWTAGGING",
+   "VLAN_HWCSUM",
+   "TSO4",
+   "TSO6",
+   "LRO",
+   "VLAN_HWFILTER"
+  ],
+  "options": [
+   "RXCSUM",
+   "TXCSUM",
+   "VLAN_MTU",
+   "VLAN_HWTAGGING",
+   "VLAN_HWCSUM",
+   "TSO4",
+   "TSO6",
+   "LRO",
+   "VLAN_HWFILTER"
+  ],
+  "groups": [],
+  "addresses": [],
+  "mac": "52:54:00:12:34:56",
+  "media": {
+   "status": "active",
+   "type": "Ethernet",
+   "subtype": "10Gbase-T",
+   "options": [
+    "full-duplex"
+   ]
+  }
+ },
+ {
+  "name": "epair0a",
+  "type": "ethernet",
+  "mtu": 1500,
+  "flags": [
+   "UP",
+   "BROADCAST",
+   "RUNNING",
+   "SIMPLEX",
+   "MULTICAST",
+   "LOWER_UP"
+  ],
+  "capabilities": [
+   "RXCSUM",
+   "TXCSUM",
+   "VLAN_MTU",
+   "VLAN_HWTAGGING",
+   "RXCSUM_IPV6",
+   "TXCSUM_IPV6",
+   "MEXTPG"
+  ],
+  "options": [
+   "RXCSUM",
+   "TXCSUM",
+   "VLAN_MTU",
+   "VLAN_HWTAGGING",
+   "RXCSUM_IPV6",
+   "TXCSUM_IPV6",
+   "MEXTPG"
+  ],
+  "groups": [],
+  "addresses": [],
+  "mac": "02:aa:bb:cc:dd:0a",
+  "media": {
+   "status": "active",
+   "type": "Ethernet",
+   "subtype": "10Gbase-T",
+   "options": [
+    "full-duplex"
+   ]
+  }
+ },
+ {
+  "name": "em0.10",
+  "type": "ethernet",
+  "mtu": 1500,
+  "flags": [
+   "UP",
+   "BROADCAST",
+   "RUNNING",
+   "SIMPLEX",
+   "MULTICAST",
+   "LOWER_UP"
+  ],
+  "capabilities": [],
+  "options": [
+   "RXCSUM",
+   "TXCSUM"
+  ],
+  "groups": [],
+  "addresses": [],
+  "mac": "00:0c:29:aa:bb:01"
+ },
+ {
+  "name": "pflog0",
+  "type": "ethernet",
+  "mtu": 33160,
+  "flags": [
+   "PROMISC"
+  ],
+  "capabilities": [],
+  "options": [],
+  "groups": [],
+  "addresses": []
+ }
+]

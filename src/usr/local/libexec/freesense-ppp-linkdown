@@ -1,0 +1,4 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# mpd5 linkdown script of a PPP client link: hand the event to the link owner.
+exec /usr/local/sbin/freesense-ppp linkdown "$@"

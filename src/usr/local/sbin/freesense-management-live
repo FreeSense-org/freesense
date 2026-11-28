@@ -1,0 +1,28 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Http\ManagementReadChannel;
+use FreeSense\Live\StatusSocketServer;
+use FreeSense\System\CommandOutput;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+try {
+	$account = CommandOutput::read(['/usr/bin/id', '-un'], 64);
+	if ($argc !== 1 || $account->exitCode !== 0 || trim($account->stdout) !== 'fslive'
+		|| stream_socket_get_name(STDIN, false) !== ManagementReadChannel::DIRECTORY . '/live.sock') {
+		throw new RuntimeException('The dedicated worker and inherited Unix listener are required.');
+	}
+	$broker = new ManagementReadChannel();
+	StatusSocketServer::serveLan(STDIN,
+		static fn(string $ticket, string $peer, string $origin): ?string =>
+			$broker->control(['op' => 'redeem', 'ticket' => $ticket, 'peer' => $peer, 'origin' => $origin])['handle'],
+		static fn(array $handles, array $ready, int $now, array $types): array =>
+			$broker->control(['op' => 'sample', 'handles' => $handles, 'ready' => $ready, 'types' => $types]),
+		static function (string $handle) use ($broker): void {
+			$broker->control(['op' => 'release', 'handle' => $handle]);
+		});
+} catch (Throwable) {
+	fwrite(STDERR, "The management stream worker is unavailable.\n");
+	exit(1);
+}

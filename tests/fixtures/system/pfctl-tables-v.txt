@@ -1,0 +1,4 @@
+c-a-r--	fs20a_0123456789abcdef01234567
+c-a-r--	fs20a_89abcdef0123456789abcdef
+-pa----	fs20a_00000000000000000000d1a9
+-pa----	bogons

@@ -1,0 +1,226 @@
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+namespace FreeSense\Firewall;
+
+use FreeSense\Firewall\Activation\FsFilterSyntax;
+use FreeSense\Firewall\Aliases\AliasGraph;
+use FreeSense\Firewall\Aliases\AliasTables;
+use FreeSense\Firewall\Aliases\PortRange;
+use FreeSense\Firewall\Automatic\LocalBroadcastRule;
+use FreeSense\Firewall\Automatic\LocalMulticastRule;
+use FreeSense\Network\Interfaces\InterfaceBinding;
+use FreeSense\Validation\TextFormat;
+use InvalidArgumentException;
+
+/* Validate one ordered firewall rule and preserve its canonical editable fields. */
+final readonly class PolicyRule {
+	private const array ACTIONS = ['pass', 'block'];
+	private const array PROTOCOLS = ['any', 'tcp', 'udp', 'tcp/udp', 'icmp'];
+	private const array PORT_FIELDS = ['source_port', 'source_port_end', 'destination_port', 'destination_port_end'];
+	private const array HOST_FIELD = ['type' => 'ipMatch', 'required' => true];
+
+	public static function fieldSchema(): array {
+		static $schema = ['action' => ['type' => 'enum', 'choices' => [...self::ACTIONS, 'reject', 'match'], 'required' => true],
+			'family' => ['type' => 'enum', 'choices' => array_column(RuleFamily::cases(), 'value'), 'required' => false],
+			'traffic' => ['type' => 'enum', 'choices' => [...LocalMulticastRule::TRAFFIC, ...LocalBroadcastRule::TRAFFIC, 'floating'], 'required' => false],
+			'direction' => ['type' => 'enum', 'choices' => ['in', 'out', 'any'], 'required' => false],
+			'quick' => ['type' => 'boolean', 'required' => false],
+			'interfaces' => ['type' => 'list', 'minItems' => 0, 'maxItems' => FloatingScope::MAX_INTERFACES, 'unique' => true, 'required' => false,
+				'items' => ['type' => 'string', 'maxBytes' => 38]],
+			'source_port_alias' => ['type' => 'portAlias', 'required' => false],
+			'destination_port_alias' => ['type' => 'portAlias', 'required' => false],
+			'interface' => ['type' => 'assignedRole', 'required' => false],
+			'log' => ['type' => 'boolean', 'required' => false],
+			'gateway' => ['type'=>'string','format'=>'routingGatewayRef','maxBytes'=>32,'required'=>false],
+			'gateway_group' => ['type'=>'string','format'=>'identifier128','maxBytes'=>32,'required'=>false],
+			'gateway_unavailable' => ['type'=>'enum','choices'=>GatewayRuleRoutes::UNAVAILABLE,'required'=>false],
+			'description' => RuleDescription::FIELD,
+			'tag' => PacketTag::NAME, 'tagged' => PacketTag::NAME, 'nottagged' => ['type'=>'boolean', 'required'=>false],
+			'source' => self::HOST_FIELD, 'destination' => self::HOST_FIELD,
+			'protocol' => ['type' => 'enum', 'choices' => self::PROTOCOLS, 'required' => false], 'icmp_types' => IcmpTypes::schema()]
+			+ array_fill_keys(self::PORT_FIELDS, ['type' => 'integer', 'min' => PortRange::MIN, 'max' => PortRange::MAX, 'required' => false]);
+		return $schema;
+	}
+
+	private function __construct(public string $action, public string $source, public string $destination,
+		public RuleFamily $family, public string $protocol, public ?PortRange $sourcePort, public ?PortRange $destinationPort,
+		public ?IcmpTypes $icmpTypes, public bool $log, public LocalMulticastRule|LocalBroadcastRule|null $local,
+		public string $interface, public ?FloatingScope $floating, public array $portAliases, public ?PacketTag $tags, public ?RuleDescription $description,
+		public ?string $gatewayGroup, public ?string $gatewayUnavailable, public ?string $gateway) {}
+
+	public function routingTarget(): ?string {
+		return $this->gateway === null ? $this->gatewayGroup : 'gateway:'.$this->gateway;
+	}
+
+	public static function fromRecord(mixed $rule, int $number, bool $fromXml = false, ?string $id = null): self {
+		if (!is_array($rule) || array_diff_key($rule, self::fieldSchema()) !== []) {
+			throw new InvalidArgumentException("Rule $number must be a rule object with supported fields.");
+		}
+		$floating = null;
+		if (($rule['traffic'] ?? null) === 'floating') {
+			if (array_key_exists('interface', $rule)) {
+				throw new InvalidArgumentException("Rule $number requires the floating interfaces list.");
+			}
+			if ($fromXml && isset($rule['interfaces']) && is_string($rule['interfaces'])) {
+				$rule['interfaces'] = $rule['interfaces'] === '' ? [] : explode(',', $rule['interfaces'], FloatingScope::MAX_INTERFACES + 1);
+			}
+			$floating = FloatingScope::fromFields($rule);
+		} elseif (array_intersect(['interfaces', 'direction', 'quick'], array_keys($rule))) {
+			throw new InvalidArgumentException("Rule $number has fields reserved for floating rules.");
+		}
+		if (!in_array($rule['action'] ?? null, $floating === null ? self::ACTIONS : [...self::ACTIONS, 'reject', 'match'], true)) {
+			throw new InvalidArgumentException("Rule $number has an unsupported action for its traffic selection.");
+		}
+		if (array_key_exists('log', $rule) && !is_bool($rule['log'])) {
+			throw new InvalidArgumentException("Rule $number log must be true or false.");
+		}
+		$selected = array_key_exists('family', $rule) ? $rule['family'] : RuleFamily::Ipv4->value;
+		$family = is_string($selected) ? RuleFamily::tryFrom($selected) : null;
+		if ($family === null) {
+			throw new InvalidArgumentException("Rule $number requires an IPv4 or IPv6 address family.");
+		}
+		$protocol = array_key_exists('protocol', $rule) ? $rule['protocol'] : 'any';
+		if (!in_array($protocol, self::PROTOCOLS, true)) {
+			throw new InvalidArgumentException("Rule $number requires a supported IP protocol.");
+		}
+		$sourcePort = PortRange::fromFields($rule, 'source', $number, $fromXml);
+		$destinationPort = PortRange::fromFields($rule, 'destination', $number, $fromXml);
+		$aliases = [];
+		foreach (['source', 'destination'] as $side) {
+			$field = $side . '_port_alias';
+			if (!array_key_exists($field, $rule)) {
+				continue;
+			}
+			if (!is_string($rule[$field]) || !AliasGraph::validName($rule[$field])
+				|| !in_array($rule['traffic'] ?? 'transit', ['transit', 'floating'], true)
+				|| !in_array($protocol, ['tcp', 'udp', 'tcp/udp'], true) || isset($rule[$side . '_port'])) {
+				throw new InvalidArgumentException("Rule $number requires a single named or numeric selector per transport port.");
+			}
+			$aliases[$field] = $rule[$field];
+		}
+		$local = in_array($rule['traffic'] ?? null, LocalBroadcastRule::TRAFFIC, true)
+			? LocalBroadcastRule::fromFields($rule, $family, $destinationPort, $number)
+			: ($floating === null ? LocalMulticastRule::fromFields($rule, $family, $destinationPort, $number) : null);
+		if ($local === null) {
+			if (array_key_exists('interface', $rule) && (!is_string($rule['interface'])
+				|| (!InterfaceBinding::validRole($rule['interface']) && !GroupLinks::validSelector($rule['interface'])
+				&& !IngressLinks::builtin($rule['interface'])))) {
+				throw new InvalidArgumentException("Rule $number interface requires an assigned interface or a saved group.");
+			}
+			foreach (['source', 'destination'] as $field) {
+				if (!$family->accepts($rule[$field] ?? null)) {
+					throw new InvalidArgumentException("Rule $number $field requires any, an @alias, or a host or network of its selected family.");
+				}
+			}
+		}
+		if (!in_array($protocol, ['tcp', 'udp', 'tcp/udp'], true) && ($sourcePort !== null || $destinationPort !== null)) {
+			throw new InvalidArgumentException("Rule $number requires TCP or UDP when matching ports.");
+		}
+		$types = null;
+		if (array_key_exists('icmp_types', $rule)) {
+			if ($protocol !== 'icmp') {
+				throw new InvalidArgumentException("Rule $number icmp_types requires the ICMP protocol.");
+			}
+			$types = IcmpTypes::parse($rule['icmp_types'], $fromXml, $number);
+		}
+		$gatewayGroup = $rule['gateway_group'] ?? null;
+		$gateway = $rule['gateway'] ?? null;
+		if (array_key_exists('gateway',$rule) && array_key_exists('gateway_group',$rule)) throw new InvalidArgumentException("Rule $number must choose one routing target.");
+		$unavailable = $rule['gateway_unavailable'] ?? null;
+		if (array_key_exists('gateway_group',$rule) || array_key_exists('gateway',$rule) || array_key_exists('gateway_unavailable',$rule)) {
+			if (($gatewayGroup === '' || $gateway === '') && !array_key_exists('gateway_unavailable',$rule)) {
+				$gateway = $gatewayGroup = null;
+			} elseif (($gateway !== null ? !is_string($gateway) || !\FreeSense\Network\Routing\StaticRoute::validGateway($gateway)
+				: !is_string($gatewayGroup) || !TextFormat::Identifier128->accepts($gatewayGroup))
+				|| !in_array($unavailable,GatewayRuleRoutes::UNAVAILABLE,true) || $rule['action'] !== 'pass'
+				|| $local !== null || $floating !== null || GroupLinks::validSelector($rule['interface'] ?? 'lan')) {
+				throw new InvalidArgumentException("Rule $number requires one approved gateway or group and an unavailable action on an ordinary assigned-interface pass.");
+			}
+		}
+		return new self($rule['action'], $rule['source'], $rule['destination'], $family, $protocol, $sourcePort, $destinationPort,
+			$types, $rule['log'] ?? false, $local, $rule['interface'] ?? 'lan', $floating, $aliases, PacketTag::fromFields($rule, $local !== null),
+			RuleDescription::fromFields($rule, $id), $gatewayGroup, $unavailable, $gateway);
+	}
+
+	public function compiledRecord(): array {
+		return ($this->description?->id === null ? [] : ['id' => $this->description->id]) + $this->record();
+	}
+
+	public function record(): array {
+		$fields = ['action' => $this->action, 'source' => $this->source, 'destination' => $this->destination];
+		if ($this->gateway !== null) $fields += ['gateway'=>$this->gateway,'gateway_unavailable'=>$this->gatewayUnavailable];
+		if ($this->gatewayGroup !== null) {
+			$fields += ['gateway_group'=>$this->gatewayGroup,'gateway_unavailable'=>$this->gatewayUnavailable];
+		}
+		if ($this->description !== null) {
+			$fields['description'] = $this->description->text;
+		}
+		if ($this->floating !== null) {
+			$fields += ['traffic' => 'floating', 'direction' => $this->floating->direction,
+				'quick' => $this->floating->quick, 'interfaces' => $this->floating->interfaces];
+		} elseif ($this->local !== null) {
+			$fields += ['traffic' => $this->local->traffic, 'interface' => $this->local->interface];
+		} elseif ($this->interface !== 'lan') {
+			$fields['interface'] = $this->interface;
+		}
+		if ($this->family !== RuleFamily::Ipv4) {
+			$fields['family'] = $this->family->value;
+		}
+		if ($this->protocol !== 'any') {
+			$fields['protocol'] = $this->protocol;
+		}
+		if ($this->icmpTypes !== null) {
+			$fields['icmp_types'] = $this->icmpTypes->codes;
+		}
+		if ($this->log) {
+			$fields['log'] = true;
+		}
+		return $fields + $this->portAliases + ($this->sourcePort?->fields('source') ?? []) + ($this->destinationPort?->fields('destination') ?? []) + ($this->tags?->record() ?? []);
+	}
+
+	private function portOperands(string $side, ?PortRange $range, string $protocol, AliasTables $tables): array {
+		$name = $this->portAliases[$side . '_port_alias'] ?? null;
+		if ($name === null) {
+			return [$range?->render() ?? ''];
+		}
+		$intervals = $tables->portSets[$name][$protocol] ?? throw new InvalidArgumentException('Missing port alias membership.');
+		return array_map(static fn(array $bounds): string => PortRange::renderBounds(...$bounds), $intervals);
+	}
+
+	/** Expand a combined match in place so neither protocol crosses the next ordered rule. */
+	public function matches(AliasTables $tables): array {
+		$protocols = $this->protocol === 'tcp/udp' ? ['tcp', 'udp'] : [$this->protocol];
+		$source = $tables->operand($this->source);
+		$destination = $tables->operand($this->destination);
+		$result = [];
+		$bytes = 0;
+		foreach ($protocols as $protocol) {
+			$native = $this->family === RuleFamily::Ipv6 && $protocol === 'icmp' ? 'ipv6-icmp' : $protocol;
+			$proto = $native === 'any' ? '' : " proto $native";
+			if ($this->portAliases) {
+				$sources = $this->portOperands('source', $this->sourcePort, $protocol, $tables);
+				$destinations = $this->portOperands('destination', $this->destinationPort, $protocol, $tables);
+				foreach ($sources as $src) {
+					foreach ($destinations as $dst) {
+						$line = "{$this->family->value}$proto from $source$src to $destination$dst";
+						$bytes += strlen($line) + 1;
+						if ($bytes > FsFilterSyntax::MAX_RULE_BYTES) {
+							throw new InvalidArgumentException('Expanded port aliases exceed the native policy size limit.');
+						}
+						$result[] = $line;
+					}
+				}
+				continue;
+			}
+			$match = "{$this->family->value}$proto from $source" . ($this->sourcePort?->render() ?? '')
+				. " to $destination" . ($this->destinationPort?->render() ?? '');
+			// FreeBSD expands ICMP sets to one kernel rule per type. Emit that order for exact native readback.
+			foreach ($this->icmpTypes?->suffixes($this->family) ?? [''] as $suffix) {
+				$result[] = $match . $suffix;
+			}
+		}
+		return $result;
+	}
+
+}

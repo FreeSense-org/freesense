@@ -1,0 +1,6 @@
+last pid: 7;  load averages:    0.00,    0.00,    0.00  up 0+00:00:09    00:00:09
+1 threads:   1 running
+
+  PID USERNAME    PRI NICE   SIZE    RES STATE    C   TIME    WCPU COMMAND
+   11 root        199 ki31     0B   128K RUN      0   0:09  99.56% [idle{idle: cpu0}]
+bogus row

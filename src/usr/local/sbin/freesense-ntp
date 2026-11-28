@@ -1,0 +1,34 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\System\LocalAdministrator;
+use FreeSense\System\Ntp\NtpService;
+use FreeSense\System\Ntp\NtpStatus;
+
+/*
+ * NTP owner entry point. render: write ntpd.conf, keys, leap file and rc.conf.d/ntpd from the saved settings (boot, before
+ * rc.d/ntpd); apply: render and (re)start or stop ntpd; status: the Status > NTP read model as JSON.
+ */
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+$verb = $argv[1] ?? '';
+if ($argc !== 2 || !in_array($verb, ['render', 'apply', 'status'], true)) {
+	fwrite(STDERR, "Usage: freesense-ntp render|apply|status\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	$document = $store->document();
+	$service = new NtpService();
+	$result = match ($verb) {
+		'render' => ['enabled' => $service->render($document)],
+		'apply' => ['message' => $service->apply($document), 'running' => $service->running()],
+		'status' => (new NtpStatus())->read($document),
+	};
+	echo json_encode($result, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), "\n";
+} catch (Throwable $failure) {
+	fwrite(STDERR, ($failure instanceof FreeSense\System\StepFailure ? $failure->getMessage() : 'Could not reconcile the NTP service.') . "\n");
+	exit(1);
+}

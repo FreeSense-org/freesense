@@ -1,0 +1,23 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Http\LanManagementRead;
+use FreeSense\Http\ManagementReadChannel;
+use FreeSense\Http\ManagementRoute;
+use FreeSense\Http\ManagementResponse;
+
+$prefix = dirname(__DIR__);
+require $prefix . '/FreeSense/autoload.php';
+ini_set('display_errors', '0');
+try {
+	$server = getenv();
+	$body = ($server['REQUEST_METHOD'] ?? '') === 'POST'
+		&& ($server['REQUEST_URI'] ?? '') === ManagementRoute::LIVE_TICKET_PATH
+		? stream_get_contents(STDIN, LanManagementRead::TICKET_BODY_LIMIT + 1) : '';
+	$fields = LanManagementRead::parameters($server, $body);
+	$response = LanManagementRead::dispatch($fields, $prefix, (new ManagementReadChannel())->request(...));
+} catch (Throwable) {
+	$response = ManagementResponse::error(503, 'unavailable', 'The management service is unavailable.');
+}
+$response->send(isset($fields) ? LanManagementRead::socketOrigin($fields) : null, cgi: true);

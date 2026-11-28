@@ -1,0 +1,61 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Notifications\Dispatcher;
+use FreeSense\Notifications\Severity;
+use FreeSense\System\BootEnvironments\BootEnvironmentProperties;
+use FreeSense\System\BootEnvironments\BootEnvironmentService;
+use FreeSense\System\BootEnvironments\BootEnvironmentSettings;
+use FreeSense\System\BootEnvironments\BootHealthCheck;
+use FreeSense\System\BootEnvironments\ChrootMounts;
+use FreeSense\System\BootEnvironments\BootHealthProbe;
+use FreeSense\System\BootEnvironments\EnvironmentUpdate;
+use FreeSense\System\CommandOutput;
+use FreeSense\System\LocalAdministrator;
+use FreeSense\System\Packages\PackageCatalog;
+
+/*
+ * Boot environment work that runs outside a web request:
+ *
+ *   freesense-be update <name>   the System Update job: upgrade the prepared clone (pkg -c chroot) and activate it for the next boot only
+ *   freesense-be health          the first-boot check after an update (rc.d freesense_be_health): confirm or roll back
+ */
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+$arguments = array_slice($argv, 1);
+$operation = $arguments[0] ?? '';
+if (!(($operation === 'update' && count($arguments) === 2) || ($operation === 'health' && count($arguments) === 1))) {
+	fwrite(STDERR, "Usage: freesense-be update NAME | health\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	if (posix_geteuid() !== 0) throw new RuntimeException('Only root can change boot environments.');
+	umask(0077);
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	$service = BootEnvironmentService::standard();
+	$properties = BootEnvironmentProperties::standard();
+	if ($operation === 'update') {
+		$runner = static function (array $argv): int {
+			$process = proc_open($argv, [0 => ['file', '/dev/null', 'r'], 1 => STDOUT, 2 => STDOUT], $pipes, '/', PackageCatalog::ENVIRONMENT);
+			if (!is_resource($process)) throw new RuntimeException('pkg could not be started.');
+			return proc_close($process);
+		};
+		$say = static function (string $line): void { fwrite(STDOUT, $line . "\n"); };
+		exit((new EnvironmentUpdate($service, $properties, PackageCatalog::standard(), $runner, $say, ChrootMounts::standard()))->run($arguments[1]));
+	}
+	$dispatcher = Dispatcher::standard($store);
+	$check = new BootHealthCheck($service, $properties, BootHealthProbe::standard($store)(...), static function (int $seconds): void { sleep($seconds); },
+		static fn(): int => time(), static function (): void { CommandOutput::read(['/sbin/shutdown', '-r', 'now'], 4096); },
+		static function (Severity $severity, string $subject, string $body) use ($dispatcher): void {
+			$dispatcher->send($severity, $subject, $body, 'boot-environments', BootHealthCheck::PAGE);
+		});
+	$outcome = $check->run(BootEnvironmentSettings::read($store->document()));
+	echo "freesense-be health: $outcome\n";
+	exit($outcome === 'failed' ? 1 : 0);
+} catch (Throwable $failure) {
+	fwrite(STDERR, (($failure instanceof RuntimeException || $failure instanceof DomainException || $failure instanceof InvalidArgumentException)
+		? $failure->getMessage() : 'Cannot complete the boot environment command.') . "\n");
+	exit(1);
+}

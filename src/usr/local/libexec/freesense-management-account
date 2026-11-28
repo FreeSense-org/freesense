@@ -1,0 +1,38 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 The FreeSense Project.
+# Provision local service identities under the calling service startup lock.
+set -eu
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+[ "$(id -u)" -eq 0 ] || exit 1
+ensure_account() {
+	name=$1
+	# Verify local existence separately from NSS so a remote account cannot acquire the worker role.
+	if ! pw groupshow -n "$name" >/dev/null 2>&1; then
+		if getent group "$name" >/dev/null; then exit 1; fi
+		pw groupadd -n "$name"
+	fi
+	gid=$(pw groupshow -n "$name" | awk -F: -v name="$name" '$1==name && $3>0 && ($4=="" || $4==name) {print $3}')
+	[ -n "$gid" ]
+	if ! pw usershow -n "$name" >/dev/null 2>&1; then
+		if getent passwd "$name" >/dev/null; then exit 1; fi
+		pw useradd -n "$name" -g "$name" -d /nonexistent -s /usr/sbin/nologin -w no -c "FreeSense service $name"
+	fi
+	uid=$(pw usershow -n "$name" | awk -F: -v name="$name" -v gid="$gid" '$1==name && $3>0 && $4==gid && $(NF-1)=="/nonexistent" && $NF=="/usr/sbin/nologin" {print $3}')
+	[ -n "$uid" ] && [ "$(id -u "$name")" = "$uid" ] && [ "$(id -G "$name")" = "$gid" ] || exit 1
+	# A second login sharing the numeric identity or primary group could read the protected broker files.
+	getent passwd | awk -F: -v name="$name" -v uid="$uid" -v gid="$gid" '($3==uid || $4==gid) && $1!=name {bad=1} END {exit bad}'
+}
+
+case "$#" in
+0)
+	ensure_account fscgi
+	ensure_account fslive
+	;;
+1)
+	[ "$1" = fsra ] || exit 1
+	ensure_account fsra
+	;;
+*) exit 1 ;;
+esac

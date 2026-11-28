@@ -1,0 +1,454 @@
+{
+  "diskDevice": {"valid": ["da0", "ada12", "nvme0", "vtbd1"], "invalid": ["", "da", "0da", "da0\n", "da0 ", "/dev/da0", "da0p1;", "DA0", "averyverylongname0", "da1234"]},
+  "pfTableName": {"valid": ["fs20a_0123456789abcdef01234567"], "invalid": ["", "sshguard", "bogons", "fs20a_0123456789ABCDEF01234567", "fs20a_0123456789abcdef0123456", "fs20a_0123456789abcdef012345678", "fs20a_0123456789abcdef01234567\n", "fs20a_0123456789abcdef0123456g"]},
+  "configurationRevision": {"valid": ["cfg-1234567890abcdef"], "invalid": ["cfg-1234", "cfg-1234567890abcdeF", "cfg-1234567890abcdef\n"]},
+  "tcpFlags": {"valid": ["s", "SA", "FSRPAUEW"], "invalid": ["", "S,A", "SA\n", "SYN", "SSSSSSSSS"]},
+  "ipHostOrNetwork": {"valid": ["192.0.2.1", "0.0.0.0/0", "192.0.2.0/24", "2001:db8:8000::/33", "2001:db8::1", "::/0"], "invalid": ["example.org", "192.0.2.1/24", "2001:db8:8001::/33", "2001:db8::/129", "fe80::1%em0", "@office"]},
+  "dnsEndpoint": {"valid": ["192.0.2.1", "2001:db8::53#dot.example."], "invalid": ["192.0.2.1#", "192.0.2.1#bad#name", "::1#dot.example", "192.0.2.1@53"]},
+  "dnsUpstream": {"valid": ["192.0.2.1", "2001:db8::53", "fd12::1"], "invalid": ["127.0.0.1", "::", "::1", "fe80::1%em0", "ff05::53", "::ffff:192.0.2.1", "2001:db8::1/64"]},
+  "dnsDomain": {"valid": ["lab", "OFFICE.home.arpa", "1.168.192.in-addr.arpa"], "invalid": ["", "lab.", "bad_.lab", ".hidden", "a..b"]},
+  "portAliasMember": {"valid": ["1", "65535", "00080:81", "@ServicePorts"], "invalid": ["", "0", "65536", "9:3", ":80", "1:2:3", "@", "1\n"]},
+  "dnsLabel": {"valid": ["printer", "Lab-1"], "invalid": ["", "-a", "a-", "a.b", "a.", "a_b", "a\n"]},
+  "interfaceGroupName": {
+    "valid": ["Office", "floor2East", "_", "abcdefghijklmno"],
+    "invalid": ["", "2lab", "lab2", "sixteencharacters", "lab-east", "école", "FS_custom", "PkG_lab", "abc\n"]
+  },
+  "routedEndpoint": {
+    "valid": ["198.51.100.7", "2001:db8::7", "branch.example.test.", "Branch-02"],
+    "invalid": ["", "branch..test", "branch.test:51820", "[2001:db8::7]", "fe80::1%em0", "255.255.255.255", "999.1.2.3", "https://branch.test", "folder/branch"]
+  },
+  "ipv6RoutedHost": {
+    "valid": ["2001:db8::53", "2001:0DB8:0:0:0:0:0:53", "fd42::1", "2606:4700:4700::1111"],
+    "invalid": ["", "::", "::1", "fe80::1", "ff02::1", "::ffff:192.0.2.1", "2001:db8::192.0.2.1", "2001:db8::1%em0", "2001:db8::1/128", "192.0.2.1", "4000::1"]
+  },
+  "key32": {
+    "valid": ["AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="],
+    "invalid": ["", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQF=", "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE", "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\n"]
+  },
+  "ipv4Host32": {
+    "valid": ["10.0.0.2/32", "192.0.2.1/32"],
+    "invalid": ["10.0.0.2", "10.0.0.0/24", "127.0.0.1/32", "224.0.0.1/32", "::1/32"]
+  },
+  "ipv4ConnectedHost": {
+    "valid": ["10.0.0.1/8", "192.0.2.0/31", "192.0.2.1/31", "128.0.0.1/1"],
+    "invalid": ["dhcp", "10.0.0.0/8", "192.0.2.255/24", "192.0.2.1/32", "192.0.2.1/0", "192.0.2.1", "127.0.0.2/24", "ff02::1/16"]
+  },
+  "emailOrEmpty": {
+    "valid": ["", "a+b@lab.test", "x@[192.0.2.1]", "\"local@unit\"@lab.test", "\"quoted\".next@lab.test", "x@[IPv6:2001:db8::1]", "a@xn--label.test", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@lab.test"],
+    "invalid": ["x\n@lab.test", "a..b@lab.test", "a@-x.test", "a@host.99", "\u00e0@lab.test", "x@y", "x@xy.test.", "\"space here\"@lab.test", "x@[999.1.2.3]", "x@[IPv6:xyz]", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx@lab.test", "a@xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.test"]
+  },
+  "networkHostOrEmpty": {
+    "valid": ["", "mail.lab.test", "192.0.2.5", "2001:db8::1"],
+    "invalid": ["bad host", "mail..lab.test", "-x.lab.test", "mail.lab.test:25", "192.0.2.5/24"]
+  },
+  "printableLine": {
+    "valid": ["", "Branch – east", "Atelier 2"],
+    "invalid": ["Branch\nEast", "Branch\u0000East", "Branch\u2028East", "Branch\u202eEast"]
+  },
+  "ipv4HostOrNetwork": {
+    "valid": ["203.0.113.8", "203.0.113.8/32", "203.0.113.0/24", "0.0.0.0/0", "128.0.0.0/1", "203.0.113.126/31"],
+    "invalid": ["", "any", "@Trusted", "example.test", "203.0.113.3/24", "203.0.113.0/024", "203.0.113.00", "::1", "::/0", "203.0.113.1 port 22"]
+  },
+  "ipv4LinkMulticast": {
+    "valid": ["224.0.0.0", "224.0.0.251", "224.0.0.255"],
+    "invalid": ["224.0.1.0", "223.255.255.255", "239.255.255.250", "ff02::fb", "224.0.0.251/32", "224.0.00.251", "any", "@Group"]
+  },
+  "ipv6LinkMulticast": {
+    "valid": ["ff02::fb", "FF02:0000:0:0:0:0:0:FB", "ff12::123", "fff2::abcd", "ff02::"],
+    "invalid": ["ff01::fb", "ff03::fb", "ff0e::fb", "fe80::fb", "ff02::fb/128", "ff02::fb%em1", "224.0.0.251", "any", "@Group"]
+  },
+  "internalRole": {
+    "valid": ["lan", "opt1", "opt100", "opt12345678901234567890123456789"],
+    "invalid": ["wan", "opt", "opt0", "opt01", "LAN", "opt-1", "opt123456789012345678901234567890", "opt1\n", "../lan"]
+  },
+  "mdnsFilter": {
+    "valid": ["_ipp", "_IPp", "Office-Printer._ipp", "_http._tcp.local", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "printer2"],
+    "invalid": ["", ".", "_", "a..b", "a.", "-a", "_-a", "a-", "_ipp,_ssh", "*.local", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "printer\n", "prïnt"]
+  },
+  "identifier128": {
+    "valid": ["00112233445566778899aabbccddeeff", "00000000000000000000000000000000"],
+    "invalid": ["", "00112233445566778899aabbccddeef", "00112233445566778899aabbccddeeff0", "00112233445566778899AABBCCDDEEFF", "00112233445566778899aabbccddeefg", "00112233445566778899aabbccddeeff\n"]
+  },
+  "ipv4": {
+    "valid": [
+      "0.0.0.0",
+      "1.2.3.4",
+      "192.0.2.19",
+      "255.255.255.255"
+    ],
+    "invalid": [
+      "",
+      "192.0.2",
+      "192.0.02.1",
+      "192.0.2.256",
+      "0xC0000201",
+      "3221225985",
+      "192.0.2.1/32",
+      "192.0.2.1 ",
+      " 192.0.2.1",
+      "192.0.2.1\n",
+      "::1"
+    ]
+  },
+  "ipv6": {
+    "valid": [
+      "::",
+      "::1",
+      "fe80::1",
+      "2001:0DB8:0:0:0:0:0:1",
+      "2001:db8::1",
+      "::ffff:192.0.2.128",
+      "1:2:3:4:5:6:192.0.2.8",
+      "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"
+    ],
+    "invalid": [
+      "",
+      ":::",
+      "1::1::2",
+      "12345::1",
+      "1:2:3:4:5:6:7",
+      "1:2:3:4:5:6:7:8:9",
+      "1:2:3:4:5:6:7::8",
+      "::ffff:192.0.02.1",
+      "fe80::1%em0",
+      "[2001:db8::1]",
+      "2001:db8::1/128",
+      "192.0.2.19",
+      "::1 "
+    ]
+  },
+  "ip": {
+    "valid": [
+      "0.0.0.0",
+      "1.2.3.4",
+      "192.0.2.19",
+      "255.255.255.255",
+      "::",
+      "::1",
+      "fe80::1",
+      "2001:0DB8:0:0:0:0:0:1",
+      "2001:db8::1",
+      "::ffff:192.0.2.128",
+      "1:2:3:4:5:6:192.0.2.8",
+      "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"
+    ],
+    "invalid": [
+      "192.0.02.1",
+      "fe80::1%em0",
+      "localhost",
+      "192.0.2.1/32",
+      "::1/128"
+    ]
+  },
+  "ipv4Network": {
+    "valid": [
+      "0.0.0.0/0",
+      "128.0.0.0/1",
+      "192.0.2.0/24",
+      "192.0.2.128/25",
+      "192.0.2.2/31",
+      "192.0.2.1/32"
+    ],
+    "invalid": [
+      "192.0.2.1",
+      "192.0.2.1/24",
+      "192.0.2.129/25",
+      "0.0.0.1/0",
+      "192.0.2.0/024",
+      "192.0.2.0/33",
+      "192.0.2.0/-1",
+      "192.0.2.0/",
+      "192.0.2.0/24/1",
+      "192.0.2.0/+24",
+      "192.0.2.0/24\n",
+      "::/0"
+    ]
+  },
+  "ipv6Network": {
+    "valid": [
+      "::/0",
+      "8000::/1",
+      "2001:db8::/32",
+      "2001:db8:8000::/33",
+      "2001:db8:1:2:8000::/65",
+      "2001:db8::2/127",
+      "::ffff:192.0.2.0/120",
+      "2001:db8::1/128"
+    ],
+    "invalid": [
+      "::",
+      "::1/0",
+      "7fff::/1",
+      "2001:db8:8001::/33",
+      "2001:db8:1:2:8001::/65",
+      "2001:db8::1/127",
+      "::ffff:192.0.2.1/120",
+      "::/129",
+      "::/00",
+      "::/+1",
+      "fe80::%em0/64",
+      "192.0.2.0/24"
+    ]
+  },
+  "ipNetwork": {
+    "valid": [
+      "0.0.0.0/0",
+      "128.0.0.0/1",
+      "192.0.2.0/24",
+      "192.0.2.128/25",
+      "192.0.2.2/31",
+      "192.0.2.1/32",
+      "::/0",
+      "8000::/1",
+      "2001:db8::/32",
+      "2001:db8:8000::/33",
+      "2001:db8:1:2:8000::/65",
+      "2001:db8::2/127",
+      "::ffff:192.0.2.0/120",
+      "2001:db8::1/128"
+    ],
+    "invalid": [
+      "::",
+      "192.0.2.0",
+      "192.0.2.1/24",
+      "::1/0"
+    ]
+  },
+  "ipv4Cidr": {
+    "valid": [
+      "0.0.0.0/0",
+      "128.0.0.0/1",
+      "192.0.2.0/24",
+      "192.0.2.128/25",
+      "192.0.2.2/31",
+      "192.0.2.1/32",
+      "192.0.2.1/24",
+      "0.0.0.1/0",
+      "192.0.2.129/25"
+    ],
+    "invalid": [
+      "192.0.2.1",
+      "192.0.2.0/33",
+      "192.0.2.0/024",
+      "192.0.2.0/",
+      "192.0.02.1/24",
+      "::/64"
+    ]
+  },
+  "ipv6Cidr": {
+    "valid": [
+      "::/0",
+      "8000::/1",
+      "2001:db8::/32",
+      "2001:db8:8000::/33",
+      "2001:db8:1:2:8000::/65",
+      "2001:db8::2/127",
+      "::ffff:192.0.2.0/120",
+      "2001:db8::1/128",
+      "::1/0",
+      "2001:db8:8001::/33",
+      "2001:db8:1:2:8001::/65",
+      "::ffff:192.0.2.1/120"
+    ],
+    "invalid": [
+      "::",
+      "::/129",
+      "::/00",
+      "fe80::1%em0/64",
+      "::ffff:192.0.02.1/120",
+      "192.0.2.1/32"
+    ]
+  },
+  "ipCidr": {
+    "valid": [
+      "0.0.0.0/0",
+      "128.0.0.0/1",
+      "192.0.2.0/24",
+      "192.0.2.128/25",
+      "192.0.2.2/31",
+      "192.0.2.1/32",
+      "192.0.2.1/24",
+      "0.0.0.1/0",
+      "192.0.2.129/25",
+      "::/0",
+      "8000::/1",
+      "2001:db8::/32",
+      "2001:db8:8000::/33",
+      "2001:db8:1:2:8000::/65",
+      "2001:db8::2/127",
+      "::ffff:192.0.2.0/120",
+      "2001:db8::1/128",
+      "::1/0",
+      "2001:db8:8001::/33",
+      "2001:db8:1:2:8001::/65",
+      "::ffff:192.0.2.1/120"
+    ],
+    "invalid": [
+      "::",
+      "192.0.2.1",
+      "::/129",
+      "0.0.0.0/33"
+    ]
+  },
+  "hostname": {
+    "valid": [
+      "router",
+      "fw-01.Example.test.",
+      "xn--bcher-kva.test",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb."
+    ],
+    "invalid": [
+      "",
+      ".",
+      "-fw.test",
+      "fw-.local",
+      "fw..test",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.test",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbx",
+      "bad_name.test",
+      "local host",
+      "r?uter.local",
+      "x.test..",
+      "router\n"
+    ]
+  },
+  "mac": {
+    "valid": [
+      "00:00:00:00:00:00",
+      "02:Ac:00:dE:fF:12",
+      "ff:ff:ff:ff:ff:ff"
+    ],
+    "invalid": [
+      "",
+      "00-11-22-33-44-55",
+      "0:11:22:33:44:55",
+      "00:11:22:33:44:5g",
+      "00:11:22:33:44:55:66",
+      "00:11:22:33:44:55\n"
+    ]
+  },
+  "ipBind": {
+    "valid": [
+      "127.0.0.1",
+      "192.0.2.1",
+      "169.254.1.9",
+      "10.10.0.7",
+      "223.255.255.254",
+      "::1",
+      "0:0:0:0:0:0:0:1",
+      "2001:db8::5",
+      "fd12:3456::a",
+      "2001:db8::192.0.2.1"
+    ],
+    "invalid": [
+      "",
+      "0.0.0.0",
+      "0.1.2.3",
+      "224.0.0.1",
+      "239.1.2.3",
+      "240.0.0.1",
+      "255.255.255.255",
+      "::",
+      "0:0:0:0:0:0:0:0",
+      "ff02::1",
+      "ff0e::2",
+      "fe80::2",
+      "febf:ffff::1",
+      "fe80::1%em0",
+      "::ffff:192.0.2.1",
+      "0:0:0:0:0:FFFF:c000:201",
+      "127.0.0.1/32",
+      "::1/128",
+      "192.0.2.1:69",
+      "[::1]",
+      "host.example"
+    ]
+  },
+  "ipv4Unicast": {
+    "valid": [
+      "1.0.0.1",
+      "10.0.0.1",
+      "126.255.255.255",
+      "128.0.0.0",
+      "169.254.1.1",
+      "192.0.2.1",
+      "223.255.255.255"
+    ],
+    "invalid": [
+      "0.0.0.0",
+      "0.0.0.1",
+      "127.0.0.1",
+      "127.255.255.255",
+      "224.0.0.1",
+      "240.0.0.1",
+      "255.255.255.255",
+      "192.0.2.01",
+      "192.0.2.1/32",
+      "::ffff:192.0.2.1"
+    ]
+  },
+  "aliasName": {
+    "valid": ["A", "Office_VPN", "12_3", "_4", "ssh", "012345678901234567890123456789a"],
+    "invalid": ["", "123", "___", "pass", "PaSs", "PoRt", "Office-VPN", "@VPN", "name.example", " alias", "alias\n", "é", "a012345678901234567890123456789a"]
+  },
+  "aliasMember": {
+    "valid": ["192.0.2.17", "0.0.0.0/0", "192.0.2.0/24", "2001:db8::1", "2001:db8::/32", "::/0", "::ffff:192.0.2.1", "@Office_VPN", "@12_3", "host.example", "Branch.VPN.Example."],
+    "invalid": ["", "any", "Office_VPN", "host..example", "@", "@PASS", "@123", "@Office-VPN", "fe80::1%em0", "2001:db8::1/64", "192.0.2.17/24", "192.0.2.0/024", "192.0.2.1\n", "192.0.2.0-192.0.2.5"]
+  },
+  "ipv6Routed64": {
+    "valid": [
+      "2001:db8::1/64",
+      "2000::1/64",
+      "3fff:ffff::ffff/64",
+      "fd00:abcd::1/64",
+      "FC00::A/64",
+      "2001:db8::192.0.2.1/64"
+    ],
+    "invalid": [
+      "2001:db8::/64",
+      "fc00::/64",
+      "::1/64",
+      "fe80::1/64",
+      "ff02::1/64",
+      "::ffff:192.0.2.1/64",
+      "4000::1/64",
+      "2001:db8::1",
+      "2001:db8::1/63",
+      "2001:db8::1/128",
+      "2001:db8::1/064",
+      "192.0.2.1/24",
+      "fe80::1%em0/64"
+    ]
+  },
+  "ipv4ForwardableMulticast": {
+    "valid": [
+      "224.0.1.0",
+      "239.1.2.3"
+    ],
+    "invalid": [
+      "224.0.0.255",
+      "240.0.0.1",
+      "223.255.255.255",
+      "ff0e::1",
+      "239.1.2.3/32"
+    ]
+  },
+  "ipv6ForwardableMulticast": {
+    "valid": [
+      "ff15::123",
+      "ff0e::1"
+    ],
+    "invalid": [
+      "ff01::42",
+      "ff12::1",
+      "ff0f::1",
+      "ff00::1",
+      "2001:db8::1",
+      "239.0.0.1",
+      "ff15::123/128"
+    ]
+  },
+  "fleetJoinKeyOrEmpty": {"valid": ["", "FLT-QQQQ-QQQQ-QQQQ-QQQQ-QQQ2", "flt-qqqq-qqqq-qqqq-qqqq-qqq2"], "invalid": ["FLT-1234", "x", "FLT-QQQQ"]},
+  "fleetInvitation": {"valid": ["https://fleet.example.net:8443/fleet/join#0123456789ab.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.abababababababababababababababababababababababababababababababab.d", "FreeSense Fleet invitation\nhttps://fleet.example.net:8443/fleet/join#0123456789ab.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.abababababababababababababababababababababababababababababababab.d\nKey: FLT-QQQQ-QQQQ-QQQQ-QQQQ-QQQ2"], "invalid": ["", "hello", "https://fleet.example.net:8443/fleet/join#0123456789ab.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.abababababababababababababababababababababababababababababababab.d\nhttps://fleet.example.net:8443/fleet/join#0123456789ab.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.abababababababababababababababababababababababababababababababab.d", "http://fleet.example.net:8443/fleet/join#0123456789ab.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.abababababababababababababababababababababababababababababababab.d", "Key: FLT-QQQQ-QQQQ-QQQQ-QQQQ-QQQ2"]}
+}

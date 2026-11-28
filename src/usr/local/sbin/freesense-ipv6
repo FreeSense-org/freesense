@@ -1,0 +1,67 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Firewall\Activation\PolicyActivation;
+use FreeSense\Network\Routing\IpForwarding;
+use FreeSense\Network\Routing\Ipv6Router;
+use FreeSense\Network\Interfaces\StaticIpv6;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+$verb = $argv[1] ?? '';
+if ((['save' => 5, 'clear' => 2, 'start' => 2, 'boot' => 2, 'stop' => 2, 'status' => 2][$verb] ?? null) !== $argc) {
+	fwrite(STDERR, "Usage: freesense-ipv6 save LAN_CIDR WAN_CIDR WAN_GATEWAY|clear|start|boot|stop|status\n");
+	exit(64);
+}
+try {
+	$switch = new IpForwarding(family: 6);
+	switch ($verb) {
+		case 'stop':
+			try {
+				$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+				$store->withLockedDocument(static fn() => $switch->set(false));
+			} catch (Throwable) {
+				// Storage failure cannot leave forwarding enabled during an explicit stop.
+				$switch->set(false);
+			}
+			echo "IPv6 forwarding disabled.\n";
+			break;
+		case 'status':
+			echo $switch->enabled() ? "IPv6 forwarding enabled.\n" : "IPv6 forwarding disabled.\n";
+			break;
+		case 'save':
+			$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+			$store->editDocument(static function (DOMDocument $doc) use ($argv): void {
+				StaticIpv6::save($doc, $argv[2], $argv[3], $argv[4]);
+			});
+			echo "Saved static IPv6 links and gateway. Confirm the saved firewall policy before starting IPv6 routing.\n";
+			break;
+		case 'clear':
+			$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+			$store->editDocument(StaticIpv6::clear(...));
+			echo "Cleared saved static IPv6 settings. Use stop to disable live IPv6 forwarding.\n";
+			break;
+		case 'boot':
+		case 'start':
+			if ($verb === 'boot' && !Ipv6Router::wanted((new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense'))->document())) {
+				echo "IPv6 routing is not configured.\n";
+				break;
+			}
+			try {
+				$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+				$digest = (new Ipv6Router(PolicyActivation::forStore($store), $switch))->start();
+			} catch (Throwable $error) {
+				$switch->set(false);
+				throw $error;
+			}
+			echo "Confirmed firewall generation $digest. IPv6 forwarding enabled.\n";
+			break;
+	}
+} catch (Throwable $error) {
+	$message = $error instanceof DomainException || $error instanceof InvalidArgumentException || $error::class === RuntimeException::class
+		? $error->getMessage() : 'Could not reconcile static IPv6 routing.';
+	$prefix = $verb === 'start' ? 'IPv6 routing startup failed: ' : '';
+	fwrite(STDERR, "$prefix$message\n");
+	exit(1);
+}

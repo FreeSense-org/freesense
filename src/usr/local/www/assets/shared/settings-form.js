@@ -1,0 +1,372 @@
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+import {registerForm} from './commands.js';
+import {message as translated} from './language.js';
+import {buildField, fieldType} from './field-types.js';
+import {button, cardFooter, certificatePicker, choices, control, el, errorOutput, fieldset, fieldHelp, helpNote, hint, iconButton, inputGroup,
+	labeled, multiselect, panel, repeater, repeatRow, style, tab, tabs} from './ui.js';
+
+// Optional Packages build their pages from this module (AGENTS.md: packages reuse System modules). The form primitives live in
+// ui.js, which owns the look; they stay importable from here so a package page never depends on how the System splits its files.
+export {button, choices, el, errorOutput, labeled};
+
+/**
+ * Field editors for settingsForm({fieldEditors: {byName: {...}}}). A list field shown as the shared multiselect: `labels` maps each
+ * value to its label (default: the list's enum choices, labelled by the form's choiceLabels for the field).
+ */
+export function multiselectField(labels) {
+	return (values, spec, name, descriptor) => {
+		const choices = labels ?? (spec.items?.choices ?? []).map(value => [value, descriptor?.choiceLabels?.[name]?.[value] ?? value]);
+		return multiselect(spec.label ?? name, choices, values, {help: spec.help, name});
+	};
+}
+
+/** A string field shown as the shared certificate picker (items as for ui.certificatePicker; none/manage options passed on). */
+export function certificateField(items, options = {}) {
+	return (value, spec, name) => certificatePicker(spec.label ?? name, items, typeof value === 'string' ? value : '', {...options, name, help: spec.help});
+}
+
+export function settingsPanels(target, {id, label, sections, selected, change}) {
+	const navigation = tabs(label);
+	const panels = new Map();
+	function show(active) {
+		for (const [key, {link, panel}] of panels) {
+			panel.hidden = key !== active;
+			if (panel.hidden) link.removeAttribute('aria-current');
+			else link.setAttribute('aria-current', 'location');
+		}
+	}
+	for (const [key, title] of Object.entries(sections)) {
+		const panel = el('div');
+		panel.id = id + '-' + key;
+		const link = el('a', title);
+		link.href = '#' + panel.id;
+		link.addEventListener('click', event => {
+			event.preventDefault();
+			show(key);
+			change(key);
+		});
+		navigation.append(link);
+		panels.set(key, {link, panel});
+	}
+	target.append(navigation, ...[...panels.values()].map(({panel}) => panel));
+	show(panels.has(selected) ? selected : panels.keys().next().value);
+	return Object.fromEntries([...panels].map(([key, {panel}]) => [key, panel]));
+}
+
+// One record as the cells of a repeater row: a hidden label per member keeps every control addressable by name.
+function recordEditor(name, spec, values, labels = {}) {
+	const group = el('div');
+	group.dataset.computed = name;
+	group.dataset.recordCells = '';
+	const caption = el('span');
+	caption.hidden = true;
+	const controls = new Map();
+	for (const [key, member] of Object.entries(spec.fields)) {
+		const optionalBoolean = member.type === 'boolean' && !member.required;
+		const input = optionalBoolean ? choices({choices:['true','false']}, values[key]) :
+			member.type === 'enum' ? choices(member, values[key], labels?.[key]) : el('input');
+		if ((optionalBoolean || member.type === 'enum') && !member.required) {
+			input.add(new Option('Unspecified', ''), 0); input.value = values[key] ?? '';
+		}
+		if (member.type === 'boolean' && !optionalBoolean) { input.type = 'checkbox'; input.checked = values[key] === true; }
+		else if (member.type !== 'enum' && !optionalBoolean) {
+			input.type = member.type === 'integer' ? 'number' : 'text'; input.value = values[key] ?? '';
+		}
+		controls.set(key, labeled(group, member.label ?? key, input));
+	}
+	return {group, caption, columns: Object.values(spec.fields).map((member, index) => member.label ?? Object.keys(spec.fields)[index]), read: () => {
+		const value = {};
+		for (const [key, input] of controls) {
+			const member = spec.fields[key];
+			if (!member.required && input.value === '') continue;
+			value[key] = member.type === 'integer' ? input.valueAsNumber :
+				member.type === 'boolean' ? (member.required ? input.checked : input.value === 'true') : input.value;
+		}
+		return value;
+	}};
+}
+
+// The 1.2 repeatable rows: label once, column headers for records, a trash button per row, move up/down icon buttons, "+ Add".
+// Row numbering still goes into each control's (visually hidden) label, so "Tags 2" names the second row.
+// `labels`: choice labels for enum items ({value: label}) or, for records, per member ({member: {value: label}}).
+export function listEditor(name, spec, initial, availableRoles, roleDevices, roleLabels, labels) {
+	const label = spec.label ?? name;
+	const record = spec.items.type === 'record';
+	const columns = record ? Object.entries(spec.items.fields).map(([key, member]) => member.label ?? key) : [];
+	const help = [spec.minItems > 0 ? 'Select ' + spec.minItems + ' to ' + spec.maxItems + ' items.' : '', spec.help ?? ''].filter(Boolean).join(' ');
+	const repeat = repeater(label, {columns, actionSlots: 3, help: help || undefined, activate: () => { if (list.children.length < spec.maxItems) add(); }});
+	const {group, list} = repeat;
+	group.dataset.computed = name;
+	const rows = new WeakMap();
+	const addItem = repeat.add;
+	const renumber = () => {
+		addItem.disabled = list.children.length >= spec.maxItems;
+		[...list.children].forEach((entry, index, all) => {
+			rows.get(entry).caption.textContent = label + ' ' + (index + 1);
+			if (record) { entry.setAttribute('role', 'group'); entry.setAttribute('aria-label', label + ' ' + (index + 1)); }
+			entry.querySelector('[data-up]').disabled = index === 0;
+			entry.querySelector('[data-down]').disabled = index === all.length - 1;
+		});
+	};
+	const add = (value, refresh = true) => {
+		const item = spec.items;
+		let input;
+		let cells;
+		let widget;
+		if (item.type === 'record') {
+			widget = recordEditor(name, item, value ?? {}, labels);
+			cells = [...widget.group.children];
+			for (const cell of cells) { const text = cell.querySelector('label'); if (text) text.classList.add('visually-hidden'); }
+		} else if (['internalRole', 'assignedRole'].includes(item.format) && Array.isArray(availableRoles)) {
+			input = control(el('select'));
+			input.add(new Option(item.format === 'internalRole' ? 'Choose an internal interface' : 'Choose an assigned interface', ''));
+			for (const role of availableRoles) if (typeof role === 'string') {
+				const device = roleDevices?.[role];
+				input.add(new Option(roleLabels?.[role] ?? (typeof device === 'string' ? role + ' (' + device + ')' : role), role));
+			}
+			if (value && !availableRoles.includes(value)) input.add(new Option(value + ' (unavailable)', value));
+			input.value = value ?? '';
+		} else if (item.type === 'enum') input = choices(item, value, labels);
+		else {
+			input = el('input');
+			input.type = item.type === 'integer' ? 'number' : item.type === 'boolean' ? 'checkbox' : 'text';
+			if (item.type === 'boolean') input.checked = value === true;
+			else input.value = value ?? '';
+			if (item.type === 'integer') { input.min = item.min; input.max = item.max; }
+		}
+		let entry;
+		if (input) {
+			const holder = el('div');
+			labeled(holder, '', input);
+			const caption = el('span');
+			const text = input.parentElement.querySelector('label');
+			text.classList.add('visually-hidden');
+			text.prepend(caption);
+			widget = {caption, read: () => item.type === 'boolean' ? input.checked : item.type === 'integer' ? input.valueAsNumber : input.value};
+			cells = [holder.firstElementChild];
+		}
+		const up = iconButton('arrow-up', 'Move up', () => { list.insertBefore(entry, entry.previousElementSibling); renumber(); });
+		const down = iconButton('arrow-down', 'Move down', () => { list.insertBefore(entry.nextElementSibling, entry); renumber(); });
+		up.dataset.up = ''; down.dataset.down = '';
+		entry = repeatRow(cells, up, down, iconButton('delete', 'Remove', () => { entry.remove(); renumber(); }, 'danger'));
+		rows.set(entry, widget);
+		list.append(entry);
+		if (refresh) renumber();
+	};
+	for (const value of initial) add(value, false);
+	renumber();
+	return {group, read: () => [...list.children].map(row => rows.get(row).read())};
+}
+
+function capacity(bytes) {
+	if (bytes > 0 && bytes % 1048576 === 0) return (bytes / 1048576) + ' MiB';
+	if (bytes > 0 && bytes % 1024 === 0) return (bytes / 1024) + ' KiB';
+	return bytes + (bytes === 1 ? ' byte' : ' bytes');
+}
+
+// Core and Optional operations share field collection, transport, error display and authorization descriptors.
+// `textareas`: names of string fields edited as multi-line text (keys, custom options).
+export function settingsForm(target, {operation, descriptor, values, title, submit, api, signal, saved, advanced, fieldEditors, sections = [],
+	alwaysSubmit = [], accordion, textareas = []}) {
+	const section = el('section');
+	section.append(el('h2', title));
+	const form = el('form');
+	if (descriptor.maxUploadBytes !== undefined) {
+		form.append(hint('Combined limit across all file fields is ' + capacity(descriptor.maxUploadBytes) + '.'));
+	}
+	const computed = {};
+	const included = {};
+	const refreshers = [];
+	const controls = new Map();
+	const fieldGroups = new Map();
+	for (const spec of sections) {
+		const container = panel(spec.title, spec.disclosure, {icon: spec.icon, description: spec.description, help: spec.help});
+		container.dataset.settingsSection = '';
+		if (spec.disclosure) container.open = spec.open === true;
+		if (spec.disclosure && accordion) {
+			// Remembered open state per page (the page-design accordion rule); an error still forces the panel open (showErrors).
+			const slot = 'fs-accordion:' + accordion;
+			let saved = {};
+			try { saved = JSON.parse(localStorage.getItem(slot) ?? '{}') ?? {}; } catch { saved = {}; }
+			if (typeof saved[spec.title] === 'boolean') container.open = saved[spec.title];
+			container.addEventListener('toggle', () => {
+				try { localStorage.setItem(slot, JSON.stringify({...JSON.parse(localStorage.getItem(slot) ?? '{}'), [spec.title]: container.open})); } catch { /* storage unavailable */ }
+			});
+		}
+		const conditional = spec.alwaysVisible ? el('div') : container;
+		if (conditional !== container) conditional.dataset.settingsSection = '';
+		if (spec.visibleWhen) refreshers.push(() => { conditional.hidden = !controls.get(spec.visibleWhen)?.checked; });
+		for (const name of spec.fields) {
+			fieldGroups.set(name, {container, content: spec.alwaysVisible?.includes(name) ? container : conditional});
+		}
+	}
+	const details = advanced && panel(advanced.label, true);
+	let group = details;
+	let replace;
+	let loose;
+	if (details) {
+		details.open = advanced.fields.some(name => Object.hasOwn(values, name));
+		if (Object.hasOwn(descriptor.fields, advanced.replace)) {
+			replace = el('input');
+			replace.type = 'checkbox';
+			replace.dataset.computed = advanced.replace;
+			computed[advanced.replace] = () => replace.checked;
+			labeled(details, descriptor.fields[advanced.replace].label, replace);
+			group = el('fieldset');
+			group.disabled = true;
+			details.append(group);
+			replace.addEventListener('change', () => { group.disabled = !replace.checked; });
+		}
+	}
+	for (const [name, spec] of Object.entries(descriptor.fields)) {
+		if (replace && name === advanced.replace) continue;
+		const errorId = operation + '-' + name + '-error';
+		const grouped = details && advanced.fields.includes(name);
+		const sectionGroup = fieldGroups.get(name);
+		if (sectionGroup) {
+			if (!sectionGroup.container.parentNode) form.append(sectionGroup.container);
+			if (!sectionGroup.content.parentNode) sectionGroup.container.append(sectionGroup.content);
+		}
+		if (!grouped && !sectionGroup && !loose && spec.type !== 'revision') { loose = panel(); form.append(loose); }
+		const parent = grouped ? group : sectionGroup?.content ?? loose ?? form;
+		if (grouped && !details.parentNode) form.append(details);
+		let content = parent;
+		if (spec.required === false && !alwaysSubmit.includes(name)) {
+			const include = el('input');
+			include.type = 'checkbox'; include.checked = !spec.sensitive && Object.hasOwn(values, name);
+			labeled(parent, 'Include ' + (spec.label ?? name), include);
+			const optional = el('fieldset');
+			const conditions = (descriptor.checks ?? []).filter(check => check.field === name);
+			const matches = check => {
+				const other = controls.get(check.other);
+				if (!other || other.matches(':disabled')) return false;
+				const value = computed[check.other] ? computed[check.other]() : other.value;
+				return value === check.equals;
+			};
+			const sync = () => {
+				const forbidden = conditions.some(check => check.kind === 'forbiddenWhen' && matches(check));
+				const required = conditions.some(check => check.kind === 'forbiddenWhen')
+					&& conditions.some(check => check.kind === 'requiredWhen' && matches(check));
+				include.parentElement.hidden = forbidden || required;
+				optional.hidden = forbidden;
+				optional.disabled = forbidden || (!required && !include.checked);
+				if (spec.sensitive && optional.disabled && controls.has(name)) controls.get(name).value = '';
+			};
+			refreshers.push(sync);
+			included[name] = () => !optional.disabled && (!grouped || !replace || replace.checked);
+			parent.append(optional);
+			content = optional;
+		}
+		const customEditor = fieldEditors?.byName?.[name] ?? fieldEditors?.[spec.type];
+		const addon = customEditor || spec.type === 'list' || spec.type === 'record' ? undefined : fieldType(spec);
+		const built = addon && buildField(addon, spec, values[name], {
+			name, errorId, options: descriptor.suggestions?.[name] ?? descriptor.choiceLabels?.[name],
+			report(message) { const output = document.getElementById(errorId); if (output) output.textContent = message; }
+		});
+		if (built?.composite) {
+			computed[name] = built.read;
+			built.inputs[0].dataset.computed = name;
+			controls.set(name, built.inputs[0]);
+			const holder = el('div');
+			labeled(holder, spec.label ?? name, built.inputs[0]);
+			const wrapper = holder.firstElementChild;
+			const marker = el('span');
+			built.inputs[0].replaceWith(marker);
+			marker.replaceWith(inputGroup(...built.inputs));
+			content.append(wrapper);
+			if (spec.required !== false) wrapper.dataset.required = '';
+		} else if (customEditor || spec.type === 'list' || spec.type === 'record') {
+			const widget = customEditor ? customEditor(values[name] ?? (spec.type === 'string' ? '' : []), spec, name, descriptor)
+				: spec.type === 'record' ? recordEditor(name, spec, values[name] ?? {}, descriptor.choiceLabels?.[name])
+				: listEditor(name, spec, values[name] ?? [], values.availableRoles, values.roleDevices, values.roleLabels, descriptor.choiceLabels?.[name]);
+			widget.group.setAttribute('aria-describedby', errorId);
+			computed[name] = widget.read;
+			content.append(widget.group);
+		} else if (spec.type === 'revision') {
+			const revision = el('input');
+			revision.type = 'hidden'; revision.name = name; revision.value = values[name] ?? '';
+			content.append(revision);
+		} else {
+			let input;
+			if (built) input = built.inputs[0];
+			else if (spec.type === 'enum') input = choices(spec, values[name], descriptor.choiceLabels?.[name]);
+			else if (spec.type === 'string' && textareas.includes(name)) {
+				input = el('textarea');
+				input.rows = 6;
+				input.spellcheck = false;
+				input.value = values[name] ?? '';
+				if (spec.sensitive) input.autocomplete = 'off';
+			} else {
+				input = el('input');
+				input.type = {file: 'file', integer: 'number', boolean: 'checkbox', string: 'text'}[spec.type] ?? 'text';
+				if (spec.type === 'file') {
+					if (spec.itemFields) input.accept = '.json,application/json';
+					input.multiple = spec.multiple === true;
+				}
+				else if (spec.sensitive) {
+					input.type = 'password';
+					input.autocomplete = 'new-password';
+					input.spellcheck = false;
+				}
+				else if (spec.type === 'boolean') input.checked = values[name] === true;
+				else input.value = values[name] ?? '';
+				if (spec.min !== undefined) input.min = spec.min;
+				if (spec.max !== undefined) input.max = spec.max;
+			}
+			if (spec.type === 'boolean') computed[name] = () => input.checked;
+			else if (spec.type === 'integer') computed[name] = () => input.valueAsNumber;
+			if (spec.type === 'string' && descriptor.suggestions?.[name]) {
+				const suggestions = el('datalist');
+				suggestions.id = errorId + '-choices';
+				for (const [value, label] of Object.entries(descriptor.suggestions[name])) suggestions.append(new Option(label, value));
+				input.setAttribute('list', suggestions.id);
+				content.append(suggestions);
+			} else if (spec.type === 'string' && spec.format === 'filename' && Array.isArray(values.files)) {
+				const names = el('datalist');
+				names.id = 'files-' + operation.replaceAll('.', '-');
+				for (const file of values.files) if (typeof file === 'string') names.append(new Option(file, file));
+				input.setAttribute('list', names.id);
+				content.append(names);
+			}
+			if (Object.hasOwn(computed, name)) input.dataset.computed = name;
+			else input.name = name;
+			controls.set(name, input);
+			input.setAttribute('aria-describedby', errorId);
+			labeled(content, spec.label ?? (name === 'file' ? 'File' : name), input);
+			if (spec.required !== false && spec.type !== 'boolean' && !spec.sensitive) input.closest('[data-field]').dataset.required = '';
+			if (spec.type === 'file' && spec.maxBytes) {
+				const limit = spec.multiple ? 'Up to ' + spec.maxFiles + ' files, ' + capacity(spec.maxBytes) + ' each, ' +
+					capacity(spec.maxTotalBytes ?? spec.maxBytes) + ' total.' : 'Maximum file size ' + capacity(spec.maxBytes) + '.';
+				const limits = hint(limit + ' Filenames up to ' + (spec.maxNameBytes ?? 255) + ' UTF-8 bytes.');
+				limits.id = errorId + '-limit';
+				input.setAttribute('aria-describedby', limits.id + ' ' + errorId);
+				content.append(limits);
+			}
+		}
+		const output = errorOutput(name);
+		output.id = errorId;
+		const row = controls.get(name)?.closest('[data-field]');
+		if (row && spec.help) fieldHelp(row, spec.help, spec.label ?? name);
+		(row && content.contains(row) ? row : (sectionGroup?.content ?? loose ?? form)).append(output);
+	}
+	const refresh = () => { for (const sync of refreshers) sync(); };
+	form.addEventListener('change', refresh);
+	form.addEventListener('input', refresh);
+	refresh();
+	const bar = cardFooter();
+	bar.dataset.formActions = '';
+	const submitter = style(el('button', submit), 'button');
+	submitter.type = 'submit'; submitter.disabled = true;
+	bar.append(submitter, errorOutput());
+	form.append(bar);
+	section.append(form);
+	target.append(section);
+	registerForm(form, {descriptor, computed, included, signal, confirmation(body) {
+		if (!(body instanceof FormData) || !Array.isArray(values.files)) return '';
+		const files = [...body.values()].filter(file => file instanceof File && values.files.includes(file.name));
+		return files.length ? 'Replace existing files? ' + files.map(file => file.name).join(', ') : '';
+	}, async execute(body) {
+		const receipt = await api.request(descriptor.path, {method: descriptor.method, command: operation, body, signal});
+		if (!signal.aborted) await saved(receipt);
+	}});
+}

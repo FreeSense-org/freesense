@@ -1,0 +1,31 @@
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+.system-num { text-align: right; font-variant-numeric: tabular-nums; }
+.system-mono { font-family: "IBM Plex Mono", Consolas, monospace; }
+.system-command { overflow-wrap: anywhere; font-family: "IBM Plex Mono", Consolas, monospace; font-size: .88rem; }
+.system-detail { margin: .75rem 0 0; font-size: .88rem; }
+.system-raw { margin-top: 1.5rem; border-top: 1px solid var(--line); padding-top: .75rem; }
+.system-raw > summary { cursor: pointer; color: var(--muted); }
+.system-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .6rem; margin: .6rem 0; }
+.system-output { margin: .75rem 0 0; padding: .9rem 1rem; max-height: 34rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+	border: 1px solid var(--line); border-radius: .3rem; background: var(--surface); font: .86rem/1.45 "IBM Plex Mono", Consolas, monospace; }
+.system-pass { color: light-dark(#246728, #9ad79c); font-weight: 600; }
+.system-fail { color: var(--accent); font-weight: 600; }
+.system-warn { color: light-dark(#8a5b00, #f0c36d); font-weight: 600; }
+.system-pick { display: grid; grid-template-columns: minmax(10rem, 16rem) minmax(10rem, 18rem) auto; align-items: start; gap: .65rem; margin: 1.1rem 0; }
+.system-pick :is(select, .fs-select, .fs-select-trigger), .system-pick input { width: 100%; min-height: 2.7rem; }
+.system-pick button { align-self: end; }
+.system-pick small, .system-filters small { display: block; }
+.system-filters { display: grid; grid-template-columns: minmax(10rem, 20rem) minmax(8rem, 1fr) minmax(7rem, 11rem) auto; align-items: start; gap: .65rem; margin: 1.1rem 0; }
+.system-filters :is(select, .fs-select, .fs-select-trigger), .system-filters input { width: 100%; min-height: 2.7rem; }
+.system-filters button { align-self: end; }
+.system-filters fieldset, .system-pick fieldset { display: contents; border: 0; padding: 0; margin: 0; }
+.system-tabs { margin-top: 1.4rem; }
+.system-empty { margin: 1.4rem 0; padding: 1.4rem; border: 1px dashed var(--line); border-radius: .3rem; color: var(--muted); }
+.system-flags { margin: .6rem 0 0; padding-left: 1.2rem; color: var(--muted); font-size: .9rem; }
+.system-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1rem 0; }
+.system-remove { padding: .15rem .6rem; font-size: .86rem; }
+.system-danger { background: transparent; color: var(--accent); border-color: var(--accent); }
+.system-result-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; margin-top: 1.6rem; }
+@media (max-width: 55rem) {
+	.system-pick, .system-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
+}

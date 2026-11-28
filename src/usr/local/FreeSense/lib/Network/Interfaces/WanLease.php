@@ -1,0 +1,87 @@
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+namespace FreeSense\Network\Interfaces;
+
+use DateTimeImmutable;
+use DateTimeZone;
+use RuntimeException;
+
+/* Verify the last lease written by the stock FreeBSD dhclient for this interface. */
+final readonly class WanLease {
+	private const int LIMIT = 1048576;
+
+	private function __construct(public string $device, public string $address, public int $prefix, public string $gateway,
+		public int $expiresAt) {}
+
+	public static function confirm(string $device, string $address, int $prefix, string $gateway, string $directory = '/var/db'): self {
+		if (!InterfaceBinding::validDevice($device)) {
+			throw new RuntimeException('Invalid DHCP lease interface.');
+		}
+		$file = $directory . '/dhclient.leases.' . $device;
+		clearstatcache(true, $file);
+		$before = @lstat($file);
+		if (!is_array($before) || ($before['mode'] & 0170022) !== 0100000 || $before['uid'] !== 0
+			|| $before['nlink'] !== 1 || $before['size'] > self::LIMIT) {
+			throw new RuntimeException('A trusted FreeBSD DHCP lease is required.');
+		}
+		$stream = @fopen($file, 'rb');
+		if ($stream === false) {
+			throw new RuntimeException('Cannot open the DHCP lease.');
+		}
+		try {
+			$fields = array_flip(['dev', 'ino', 'mode', 'uid', 'nlink', 'size', 'mtime', 'ctime']);
+			$identity = array_intersect_key($before, $fields);
+			$same = static fn(array|false $stat): bool => $stat !== false && array_intersect_key($stat, $fields) === $identity;
+			if (!$same(fstat($stream))) {
+				throw new RuntimeException('The DHCP lease was replaced before verification.');
+			}
+			$bytes = stream_get_contents($stream, self::LIMIT + 1);
+			clearstatcache(true, $file);
+			if (!is_string($bytes) || strlen($bytes) !== $before['size'] || !$same(fstat($stream)) || !$same(@lstat($file))) {
+				throw new RuntimeException('The DHCP lease changed during verification.');
+			}
+		} finally {
+			fclose($stream);
+		}
+		return self::observation($bytes, $device, $address, $prefix, $gateway, time())
+			?? throw new RuntimeException('The current DHCP lease does not confirm the WAN address and gateway.');
+	}
+
+	/** Match the most recent record, retaining its UTC deadline with the confirmed link values. */
+	public static function observation(string $text, string $device, string $address, int $prefix, string $gateway, int $now): ?self {
+		if (strlen($text) > self::LIMIT || !InterfaceBinding::validDevice($device) || $prefix < 1 || $prefix > 31) {
+			return null;
+		}
+		try {
+			WanAddress::checkGateway($address, (string)$prefix, $gateway);
+		} catch (\InvalidArgumentException) {
+			return null;
+		}
+		if (str_starts_with($address, '169.254.') || str_starts_with($gateway, '169.254.')) {
+			return null;
+		}
+		$start = strrpos($text, "\nlease {\n");
+		$last = $start === false ? $text : substr($text, $start + 1);
+		$lines = explode("\n", rtrim($last, "\n"));
+		if (array_pop($lines) !== '}') {
+			return null;
+		}
+		$fields = [];
+		while (($line = array_pop($lines)) !== null && $line !== 'lease {') {
+			if (!preg_match('/\A  (interface|fixed-address|option [a-z0-9-]+|expire|renew|rebind|next-server|filename|server-name) (.+);\z/D', $line, $m)
+				|| isset($fields[$m[1]])) {
+				return null;
+			}
+			$fields[$m[1]] = $m[2];
+		}
+		if ($line === null || ($fields['interface'] ?? '') !== '"' . $device . '"' || ($fields['fixed-address'] ?? '') !== $address
+			|| ($fields['option routers'] ?? '') !== $gateway || ($fields['option subnet-mask'] ?? '') !== long2ip(-1 << (32 - $prefix))
+			|| !preg_match('/\A[0-6] (\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d)\z/', $fields['expire'] ?? '', $expiration)) {
+			return null;
+		}
+		$end = DateTimeImmutable::createFromFormat('!Y/m/d H:i:s', $expiration[1], new DateTimeZone('UTC'));
+		return $end !== false && $end->format('Y/m/d H:i:s') === $expiration[1] && $end->getTimestamp() > $now
+			? new self($device, $address, $prefix, $gateway, $end->getTimestamp()) : null;
+	}
+}

@@ -1,0 +1,14 @@
+last pid: 41022;  load averages:    1.52,    0.98,    0.61  up 12+04:11:09    09:15:44
+412 threads:  11 running, 380 sleeping, 21 waiting
+CPU: 12.5% user,  0.0% nice,  6.3% system,  3.1% interrupt, 78.1% idle
+Mem: 91M Active, 1020M Inact, 2G Laundry, 1740M Wired, 400M Buf, 2.5G Free
+ARC: 1024M Total, 512M MFU, 400M MRU, 112M Header
+Swap: 4096M Total, 4000M Free, 2% Inuse
+
+  PID USERNAME    PRI NICE   SIZE    RES STATE    C   TIME    WCPU COMMAND
+ 1021 root         52    0   312M   120M CPU2     2  63:07  88.21% /usr/local/sbin/php-fpm: pool www (php-fpm)
+ 1033 www          20    0    48M    12M select   1   0:41   5.40% /usr/local/sbin/nginx: worker process (nginx)
+    0 root        -60    -     0B  3424K -        4  10:12   2.10% [kernel{if_io_tqg_4}]
+  777 unbound     20  -10   110M    64M kqread   5 120:33   0.00% /usr/local/sbin/unbound -c /var/unbound/unbound.conf
+11001 root         20    0    13M  2800K nanslp   0   1:23:45   0.00% sleep 60
+    5 root        -16    -     0B    16K pftm     3   0:12   0.00% [pf purge]

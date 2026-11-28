@@ -1,0 +1,89 @@
+# Automatically generated config file - DO NOT MODIFY. Changes will be overwritten.
+starter {
+	load_warning = no
+}
+charon {
+	# number of worker threads in charon
+	threads = 16
+	ikesa_table_size = 32
+	ikesa_table_segments = 4
+	init_limit_half_open = 1000
+	install_routes = no
+	load_modular = yes
+	ignore_acquire_ts = yes
+	cisco_unity = yes
+	make_before_break = yes
+	port_nat_t = 4500
+	retransmit_tries = 7
+	syslog {
+		identifier = charon
+		# log everything under daemon since it ends up in the same place regardless with our syslog.conf
+		daemon {
+			ike_name = yes
+			dmn = 1
+			mgr = 1
+			ike = 3
+			chd = 2
+			job = 1
+			cfg = 2
+			knl = 0
+			net = 1
+			asn = 1
+			enc = 1
+			imc = 1
+			imv = 1
+			pts = 1
+			tls = 1
+			esp = 1
+			lib = 1
+		}
+		# disable logging under auth so logs aren't duplicated
+		auth {
+			default = -1
+		}
+	}
+	plugins {
+		# Load defaults
+		include /var/etc/ipsec/strongswan.d/charon/*.conf
+		unity {
+			load = yes
+		}
+		curve25519 {
+			load = yes
+		}
+		eap-radius {
+			load = 2
+			class_group = yes
+			eap_start = no
+			accounting = yes
+			accounting_close_on_timeout = no
+			accounting_requires_vip = yes
+			retransmit_tries = 3
+			servers {
+				lab_radius {
+					address = 192.0.2.53
+					secret = "radius-test-secret"
+					auth_port = 1812
+					acct_port = 1813
+				}
+			}
+		}
+		xauth-generic {
+			script = /usr/local/libexec/freesense-ipsec-xauth
+			authcfg = Lab RADIUS
+		}
+		attr {
+			dns = 192.0.2.10,192.0.2.11
+			subnet = 192.168.1.0/24
+			split-include = 192.168.1.0/24
+			# Search domain and default domain
+			28674 = example.test
+			28675 = corp.example.test lab.example.test
+			# Split DNS (UNITY_SPLITDNS_NAME)
+			# Split DNS (INTERNAL_DNS_DOMAIN, RFC 8598)
+			25 = corp.example.test,lab.example.test
+			# Login Banner
+			28672 = Authorised use only
+		}
+	}
+}

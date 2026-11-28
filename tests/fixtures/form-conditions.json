@@ -1,0 +1,693 @@
+{
+  "fields": {
+    "reflect": {"type": "boolean", "required": false},
+    "segments": {"type": "list", "items": {"type": "string", "format": "internalRole", "maxBytes": 32}, "maxItems": 4, "required": false},
+    "publicFirst": {"type": "integer", "min": 1, "max": 65535, "required": false},
+    "publicLast": {"type": "integer", "min": 1, "max": 65535, "required": false},
+    "translatedFirst": {"type": "integer", "min": 1, "max": 65535, "required": false},
+    "mode": {
+      "type": "enum",
+      "required": true,
+      "choices": [
+        "auto",
+        "static"
+      ]
+    },
+    "local": {
+      "type": "string",
+      "required": false,
+      "maxBytes": 32,
+      "format": "ipv4Cidr"
+    },
+    "gateway": {
+      "type": "string",
+      "required": false,
+      "maxBytes": 15,
+      "format": "ipv4"
+    },
+    "first": {
+      "type": "integer",
+      "required": false,
+      "min": 0,
+      "max": 65535
+    },
+    "last": {
+      "type": "integer",
+      "required": false,
+      "min": 0,
+      "max": 65535
+    },
+    "confirm": {
+      "type": "boolean",
+      "required": false
+    },
+    "notes": {
+      "type": "list",
+      "required": false,
+      "maxItems": 4,
+      "items": {
+        "type": "string",
+        "maxBytes": 48
+      }
+    },
+    "label": {
+      "type": "string",
+      "required": false,
+      "maxBytes": 64
+    },
+    "startIp": {
+      "type": "string",
+      "required": false,
+      "maxBytes": 45,
+      "format": "ip"
+    },
+    "endIp": {
+      "type": "string",
+      "required": false,
+      "maxBytes": 45,
+      "format": "ip"
+    },
+    "poolFirst": {
+      "type": "string",
+      "format": "ipv4Unicast",
+      "maxBytes": 15,
+      "required": false
+    },
+    "poolLast": {
+      "type": "string",
+      "format": "ipv4Unicast",
+      "maxBytes": 15,
+      "required": false
+    },
+    "lan6": {
+      "type": "string",
+      "required": false,
+      "maxBytes": 49,
+      "format": "ipv6Routed64"
+    },
+    "wan6": {
+      "type": "string",
+      "required": false,
+      "maxBytes": 49,
+      "format": "ipv6Routed64"
+    },
+    "gateway6": {
+      "type": "string",
+      "required": false,
+      "maxBytes": 49,
+      "format": "ipv6"
+    }
+  },
+  "checks": [
+    {"kind": "requiredWith", "field": "publicFirst", "other": "publicLast"},
+    {"kind": "countWhen", "field": "segments", "other": "reflect", "equals": true, "min": 2, "max": 3},
+    {"kind": "translatedPortRange", "field": "translatedFirst", "other": "publicFirst", "end": "publicLast"},
+    {
+      "kind": "requiredWhen",
+      "field": "gateway",
+      "other": "mode",
+      "equals": "static"
+    },
+    {
+      "kind": "ipv4GatewayFor",
+      "field": "gateway",
+      "other": "local"
+    },
+    {
+      "kind": "ordered",
+      "field": "last",
+      "other": "first"
+    },
+    {
+      "kind": "requiredWhen",
+      "field": "last",
+      "other": "confirm",
+      "equals": false
+    },
+    {
+      "kind": "requiredWhen",
+      "field": "confirm",
+      "other": "first",
+      "equals": 0
+    },
+    {
+      "kind": "requiredWhen",
+      "field": "notes",
+      "other": "label",
+      "equals": "labelled"
+    },
+    {
+      "kind": "requiredWhen",
+      "field": "label",
+      "other": "mode",
+      "equals": "static"
+    },
+    {
+      "kind": "forbiddenWhen",
+      "field": "local",
+      "other": "mode",
+      "equals": "auto"
+    },
+    {
+      "kind": "ipOrdered",
+      "field": "endIp",
+      "other": "startIp"
+    },
+    {
+      "kind": "ipv4PoolOn",
+      "field": "poolLast",
+      "other": "poolFirst",
+      "cidr": "192.0.2.15/24"
+    },
+    {
+      "kind": "ipv6DistinctLinks",
+      "field": "wan6",
+      "other": "lan6"
+    },
+    {
+      "kind": "ipv6GatewayFor",
+      "field": "gateway6",
+      "other": "wan6"
+    }
+  ],
+  "cases": [
+    {"values": {"mode": "auto", "publicLast": 12}, "errors": ["publicFirst"]},
+    {"values": {"mode": "auto", "reflect": false, "segments": []}, "errors": []},
+    {"values": {"mode": "auto", "reflect": true}, "errors": ["segments"]},
+    {"values": {"mode": "auto", "reflect": true, "segments": ["lan"]}, "errors": ["segments"]},
+    {"values": {"mode": "auto", "reflect": true, "segments": ["opt1", "lan"]}, "errors": []},
+    {"values": {"mode": "auto", "reflect": true, "segments": ["lan", "opt1", "opt2"]}, "errors": []},
+    {"values": {"mode": "auto", "reflect": true, "segments": ["lan", "opt1", "opt2", "opt3"]}, "errors": ["segments"]},
+    {"values": {"mode": "auto", "publicFirst": 1, "translatedFirst": 65535}, "errors": []},
+    {"values": {"mode": "auto", "publicFirst": 10, "publicLast": 12, "translatedFirst": 65533}, "errors": []},
+    {"values": {"mode": "auto", "publicFirst": 10, "publicLast": 12, "translatedFirst": 65534}, "errors": ["translatedFirst"]},
+    {
+      "values": {
+        "mode": "auto"
+      },
+      "errors": []
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "first": 1,
+        "last": 1
+      },
+      "errors": []
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "first": 2,
+        "last": 1
+      },
+      "errors": [
+        "last"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "first": 0
+      },
+      "errors": [
+        "confirm"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "first": 0,
+        "confirm": false,
+        "last": 0
+      },
+      "errors": []
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "last": 0,
+        "confirm": false
+      },
+      "errors": []
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "label": "labelled",
+        "notes": []
+      },
+      "errors": [
+        "notes"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "label": "labelled",
+        "notes": [
+          "ok"
+        ]
+      },
+      "errors": []
+    },
+    {
+      "values": {
+        "mode": "static",
+        "label": ""
+      },
+      "errors": [
+        "gateway",
+        "label"
+      ]
+    },
+    {
+      "values": {
+        "mode": "static",
+        "label": "lab",
+        "local": "192.0.2.7/24",
+        "gateway": "192.0.2.1"
+      },
+      "errors": []
+    },
+    {
+      "values": {
+        "mode": "static",
+        "label": "lab",
+        "local": "192.0.2.7/24",
+        "gateway": "192.0.2.7"
+      },
+      "errors": [
+        "gateway"
+      ]
+    },
+    {
+      "values": {
+        "mode": "static",
+        "label": "lab",
+        "local": "192.0.2.7/24",
+        "gateway": "192.0.2.255"
+      },
+      "errors": [
+        "gateway"
+      ]
+    },
+    {
+      "values": {
+        "mode": "static",
+        "label": "lab",
+        "local": "192.0.2.7/24",
+        "gateway": "192.0.2.0"
+      },
+      "errors": [
+        "gateway"
+      ]
+    },
+    {
+      "values": {
+        "mode": "static",
+        "label": "lab",
+        "local": "192.0.2.7/24",
+        "gateway": "198.51.100.1"
+      },
+      "errors": [
+        "gateway"
+      ]
+    },
+    {
+      "values": {
+        "mode": "static",
+        "label": "lab",
+        "local": "192.0.2.10/31",
+        "gateway": "192.0.2.11"
+      },
+      "errors": []
+    },
+    {
+      "values": {
+        "mode": "static",
+        "label": "lab",
+        "local": "192.0.2.11/31",
+        "gateway": "192.0.2.10"
+      },
+      "errors": []
+    },
+    {
+      "values": {
+        "mode": "static",
+        "label": "lab",
+        "local": "192.0.2.10/32",
+        "gateway": "192.0.2.11"
+      },
+      "errors": [
+        "gateway"
+      ]
+    },
+    {
+      "values": {
+        "mode": "static",
+        "label": "lab",
+        "local": "127.0.0.7/8",
+        "gateway": "127.0.0.1"
+      },
+      "errors": [
+        "gateway"
+      ]
+    },
+    {
+      "values": {
+        "mode": "static",
+        "label": "lab",
+        "local": "0.1.1.1/8",
+        "gateway": "0.1.1.2"
+      },
+      "errors": [
+        "gateway"
+      ]
+    },
+    {
+      "values": {
+        "mode": "static",
+        "label": "lab",
+        "local": "224.1.1.1/24",
+        "gateway": "224.1.1.2"
+      },
+      "errors": [
+        "gateway"
+      ]
+    },
+    {
+      "values": {
+        "mode": "static",
+        "label": "lab",
+        "local": "192.0.2.0/24",
+        "gateway": "192.0.2.1"
+      },
+      "errors": [
+        "gateway"
+      ]
+    },
+    {
+      "values": {
+        "mode": "static",
+        "label": "lab",
+        "local": "192.0.2.1/0",
+        "gateway": "192.0.2.2"
+      },
+      "errors": [
+        "gateway"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "local": "192.0.2.8/24"
+      },
+      "errors": [
+        "local"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "startIp": "192.0.2.9",
+        "endIp": "192.0.2.10"
+      },
+      "errors": []
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "startIp": "192.0.2.100",
+        "endIp": "192.0.2.99"
+      },
+      "errors": [
+        "endIp"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "startIp": "255.255.255.255",
+        "endIp": "255.255.255.255"
+      },
+      "errors": []
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "startIp": "::ffff:192.0.2.1",
+        "endIp": "::ffff:c000:201"
+      },
+      "errors": []
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "startIp": "2001:db8::ffff",
+        "endIp": "2001:db8::1:0"
+      },
+      "errors": []
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "startIp": "2001:db8::1:0",
+        "endIp": "2001:db8::ffff"
+      },
+      "errors": [
+        "endIp"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "startIp": "ffff:ffff:ffff:ffff:ffff:ffff:ffff:fffe",
+        "endIp": "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"
+      },
+      "errors": []
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "startIp": "2001:db8::1",
+        "endIp": "0.0.0.1"
+      },
+      "errors": [
+        "endIp"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "startIp": "1.0.0.0",
+        "endIp": "::ffff:1.0.0.0"
+      },
+      "errors": [
+        "endIp"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "startIp": "::1",
+        "endIp": "::"
+      },
+      "errors": [
+        "endIp"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "poolFirst": "192.0.2.2",
+        "poolLast": "192.0.2.14"
+      },
+      "errors": []
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "poolFirst": "192.0.2.16",
+        "poolLast": "192.0.2.16"
+      },
+      "errors": []
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "poolFirst": "192.0.2.14",
+        "poolLast": "192.0.2.16"
+      },
+      "errors": [
+        "poolLast"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "poolFirst": "192.0.2.15",
+        "poolLast": "192.0.2.16"
+      },
+      "errors": [
+        "poolLast"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "poolFirst": "192.0.2.14",
+        "poolLast": "192.0.2.15"
+      },
+      "errors": [
+        "poolLast"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "poolFirst": "192.0.2.0",
+        "poolLast": "192.0.2.4"
+      },
+      "errors": [
+        "poolLast"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "poolFirst": "192.0.2.254",
+        "poolLast": "192.0.2.255"
+      },
+      "errors": [
+        "poolLast"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "poolFirst": "192.0.3.4",
+        "poolLast": "192.0.3.6"
+      },
+      "errors": [
+        "poolLast"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "poolFirst": "192.0.2.90",
+        "poolLast": "192.0.2.30"
+      },
+      "errors": [
+        "poolLast"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "lan6": "2001:db8::1/64",
+        "wan6": "fd00:abcd::22/64",
+        "gateway6": "fd00:abcd::1"
+      },
+      "errors": []
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "lan6": "2001:db8::1/64",
+        "wan6": "2001:db8:1::22/64",
+        "gateway6": "fe80::1"
+      },
+      "errors": []
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "lan6": "2001:db8::1/64",
+        "wan6": "2001:db8::22/64",
+        "gateway6": "fe80::1"
+      },
+      "errors": [
+        "wan6"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "lan6": "2001:db8::1/64",
+        "wan6": "fd00:abcd::22/64",
+        "gateway6": "fd00:abcd::"
+      },
+      "errors": [
+        "gateway6"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "lan6": "2001:db8::1/64",
+        "wan6": "fd00:abcd::22/64",
+        "gateway6": "fd00:abcd:1::1"
+      },
+      "errors": [
+        "gateway6"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "lan6": "2001:db8::1/64",
+        "wan6": "fd00:abcd::22/64",
+        "gateway6": "fd00:abcd:0000:0000:0:0:0:22"
+      },
+      "errors": [
+        "gateway6"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "lan6": "2001:db8::1/64",
+        "wan6": "fd00:abcd::22/64",
+        "gateway6": "fe80::"
+      },
+      "errors": [
+        "gateway6"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "lan6": "2001:db8::1/64",
+        "wan6": "fd00:abcd::22/64",
+        "gateway6": "fe81::1"
+      },
+      "errors": [
+        "gateway6"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "lan6": "2001:db8::1/64",
+        "wan6": "fd00:abcd::22/64",
+        "gateway6": "fe80:1::1"
+      },
+      "errors": [
+        "gateway6"
+      ]
+    },
+    {
+      "values": {
+        "mode": "auto",
+        "lan6": "2001:db8::1/64",
+        "wan6": "fd00:abcd::22/64",
+        "gateway6": "ff02::1"
+      },
+      "errors": [
+        "gateway6"
+      ]
+    }
+  ]
+}

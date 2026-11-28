@@ -1,0 +1,22 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# Writes the sshguard configuration and /etc/rc.conf.d/sshguard from the saved Admin Access settings before rc.d/sshguard starts.
+# PROVIDE: freesense_sshguard
+# REQUIRE: freesense_config syslogd
+# BEFORE: sshguard LOGIN
+# KEYWORD: nojail
+
+# shellcheck source=/dev/null
+. /etc/rc.subr
+name=freesense_sshguard
+# shellcheck disable=SC2034
+rcvar=freesense_sshguard_enable
+# shellcheck disable=SC2034
+freesense_sshguard_svcj=NO
+# shellcheck disable=SC2034
+start_cmd='/usr/local/sbin/freesense-sshguard render >/dev/null'
+# shellcheck disable=SC2034
+stop_cmd=':'
+load_rc_config "$name"
+: "${freesense_sshguard_enable:=YES}"
+run_rc_command "$1"

@@ -1,0 +1,6 @@
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+body { background: var(--paper); color: var(--ink); font-family: var(--fs-font); margin: 0; }
+.demo { max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+.demo-card { background: var(--surface); border: 1px solid var(--line); border-radius: .6rem; padding: 1rem; margin-bottom: 1rem; }
+.demo-narrow { width: 280px; }
+.demo-state { color: var(--muted); }

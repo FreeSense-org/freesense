@@ -1,0 +1,16 @@
+kern.ostype: FreeBSD
+kern.osrelease: 15.0-RELEASE
+kern.hostname: sensor
+kern.boottime: { sec = 1700000000, usec = 104 } Tue Nov 14 22:13:20 2023
+hw.machine: amd64
+hw.model: Local fixture processor
+hw.ncpu: 2
+machdep.bootmethod: UEFI
+kern.cp_times: 80 0 10 10 900 40 0 10 0 950
+vm.loadavg: { 0.52 0.41 0.35 }
+dev.cpu.0.freq: 2200
+hw.pagesize: 4096
+vm.stats.vm.v_page_count: 1048576
+vm.stats.vm.v_inactive_count: 262144
+vm.stats.vm.v_laundry_count: 0
+vm.stats.vm.v_free_count: 262144

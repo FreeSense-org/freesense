@@ -1,0 +1,26 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Network\Interfaces\InterfaceGroupService;
+use FreeSense\System\LocalAdministrator;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+if ($argc !== 2 || !in_array($argv[1], ['reconcile', 'status'], true)) {
+	fwrite(STDERR, "Usage: freesense-ifgroups reconcile|status\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	$service = new InterfaceGroupService();
+	$result = $store->withLockedDocument(static fn (DOMDocument $doc): array => $service->reconcile($doc, $argv[1] === 'reconcile'));
+	echo json_encode($result, JSON_THROW_ON_ERROR), "\n";
+	exit($result['state'] === 'current' ? 0 : 1);
+} catch (Throwable $error) {
+	$message = $error instanceof DomainException || $error::class === RuntimeException::class
+		? $error->getMessage() : 'Could not read the saved interface groups or their native ownership.';
+	fwrite(STDERR, $message . "\n");
+	exit(1);
+}

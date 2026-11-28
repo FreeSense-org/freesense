@@ -1,0 +1,42 @@
+last pid: 99128;  load averages:    0.21,    0.16,    0.10  up 0+09:03:58    12:35:03
+304 threads:   9 running, 276 sleeping, 19 waiting
+CPU:  0.1% user,  0.0% nice,  0.2% system,  0.0% interrupt, 99.7% idle
+Mem: 8204K Active, 165M Inact, 409M Wired, 186M Buf, 5381M Free
+Swap: 1024M Total, 1024M Free
+
+  PID USERNAME    PRI NICE   SIZE    RES STATE    C   TIME    WCPU COMMAND
+   11 root        199 ki31     0B   128K CPU3     3 541:59  99.56% [idle{idle: cpu3}]
+   11 root        199 ki31     0B   128K CPU7     7 540:17  99.56% [idle{idle: cpu7}]
+   11 root        199 ki31     0B   128K CPU4     4 541:24  99.46% [idle{idle: cpu4}]
+   11 root        199 ki31     0B   128K CPU6     6 541:48  99.41% [idle{idle: cpu6}]
+   11 root        199 ki31     0B   128K RUN      5 541:37  99.41% [idle{idle: cpu5}]
+   11 root        199 ki31     0B   128K CPU2     2 542:02  99.37% [idle{idle: cpu2}]
+   11 root        199 ki31     0B   128K CPU1     1 541:58  99.32% [idle{idle: cpu1}]
+   11 root        199 ki31     0B   128K CPU0     0 541:42  99.07% [idle{idle: cpu0}]
+    0 root        -54    -     0B  3456K -        7   1:30   0.00% [kernel{if_io_tqg_7}]
+    0 root        -55    -     0B  3456K -        4   1:14   0.00% [kernel{if_em0_tq}]
+    7 root        -15    -     0B    16K -        4   0:48   0.00% [rand_harvestq]
+   12 root        -55    -     0B   176K WAIT     5   0:14   0.00% [intr{irq17: mpt0}]
+ 2540 root        -15    -     0B    16K pftm     2   0:12   0.00% [pf purge]
+    4 root        -15    -     0B    64K -        3   0:12   0.00% [cam{doneq0}]
+    8 root        -15    -     0B    48K psleep   7   0:07   0.00% [pagedaemon{dom0}]
+    0 root        -54    -     0B  3456K -        6   0:06   0.00% [kernel{if_io_tqg_6}]
+    0 root        -55    -     0B  3456K -        5   0:06   0.00% [kernel{epair_task}]
+   16 root         -7    -     0B    16K syncer   5   0:06   0.00% [syncer]
+    2 root        -54    -     0B   128K WAIT     0   0:05   0.00% [clock{clock (0)}]
+  932 root          0    0    16M  4456K select   0   0:04   0.00% /sbin/devd
+   14 root          0    -     0B    80K sdflus   7   0:03   0.00% [bufdaemon{/ worker}]
+    0 root         -9    -     0B  3456K -        2   0:03   0.00% [kernel{jail_remove taskq}]
+ 1366 root          0    0    14M  3228K kqread   3   0:03   0.00% /usr/sbin/syslogd -s
+    0 root        -54    -     0B  3456K -        0   0:00   0.00% [kernel{if_io_tqg_0}]
+    0 root        -54    -     0B  3456K -        3   0:00   0.00% [kernel{if_config_tqg_0}]
+    0 root        -54    -     0B  3456K -        4   0:00   0.00% [kernel{if_io_tqg_4}]
+    5 root        -54    -     0B    16K -        7   0:00   0.00% [busdma]
+   12 root        -54    -     0B   176K WAIT    -1   0:00   0.00% [intr{swi5: fast taskq}]
+   12 root        -54    -     0B   176K WAIT    -1   0:00   0.00% [intr{swi1: pf send}]
+   12 root        -54    -     0B   176K WAIT    -1   0:00   0.00% [intr{swi6: Giant taskq}]
+    2 root        -54    -     0B   128K WAIT    -1   0:00   0.00% [clock{clock (7)}]
+   12 root        -55    -     0B   176K WAIT    -1   0:00   0.00% [intr{irq14: ata0}]
+   12 root        -55    -     0B   176K WAIT    -1   0:00   0.00% [intr{irq15: ata1}]
+   12 root        -55    -     0B   176K WAIT    -1   0:00   0.00% [intr{irq12: psm0}]
+

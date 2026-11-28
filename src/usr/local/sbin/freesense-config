@@ -1,0 +1,114 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+/* Initialize, back up or restore the fresh-install configuration from the console. */
+use FreeSense\Auth\Accounts\AccountOs;
+use FreeSense\Auth\Accounts\AccountService;
+use FreeSense\Config\ConfigurationImporter12;
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Config\FirstBootProvisioning;
+use FreeSense\Network\Interfaces\InterfaceAddresses;
+use FreeSense\Network\Interfaces\InterfaceBinding;
+use FreeSense\Network\Interfaces\LanAddress;
+use FreeSense\Network\Diagnostics\SnapshotCollector;
+use FreeSense\Network\Interfaces\WanAddress;
+use FreeSense\System\Ntp\NtpService;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+
+const LINK_EVENTS_READY = '/var/run/freesense-config.ready';
+
+$action = $argv[1] ?? '';
+if ($action === 'assign-opt' ? $argc !== 4 : ($action === 'linkup' ? $argc !== 3
+	: ($argc !== 2 || !in_array($action, ['init', 'backup', 'restore', 'import', 'apply-lan', 'apply-wan', 'apply-opt'], true)))) {
+	fwrite(STDERR,
+		"Usage: freesense-config init|backup|restore|import|apply-lan|apply-wan|apply-opt\n       freesense-config assign-opt optN device\n       freesense-config linkup device\n");
+	exit(64);
+}
+try {
+	$directory = getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense';
+	if (!str_starts_with($directory, '/')) {
+		throw new InvalidArgumentException('An absolute configuration directory is required.');
+	}
+	if ($action === 'init' && !is_dir($directory) && !mkdir($directory, 0700, true) && !is_dir($directory)) {
+		throw new RuntimeException('Cannot create configuration directory.');
+	}
+	$store = new ConfigurationStore($directory);
+	switch ($action) {
+		case 'init':
+			$store->initialize();
+			$accounts = new AccountService($store, new AccountOs());
+			(new FirstBootProvisioning($directory, $store, new SnapshotCollector(),
+				static function () use ($accounts): void {
+					$accounts->synchronizeAccounts();
+				}))->consume();
+			// An installation from a saved configuration has no handoff: its accounts reach the system once, here.
+			$marker = $directory . '/restore-pending';
+			if (is_file($marker) && !is_link($marker) && fileowner($marker) === 0 && (fileperms($marker) & 07777) === 0600) {
+				$accounts->synchronizeAccounts();
+				unlink($marker);
+			}
+			break;
+		case 'assign-opt':
+			$store->editDocument(static fn(DOMDocument $doc) => InterfaceBinding::assignOpt($doc, $argv[2], $argv[3]));
+			break;
+		case 'apply-lan':
+		case 'apply-wan':
+			$address = $action === 'apply-wan' ? new WanAddress($store) : new LanAddress($store);
+			$result = $address->apply(static function (string $stage): void { echo $stage, "\n"; });
+			if ($result !== null) {
+				echo $result, "\n";
+			}
+			break;
+		case 'apply-opt':
+			foreach ((new InterfaceAddresses())->applyOptional($store->document()) as $line) {
+				echo $line, "\n";
+			}
+			// From now on link events may start DHCP clients; before this, boot owns the interfaces.
+			touch(LINK_EVENTS_READY);
+			break;
+		case 'linkup':
+			if (!is_file(LINK_EVENTS_READY) || !InterfaceBinding::validDevice($argv[2])) {
+				break;
+			}
+			$role = (new InterfaceAddresses())->linkUp($store->document(), $argv[2]);
+			if ($role !== null) {
+				syslog(LOG_NOTICE, "freesense-config: link up on {$argv[2]}, DHCP client of $role started.");
+				// ntpd backs off for minutes when its pool names could not be resolved before the lease: restart it once addressed.
+				$collector = new SnapshotCollector();
+				for ($waited = 0; $waited < 60 && ($collector->collect($argv[2])->devices[$argv[2]]['inet'] ?? []) === []; $waited++) {
+					sleep(1);
+				}
+				(new NtpService())->apply($store->document());
+			}
+			break;
+		case 'backup':
+			$backup = $store->read();
+			if (fwrite(STDOUT, $backup) !== strlen($backup)) {
+				throw new RuntimeException('Backup output was interrupted.');
+			}
+			break;
+		case 'restore':
+			$xml = stream_get_contents(STDIN);
+			if ($xml === false) {
+				throw new RuntimeException('Cannot read backup from standard input.');
+			}
+			$store->restore($xml);
+			break;
+		case 'import':
+			// A Development 1.2 config.xml on standard input. The store keeps the replaced configuration in its history.
+			$xml = stream_get_contents(STDIN);
+			if ($xml === false) {
+				throw new RuntimeException('Cannot read the 1.2 configuration from standard input.');
+			}
+			$imported = ConfigurationImporter12::import($xml);
+			$store->restore($imported['xml']);
+			echo json_encode($imported['report'], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT), "\n";
+			break;
+	}
+} catch (Throwable $error) {
+	fwrite(STDERR, 'Configuration operation failed: ' . $error->getMessage() . "\n");
+	exit(1);
+}

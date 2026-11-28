@@ -1,0 +1,142 @@
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+
+namespace FreeSense\Installer;
+
+use InvalidArgumentException;
+use RuntimeException;
+
+/*
+ * The files that turn the installed packages into a FreeSense appliance: mounts, loader and boot settings, services and
+ * the private first-boot handoff (settings and administrator password hash). Content is pure; write() touches the disk.
+ */
+final readonly class TargetConfiguration {
+	public const string CONFIG_DIRECTORY = '/cf/conf/freesense';
+	public const array CONSOLES = ['video', 'serial', 'both'];
+
+	/** Either settings and an administrator hash (a new installation) or a saved configuration to restore, never both. */
+	public function __construct(private StoragePlan $plan, private ?FirstBootSettings $settings, private ?string $adminHash,
+		private string $firmware = 'uefi', private string $console = 'both', private string $version = '2.0.0-DEVELOPMENT', private ?string $restoreXml = null) {
+		if ($restoreXml !== null ? ($settings !== null || $adminHash !== null) : ($settings === null || $adminHash === null
+			|| preg_match('/\A\$2[aby]\$(?:0[4-9]|[12][0-9]|3[01])\$[A-Za-z0-9.\/]{53}\z/D', $adminHash) !== 1)) {
+			throw new InvalidArgumentException('Give settings with a bcrypt administrator hash, or a saved configuration alone.');
+		}
+		if (!in_array($console, self::CONSOLES, true) || !in_array($firmware, StorageRequest::FIRMWARE, true)) {
+			throw new InvalidArgumentException('Unknown console or firmware.');
+		}
+		if (preg_match('/\A[0-9A-Za-z._-]{1,40}\z/D', $version) !== 1) {
+			throw new InvalidArgumentException('Invalid version text.');
+		}
+	}
+
+	/** @return array<string, array{0: int, 1: string}> target path => [mode, content] for the ordinary files */
+	public function files(string $hostId): array {
+		if (preg_match('/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/D', $hostId) !== 1) {
+			throw new InvalidArgumentException('Invalid host identifier.');
+		}
+		$pending = self::CONFIG_DIRECTORY . '/provision-pending';
+		$handoff = $this->restoreXml !== null ? [self::CONFIG_DIRECTORY . '/config.xml' => [0600, $this->restoreXml], self::CONFIG_DIRECTORY . '/restore-pending' => [0600, 'accounts']]
+			: [$pending . '/settings' => [0600, $this->settings->toJson()], $pending . '/admin_password_hash' => [0600, $this->adminHash]];
+		return [
+			'/etc/fstab' => [0644, "# Device\tMountpoint\tFStype\tOptions\tDump\tPass#\n" . $this->plan->fstab],
+			'/boot/loader.conf' => [0644, self::assignments($this->loader())],
+			'/etc/rc.conf' => [0644, self::assignments($this->rc())],
+			'/etc/version' => [0644, $this->version . "\n"],
+			'/etc/hostid' => [0644, $hostId . "\n"],
+		] + $handoff;
+	}
+
+	/** @return array<string, string> */
+	public function loader(): array {
+		$console = match ($this->console) {
+			'serial' => 'comconsole',
+			'video' => $this->firmware === 'uefi' ? 'efi' : 'vidconsole',
+			default => ($this->firmware === 'uefi' ? 'efi' : 'vidconsole') . ',comconsole',
+		};
+		$entries = ['autoboot_delay' => '3', 'beastie_disable' => 'NO', 'loader_logo' => 'none', 'console' => $console, 'boot_mute' => 'YES',
+			'init_rc' => '/usr/local/FreeSense/boot/rc',
+			// The video console has 16 colours: the dark-yellow slot (ANSI colour 3) becomes the FreeSense orange used by the installer and the console menu.
+			'kern.vt.color.3.rgb' => '255,138,0'];
+		if ($this->console !== 'video') {
+			$entries += ['comconsole_speed' => '115200', 'boot_multicons' => 'YES', 'boot_serial' => 'YES'];
+		}
+		return $entries + $this->plan->loader;
+	}
+
+	/** @return array<string, string> */
+	public function rc(): array {
+		return ['hostname' => $this->restoreXml !== null ? InstallConfiguration::restoredName($this->restoreXml) : $this->settings->hostname . '.'
+			. $this->settings->domain, 'sshd_enable' => 'NO', 'nuageinit_enable' => 'NO',
+			'firstboot_pkg_upgrade_enable' => 'NO', 'network_interfaces' => 'lo0', 'ifconfig_DEFAULT' => 'NOAUTO', 'ipv6_network_interfaces' => 'none',
+			'ntpd_enable' => 'NO', 'ntpdate_enable' => 'NO', 'local_unbound_enable' => 'NO', 'inetd_enable' => 'NO', 'sendmail_enable' => 'NONE',
+			'dumpdev' => 'NO', 'syslogd_flags' => '-ss', 'freesense_config_enable' => 'YES', 'rc_startmsgs' => 'YES', 'defaultroute_delay' => '0',
+			'freesense_routing_enable' => 'YES', 'gateway_enable' => 'NO', 'pf_enable' => 'NO'] + $this->plan->rc;
+	}
+
+	/** The physical consoles run the FreeSense console; every other terminal stays off. */
+	public static function ttys(string $current): string {
+		$out = [];
+		foreach (explode("\n", rtrim($current, "\n")) as $line) {
+			$fields = preg_split('/\s+/', trim($line));
+			$tty = $fields[0] ?? '';
+			if ($tty === 'ttyv0' || $tty === 'ttyu0') {
+				$line = "$tty\t\"/usr/local/sbin/freesense-console\"\tvt100\ton secure";
+			} elseif ($tty === 'console') {
+				$line = "console\tnone\tunknown\toff secure";
+			} elseif (preg_match('/\Atty[uv][0-9a-f]+\z/D', $tty) === 1) {
+				$line = "$tty\tnone\tunknown\toff";
+			}
+			$out[] = $line;
+		}
+		return implode("\n", $out) . "\n";
+	}
+
+	/** @param array<string, string> $values */
+	private static function assignments(array $values): string {
+		$text = '';
+		foreach ($values as $key => $value) {
+			if (preg_match('/\A[A-Za-z0-9_.]+\z/D', $key) !== 1 || preg_match('/\A[A-Za-z0-9_.\/,:-]*\z/D', $value) !== 1) {
+				throw new InvalidArgumentException('Unsafe value in a boot or service setting.');
+			}
+			$text .= "$key=\"$value\"\n";
+		}
+		return $text;
+	}
+
+	/** Create the files with their final modes. Directories under the configuration tree are private. */
+	public function write(string $root, string $hostId): void {
+		$private = $this->restoreXml !== null ? [self::CONFIG_DIRECTORY] : [self::CONFIG_DIRECTORY, self::CONFIG_DIRECTORY . '/provision-pending'];
+		foreach ($this->files($hostId) as $path => [$mode, $content]) {
+			$target = $root . $path;
+			$directory = dirname($target);
+			if (!is_dir($directory) && !mkdir($directory, 0755, true) && !is_dir($directory)) {
+				throw new RuntimeException("Cannot create $directory.");
+			}
+			if (file_put_contents($target, $content) !== strlen($content) || !chmod($target, $mode)) {
+				throw new RuntimeException("Cannot write $path.");
+			}
+		}
+		foreach ($private as $directory) {
+			if (!chmod($root . $directory, 0700)) {
+				throw new RuntimeException("Cannot protect $directory.");
+			}
+		}
+		$ttys = $root . '/etc/ttys';
+		if (is_file($ttys)) {
+			$new = self::ttys((string)file_get_contents($ttys));
+			if (file_put_contents($ttys, $new) !== strlen($new)) {
+				throw new RuntimeException('Cannot write the terminal table.');
+			}
+		}
+	}
+
+	/** @return list<InstallStep> steps for what a file write cannot do */
+	public function steps(string $root): array {
+		return [
+			new InstallStep('Lock the root account', ['pw', '-R', $root, 'lock', 'root']),
+			new InstallStep('Seed the boot entropy', ['dd', 'if=/dev/random', "of=$root/boot/entropy", 'bs=4096', 'count=1']),
+			new InstallStep('Protect the boot entropy', ['chmod', '600', "$root/boot/entropy"]),
+		];
+	}
+}

@@ -1,0 +1,151 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Auth\Accounts\BcryptHasher;
+use FreeSense\Auth\Servers\AuthServers;
+use FreeSense\Auth\Servers\ConfiguredCaRefids;
+use FreeSense\Auth\Servers\ExternalAuthenticator;
+use FreeSense\Auth\Servers\LdapClient;
+use FreeSense\Auth\Servers\NativeLdapTransport;
+use FreeSense\Auth\Servers\RadiusClient;
+use FreeSense\Auth\Servers\UdpRadiusTransport;
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\System\LocalAdministrator;
+use FreeSense\Vpn\OpenVpn\ClientRegistration;
+use FreeSense\Vpn\OpenVpn\ClientSessions;
+use FreeSense\Vpn\OpenVpn\LinkNameServers;
+use FreeSense\Vpn\OpenVpn\OpenVpnSection;
+use FreeSense\Vpn\OpenVpn\OpenVpnService;
+use FreeSense\Vpn\OpenVpn\StatusReport;
+use FreeSense\Vpn\OpenVpn\TlsVerification;
+use FreeSense\Vpn\OpenVpn\UserAuthenticator;
+
+/*
+ * OpenVPN instances: apply [INSTANCE] [force] | stop | status, and the hooks the instances call:
+ * auth INSTANCE (openvpn-auth-script plugin; user name and password come in the environment, the verdict goes to
+ * auth_control_file), tls-verify INSTANCE MAXDEPTH DEPTH SUBJECT (tls-verify; exit 0 accepts the certificate),
+ * client-connect INSTANCE FILE / client-disconnect INSTANCE (connection limit, RADIUS attributes and per-user rules),
+ * learn-address DOMAIN add|update|delete ADDRESS [CN] (DNS Resolver registration) and link-dns up|down DEVICE (Pull DNS).
+ */
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+$verb = $argv[1] ?? '';
+$instance = '/\A(?:server|client)[1-9][0-9]{0,4}\z/';
+$valid = match ($verb) {
+	'apply' => $argc === 2 || ($argc <= 4 && preg_match($instance, $argv[2]) === 1 && ($argc === 3 || $argv[3] === 'force')) || ($argc === 3 && $argv[2] === 'force'),
+	'stop', 'status' => $argc === 2,
+	'auth' => $argc === 3 && preg_match($instance, $argv[2]) === 1,
+	'tls-verify' => $argc >= 5 && preg_match($instance, $argv[2]) === 1,
+	'client-connect' => $argc === 4 && preg_match('/\Aserver[1-9][0-9]{0,4}\z/', $argv[2]) === 1,
+	'client-disconnect' => $argc === 3 && preg_match('/\Aserver[1-9][0-9]{0,4}\z/', $argv[2]) === 1,
+	'learn-address' => $argc >= 5 && $argc <= 6,
+	'link-dns' => $argc === 4 && in_array($argv[2], ['up', 'down'], true),
+	default => false,
+};
+if (!$valid) {
+	fwrite(STDERR, "Usage: freesense-openvpn apply [INSTANCE] [force]|stop|status|auth INSTANCE|tls-verify INSTANCE MAXDEPTH DEPTH SUBJECT"
+		. "|client-connect INSTANCE FILE|client-disconnect INSTANCE|learn-address DOMAIN OP ADDRESS [CN]|link-dns up|down DEVICE\n");
+	exit(64);
+}
+openlog('openvpn', LOG_PID, LOG_AUTH);
+$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+try {
+	LocalAdministrator::requireFreeBsd();
+	if ($verb === 'auth') {
+		// Never echo the password; the verdict file is the only answer the plugin reads.
+		$control = (string)getenv('auth_control_file');
+		$granted = false;
+		try {
+			$document = $store->document();
+			$server = (new OpenVpnSection($document))->find('server', (int)substr($argv[2], 6));
+			$log = static fn(string $line) => syslog(LOG_NOTICE, '[OpenVPN] ' . $argv[2] . ': ' . $line);
+			$external = new ExternalAuthenticator(new ConfiguredCaRefids(), new LdapClient(new NativeLdapTransport()),
+				new RadiusClient(new UdpRadiusTransport()), 'openVPN', $log);
+			$attributes = $server === null || !str_starts_with($argv[2], 'server') ? null : (new UserAuthenticator(new BcryptHasher(),
+				new AuthServers(new ConfiguredCaRefids()), $external, $log))->attributes($document, $server, (string)getenv('username'),
+				(string)getenv('password'), (string)getenv('common_name'), time(), (string)getenv('untrusted_ip') . ':' . $server->value('local_port'));
+			$granted = $attributes !== null;
+			if ($granted) {
+				// Pushed options and per-user rules from the RADIUS reply are applied at client-connect.
+				(new ClientSessions())->remember($argv[2], (string)getenv('username'), $attributes);
+			}
+		} finally {
+			if ($control !== '' && str_starts_with($control, '/') && !str_contains($control, "\0")) {
+				file_put_contents($control, $granted ? '1' : '0');
+			}
+		}
+		exit($granted ? 0 : 1);
+	}
+	if ($verb === 'tls-verify') {
+		$document = $store->document();
+		$entry = (new OpenVpnSection($document))->find(str_starts_with($argv[2], 'server') ? 'server' : 'client', (int)substr($argv[2], 6));
+		$depth = (int)$argv[4];
+		$serial = (string)getenv('tls_serial_' . $depth);
+		$verdict = $entry !== null && (new TlsVerification())->accept($entry, (int)$argv[3], $depth, $serial);
+		if (!$verdict) {
+			syslog(LOG_WARNING, '[OpenVPN] ' . $argv[2] . ': certificate at depth ' . $depth . ' refused.');
+		}
+		exit($verdict ? 0 : 1);
+	}
+	if ($verb === 'client-connect' || $verb === 'client-disconnect') {
+		$env = [];
+		foreach (['username', 'common_name', 'X509_0_CN', 'trusted_ip', 'trusted_port', 'untrusted_port', 'dev', 'ifconfig_pool_remote_ip', 'ifconfig_pool_remote_ip6'] as $name) {
+			$value = getenv($name);
+			if (is_string($value)) {
+				$env[$name] = $value;
+			}
+		}
+		$log = static fn(string $line) => syslog(LOG_NOTICE, '[OpenVPN] openvpn server ' . preg_replace('/[^a-z0-9]/', '', $env['dev'] ?? '') . " user '"
+			. preg_replace('/[^A-Za-z0-9._@+-]/', '?', $env['username'] ?? $env['common_name'] ?? '') . "': " . $line);
+		$sessions = new ClientSessions();
+		if ($verb === 'client-disconnect') {
+			$sessions->disconnect($argv[2], $env);
+			$log('disconnected');
+			exit(0);
+		}
+		$server = (new OpenVpnSection($store->document()))->find('server', (int)substr($argv[2], 6));
+		$allowed = $server !== null && $sessions->connect($argv[2], $server, $env, $argv[3], $log);
+		$log($allowed ? 'connected' : 'connection refused');
+		exit($allowed ? 0 : 1);
+	}
+	if ($verb === 'learn-address') {
+		// OpenVPN: learn-address "freesense-openvpn learn-address DOMAIN" + operation, address and (not on delete) common name.
+		(new ClientRegistration())->learn($argv[3], $argv[4], $argv[5] ?? '', $argv[2]);
+		exit(0);
+	}
+	if ($verb === 'link-dns') {
+		$names = new LinkNameServers();
+		$env = [];
+		for ($n = 1; $n <= 50 && is_string($option = getenv('foreign_option_' . $n)); ++$n) {
+			$env['foreign_option_' . $n] = substr($option, 0, 512);
+		}
+		if ($argv[2] === 'up' ? $names->up($argv[3], $env) : $names->down($argv[3])) {
+			\FreeSense\Network\Dhcp6\Dhcp6Service::refreshResolver($store->document());
+		}
+		exit(0);
+	}
+	$service = OpenVpnService::forStore($store);
+	if ($verb === 'stop') {
+		$service->stopAll();
+		echo "OpenVPN instances stopped.\n";
+		exit(0);
+	}
+	if ($verb === 'status') {
+		echo json_encode((new StatusReport())->read($store->document()), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), "\n";
+		exit(0);
+	}
+	$only = isset($argv[2]) && $argv[2] !== 'force' ? $argv[2] : null;
+	$force = in_array('force', array_slice($argv, 2), true);
+	$report = $store->withLockedDocument(static fn(DOMDocument $document): array => $service->apply($document, $only, $force));
+	echo json_encode($report, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), "\n";
+	foreach ($report['instances'] as $state) {
+		if ($state['state'] === 'failed') {
+			exit(1);
+		}
+	}
+} catch (Throwable $failure) {
+	$message = $failure instanceof DomainException || $failure instanceof InvalidArgumentException || $failure::class === RuntimeException::class
+		? $failure->getMessage() : 'The OpenVPN operation failed.';
+	fwrite(STDERR, $message . "\n");
+	exit(1);
+}

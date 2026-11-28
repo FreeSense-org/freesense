@@ -1,0 +1,1427 @@
+[
+    {
+        "id": "dashboard",
+        "label": "Dashboard",
+        "icon": "fa-table-cells-large",
+        "groups": [
+            {
+                "id": "",
+                "label": "",
+                "icon": "fa-table-cells-large",
+                "items": [
+                    {
+                        "related": [
+                            "/",
+                            "/overview"
+                        ],
+                        "id": "dashboard",
+                        "label": "Dashboard",
+                        "icon": "fa-table-cells-large",
+                        "targets": [
+                            [
+                                "/dashboard",
+                                "dashboard",
+                                null
+                            ],
+                            [
+                                "/overview",
+                                "always",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "id": "system",
+        "label": "System",
+        "icon": "fa-gear",
+        "groups": [
+            {
+                "id": "general",
+                "label": "General",
+                "icon": "fa-gear",
+                "items": [
+                    {
+                        "id": "system-advanced",
+                        "label": "Advanced",
+                        "icon": "fa-sliders",
+                        "targets": [
+                            [
+                                "/system/advanced/admin",
+                                "adminAccess",
+                                null
+                            ],
+                            [
+                                "/system/advanced/firewall",
+                                "advancedFirewall",
+                                null
+                            ],
+                            [
+                                "/system/advanced/miscellaneous",
+                                "gatewayLoadBalancing",
+                                null
+                            ],
+                            [
+                                "/system/advanced/network",
+                                "advancedNetwork",
+                                null
+                            ],
+                            [
+                                "/system/advanced/performance",
+                                "advancedPerformance",
+                                null
+                            ],
+                            [
+                                "/system/advanced/tunables",
+                                "systemTunables",
+                                null
+                            ],
+                            [
+                                "/system/advanced/notifications",
+                                "advancedNotifications",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "pageId": "system-boot-environments",
+                        "id": "system-boot-environments",
+                        "label": "Boot Environments",
+                        "icon": "fa-hard-drive",
+                        "targets": [
+                            [
+                                "/system/boot-environments",
+                                "bootEnvironments",
+                                null
+                            ]
+                        ]
+                    },
+                    {
+                        "pageId": "general-setup",
+                        "id": "system-general-setup",
+                        "label": "General Setup",
+                        "icon": "fa-gear",
+                        "targets": [
+                            [
+                                "/system/general",
+                                "generalSetup",
+                                null
+                            ]
+                        ]
+                    },
+                    {
+                        "id": "system-package-manager",
+                        "label": "Package Manager",
+                        "icon": "fa-box-open",
+                        "targets": [
+                            [
+                                "/system/packages",
+                                "packagesInstalled",
+                                null
+                            ],
+                            [
+                                "/system/packages/available",
+                                "packagesAvailable",
+                                null
+                            ],
+                            [
+                                "/system/packages/repositories",
+                                "packageRepositories",
+                                null
+                            ],
+                            [
+                                "/system/packages/install",
+                                "packageInstall",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "id": "system-update",
+                        "label": "Update",
+                        "icon": "fa-arrows-rotate",
+                        "targets": [
+                            [
+                                "/system/update",
+                                "systemUpdate",
+                                null
+                            ],
+                            [
+                                "/system/update/settings",
+                                "updateSettings",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    }
+                ]
+            },
+            {
+                "id": "access",
+                "label": "Access",
+                "icon": "fa-user-shield",
+                "items": [
+                    {
+                        "id": "system-certificates",
+                        "label": "Certificates",
+                        "icon": "fa-certificate",
+                        "targets": [
+                            [
+                                "/system/certificates/authorities",
+                                "certificateAuthorities",
+                                null
+                            ],
+                            [
+                                "/system/certificates/certificates",
+                                "certificates",
+                                null
+                            ],
+                            [
+                                "/system/certificates/revocation",
+                                "certificateRevocation",
+                                null
+                            ],
+                            [
+                                "/system/certificates/renew",
+                                "certificateRenewal",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "id": "system-rest-api",
+                        "label": "REST API",
+                        "icon": "fa-code",
+                        "targets": [
+                            [
+                                "/system/rest-api/settings",
+                                "restApi",
+                                null
+                            ],
+                            [
+                                "/system/rest-api/keys",
+                                "allApiKeys",
+                                null
+                            ],
+                            [
+                                "/system/rest-api/my-keys",
+                                "ownApiKeys",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "id": "system-user-manager",
+                        "label": "User Manager",
+                        "icon": "fa-users",
+                        "targets": [
+                            [
+                                "/system/user-manager",
+                                "userManager",
+                                null
+                            ],
+                            [
+                                "/system/user-manager/groups",
+                                "groupManager",
+                                null
+                            ],
+                            [
+                                "/system/user-manager/settings",
+                                "userManagerSettings",
+                                null
+                            ],
+                            [
+                                "/system/user-manager/authservers",
+                                "authServers",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "id": "system-user-password-manager",
+                        "label": "User Password Manager",
+                        "icon": "fa-key",
+                        "targets": [
+                            [
+                                "/system/user-manager/password",
+                                "ownPassword",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    }
+                ]
+            },
+            {
+                "id": "network",
+                "label": "Network",
+                "icon": "fa-network-wired",
+                "items": [
+                    {
+                        "pageId": "system-high-availability",
+                        "id": "system-high-availability",
+                        "label": "High Availability",
+                        "icon": "fa-clone",
+                        "targets": [
+                            [
+                                "/system/high-availability",
+                                "highAvailability",
+                                null
+                            ]
+                        ]
+                    },
+                    {
+                        "id": "system-routing",
+                        "label": "Routing",
+                        "icon": "fa-route",
+                        "targets": [
+                            [
+                                "/system/routing/gateways",
+                                "gateways",
+                                "gatewayEditor"
+                            ],
+                            [
+                                "/system/routing/routes",
+                                "staticRoutes",
+                                "staticRouteEditor"
+                            ],
+                            [
+                                "/system/routing/groups",
+                                "gatewayGroups",
+                                "gatewayGroupEditor"
+                            ],
+                            [
+                                "/system/routing/gateways/edit",
+                                "gatewayEditor",
+                                "gatewayEditor"
+                            ],
+                            [
+                                "/system/routing/routes/edit",
+                                "staticRouteEditor",
+                                "staticRouteEditor"
+                            ],
+                            [
+                                "/system/routing/groups/edit",
+                                "gatewayGroupEditor",
+                                "gatewayGroupEditor"
+                            ]
+                        ],
+                        "pageId": null
+                    }
+                ]
+            },
+            {
+                "id": "other",
+                "label": "Other",
+                "icon": "fa-ellipsis",
+                "items": []
+            },
+            {
+                "id": "session",
+                "label": "",
+                "icon": "fa-right-from-bracket",
+                "items": [
+                    {
+                        "action": "logout",
+                        "id": "system-logout",
+                        "label": "Logout",
+                        "icon": "fa-right-from-bracket",
+                        "targets": [],
+                        "pageId": null
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "id": "interfaces",
+        "label": "Interfaces",
+        "icon": "fa-network-wired",
+        "groups": [
+            {
+                "id": "",
+                "label": "",
+                "icon": "fa-network-wired",
+                "items": [
+                    {
+                        "related": [
+                            "/interfaces",
+                            "/interfaces/groups",
+                            "/interfaces/ipv6"
+                        ],
+                        "condition": "assignable-interfaces",
+                        "id": "interfaces-assignments",
+                        "label": "Assignments",
+                        "icon": "fa-diagram-project",
+                        "targets": [
+                            [
+                                "/interfaces/assignments",
+                                "assignments",
+                                null
+                            ],
+                            [
+                                "/interfaces",
+                                "interfaces",
+                                null
+                            ],
+                            [
+                                "/interfaces/groups",
+                                "interfaceGroups",
+                                "interfaceGroupEditor"
+                            ],
+                            [
+                                "/interfaces/groups/edit",
+                                "interfaceGroupEditor",
+                                "interfaceGroupEditor"
+                            ],
+                            [
+                                "/interfaces/ipv6",
+                                "ipv6",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "condition": "assignable-interfaces",
+                        "id": "interfaces-nic-settings",
+                        "label": "NIC Settings",
+                        "icon": "fa-microchip",
+                        "targets": [
+                            [
+                                "/interfaces/nic-settings",
+                                "nicSettings",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "condition": "switch-platform",
+                        "id": "interfaces-switches",
+                        "label": "Switches",
+                        "icon": "fa-table-cells",
+                        "targets": [],
+                        "pageId": null
+                    }
+                ]
+            },
+            {
+                "id": "assigned",
+                "label": "",
+                "icon": "fa-ethernet",
+                "items": [],
+                "generated": true
+            }
+        ]
+    },
+    {
+        "id": "firewall",
+        "label": "Firewall",
+        "icon": "fa-shield-halved",
+        "groups": [
+            {
+                "id": "",
+                "label": "",
+                "icon": "fa-shield-halved",
+                "items": [
+                    {
+                        "id": "firewall-aliases",
+                        "label": "Aliases",
+                        "icon": "fa-list",
+                        "targets": [
+                            [
+                                "/firewall/aliases",
+                                "aliases",
+                                "aliasEditor"
+                            ],
+                            [
+                                "/firewall/aliases",
+                                "aliasEditor",
+                                "aliasEditor"
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "related": [
+                            "/firewall/nat/port-forwards",
+                            "/firewall/nat/one-to-one",
+                            "/firewall/nat/outbound"
+                        ],
+                        "id": "firewall-nat",
+                        "label": "NAT",
+                        "icon": "fa-shuffle",
+                        "targets": [
+                            [
+                                "/firewall/nat/port-forwards",
+                                "portForwards",
+                                "portForwardEditor"
+                            ],
+                            [
+                                "/firewall/nat/port-forwards",
+                                "portForwardEditor",
+                                "portForwardEditor"
+                            ],
+                            [
+                                "/firewall/nat/one-to-one",
+                                "oneToOne",
+                                "oneToOneEditor"
+                            ],
+                            [
+                                "/firewall/nat/one-to-one",
+                                "oneToOneEditor",
+                                "oneToOneEditor"
+                            ],
+                            [
+                                "/firewall/nat/outbound",
+                                "nat",
+                                "outboundEditor"
+                            ],
+                            [
+                                "/firewall/nat/outbound",
+                                "outboundEditor",
+                                "outboundEditor"
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "id": "firewall-rules",
+                        "label": "Rules",
+                        "icon": "fa-list-check",
+                        "targets": [
+                            [
+                                "/firewall",
+                                "firewall",
+                                null
+                            ],
+                            [
+                                "/firewall",
+                                "nat",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "id": "firewall-schedules",
+                        "label": "Schedules",
+                        "icon": "fa-calendar-days",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "id": "firewall-traffic-shaper",
+                        "label": "Traffic Shaper",
+                        "icon": "fa-gauge-high",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "pageId": "virtual-ips",
+                        "id": "firewall-virtual-ips",
+                        "label": "Virtual IPs",
+                        "icon": "fa-location-dot",
+                        "targets": [
+                            [
+                                "/firewall/virtual-ips",
+                                "virtualIps",
+                                "virtualIpEditor"
+                            ],
+                            [
+                                "/firewall/virtual-ips/edit",
+                                "virtualIpEditor",
+                                "virtualIpEditor"
+                            ]
+                        ]
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "id": "services",
+        "label": "Services",
+        "icon": "fa-server",
+        "groups": [
+            {
+                "id": "network",
+                "label": "Network",
+                "icon": "fa-network-wired",
+                "items": [
+                    {
+                        "pageId": "dhcp-relay",
+                        "id": "services-dhcp-relay",
+                        "label": "DHCP Relay",
+                        "icon": "fa-share-nodes",
+                        "targets": []
+                    },
+                    {
+                        "condition": "dhcp-enabled",
+                        "id": "services-dhcp-server",
+                        "label": "DHCP Server",
+                        "icon": "fa-server",
+                        "targets": [
+                            [
+                                "/services/dhcp/lan",
+                                "dhcp",
+                                null
+                            ],
+                            [
+                                "/services/dhcp/lan/mappings/edit",
+                                "dhcpMappingEditor",
+                                "dhcpMappingEditor"
+                            ],
+                            [
+                                "/services/dhcp/settings",
+                                "dhcpSettings",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "pageId": "dhcpv6-relay",
+                        "id": "services-dhcpv6-relay",
+                        "label": "DHCPv6 Relay",
+                        "icon": "fa-share-nodes",
+                        "targets": []
+                    },
+                    {
+                        "condition": "dhcpv6-enabled",
+                        "pageId": "dhcpv6-server",
+                        "id": "services-dhcpv6-server",
+                        "label": "DHCPv6 Server",
+                        "icon": "fa-server",
+                        "targets": []
+                    },
+                    {
+                        "id": "services-dns-forwarder",
+                        "label": "DNS Forwarder",
+                        "icon": "fa-forward",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "pageId": "dns-host-overrides",
+                        "id": "services-dns-resolver",
+                        "label": "DNS Resolver",
+                        "icon": "fa-globe",
+                        "targets": [
+                            [
+                                "/services/dns",
+                                "resolver",
+                                null
+                            ],
+                            [
+                                "/services/dns/advanced",
+                                "dnsAdvanced",
+                                null
+                            ],
+                            [
+                                "/services/dns/access-lists",
+                                "dnsAccessLists",
+                                null
+                            ],
+                            [
+                                "/services/dns/host-overrides/edit",
+                                "dnsHostEditor",
+                                "dnsHostEditor"
+                            ],
+                            [
+                                "/services/dns/domain-overrides/edit",
+                                "dnsDomainEditor",
+                                "dnsDomainEditor"
+                            ]
+                        ]
+                    },
+                    {
+                        "id": "services-dynamic-dns",
+                        "label": "Dynamic DNS",
+                        "icon": "fa-arrows-rotate",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "pageId": "services-ntp",
+                        "id": "services-ntp",
+                        "label": "NTP",
+                        "icon": "fa-clock",
+                        "targets": []
+                    },
+                    {
+                        "id": "services-router-advertisement",
+                        "label": "Router Advertisement",
+                        "icon": "fa-tower-broadcast",
+                        "targets": [
+                            [
+                                "/services/router-advertisement/lan",
+                                "routerAdvertisement",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    }
+                ]
+            },
+            {
+                "id": "routing",
+                "label": "Routing",
+                "icon": "fa-route",
+                "items": [
+                    {
+                        "id": "services-igmp-proxy",
+                        "label": "IGMP Proxy",
+                        "icon": "fa-people-group",
+                        "targets": [],
+                        "pageId": null
+                    }
+                ]
+            },
+            {
+                "id": "security",
+                "label": "Security",
+                "icon": "fa-shield-halved",
+                "items": [
+                    {
+                        "id": "services-captive-portal",
+                        "label": "Captive Portal",
+                        "icon": "fa-id-card-clip",
+                        "targets": [],
+                        "pageId": null
+                    }
+                ]
+            },
+            {
+                "id": "proxy",
+                "label": "Proxy",
+                "icon": "fa-right-left",
+                "items": []
+            },
+            {
+                "id": "monitoring",
+                "label": "Monitoring",
+                "icon": "fa-chart-line",
+                "items": [
+                    {
+                        "id": "services-snmp",
+                        "label": "SNMP",
+                        "icon": "fa-chart-line",
+                        "targets": [],
+                        "pageId": null
+                    }
+                ]
+            },
+            {
+                "id": "other",
+                "label": "Other",
+                "icon": "fa-ellipsis",
+                "items": [
+                    {
+                        "pageId": "services-pppoe-server",
+                        "id": "services-pppoe-server",
+                        "label": "PPPoE Server",
+                        "icon": "fa-plug",
+                        "targets": [
+                            [
+                                "/services/pppoe-server",
+                                "pppoeServer",
+                                "pppoeServerEditor"
+                            ],
+                            [
+                                "/services/pppoe-server/edit",
+                                "pppoeServerEditor",
+                                "pppoeServerEditor"
+                            ]
+                        ]
+                    },
+                    {
+                        "condition": "multi-interface",
+                        "id": "services-upnp",
+                        "label": "UPnP IGD & PCP",
+                        "icon": "fa-plug-circle-bolt",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "id": "services-wake-on-lan",
+                        "label": "Wake-on-LAN",
+                        "icon": "fa-power-off",
+                        "targets": [],
+                        "pageId": null
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "id": "vpn",
+        "label": "VPN",
+        "icon": "fa-lock",
+        "groups": [
+            {
+                "id": "",
+                "label": "",
+                "icon": "fa-lock",
+                "items": [
+                    {
+                        "pageId": "vpn-ipsec-tunnels",
+                        "id": "vpn-ipsec",
+                        "label": "IPsec",
+                        "icon": "fa-lock",
+                        "targets": []
+                    },
+                    {
+                        "pageId": "vpn-l2tp",
+                        "id": "vpn-l2tp",
+                        "label": "L2TP",
+                        "icon": "fa-link",
+                        "targets": [
+                            [
+                                "/vpn/l2tp",
+                                "l2tp",
+                                null
+                            ],
+                            [
+                                "/vpn/l2tp/users",
+                                "l2tpUsers",
+                                null
+                            ]
+                        ]
+                    },
+                    {
+                        "pageId": "vpn-openvpn-servers",
+                        "id": "vpn-openvpn",
+                        "label": "OpenVPN",
+                        "icon": "fa-shield-halved",
+                        "targets": []
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "id": "status",
+        "label": "Status",
+        "icon": "fa-chart-line",
+        "groups": [
+            {
+                "id": "overview",
+                "label": "Overview",
+                "icon": "fa-gauge-high",
+                "items": [
+                    {
+                        "id": "status-filter-reload",
+                        "label": "Filter Reload",
+                        "icon": "fa-arrows-rotate",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "id": "status-gateways",
+                        "label": "Gateways",
+                        "icon": "fa-route",
+                        "targets": [
+                            [
+                                "/status/gateways",
+                                "gatewayStatus",
+                                null
+                            ],
+                            [
+                                "/status/gateways/groups",
+                                "gatewayGroupStatus",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "id": "status-interfaces",
+                        "label": "Interfaces",
+                        "icon": "fa-ethernet",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "id": "status-rest-api",
+                        "label": "REST API",
+                        "icon": "fa-code",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "id": "status-services",
+                        "label": "Services",
+                        "icon": "fa-server",
+                        "targets": [
+                            [
+                                "/status/services",
+                                "serviceInventory",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "related": [
+                            "/status/logs/settings"
+                        ],
+                        "id": "status-system-logs",
+                        "label": "System Logs",
+                        "icon": "fa-file-lines",
+                        "targets": [
+                            [
+                                "/status/logs/firewall",
+                                "firewallLogs",
+                                null
+                            ],
+                            [
+                                "/status/logs/firewall/live",
+                                "liveFirewallLogs",
+                                null
+                            ],
+                            [
+                                "/status/logs/firewall/summary",
+                                "firewallLogSummary",
+                                null
+                            ],
+                            [
+                                "/status/logs/settings",
+                                "logDisplay",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    }
+                ]
+            },
+            {
+                "id": "network",
+                "label": "Network",
+                "icon": "fa-network-wired",
+                "items": [
+                    {
+                        "id": "status-carp",
+                        "label": "CARP (failover)",
+                        "icon": "fa-clone",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "id": "status-dhcp-leases",
+                        "label": "DHCP Leases",
+                        "icon": "fa-list",
+                        "targets": [
+                            [
+                                "/status/dhcp-leases",
+                                "dhcpLeases",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "pageId": "status-dhcpv6-leases",
+                        "id": "status-dhcpv6-leases",
+                        "label": "DHCPv6 Leases",
+                        "icon": "fa-list",
+                        "targets": []
+                    },
+                    {
+                        "pageId": "status-dns-resolver",
+                        "id": "status-dns-resolver",
+                        "label": "DNS Resolver",
+                        "icon": "fa-globe",
+                        "targets": []
+                    },
+                    {
+                        "pageId": "status-ntp",
+                        "id": "status-ntp",
+                        "label": "NTP",
+                        "icon": "fa-clock",
+                        "targets": []
+                    },
+                    {
+                        "condition": "multi-interface",
+                        "id": "status-upnp",
+                        "label": "UPnP IGD & PCP",
+                        "icon": "fa-plug-circle-bolt",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "condition": "wireless-present",
+                        "id": "status-wireless",
+                        "label": "Wireless",
+                        "icon": "fa-wifi",
+                        "targets": [],
+                        "pageId": null
+                    }
+                ]
+            },
+            {
+                "id": "vpn",
+                "label": "VPN",
+                "icon": "fa-lock",
+                "items": [
+                    {
+                        "pageId": "status-ipsec",
+                        "id": "status-ipsec",
+                        "label": "IPsec",
+                        "icon": "fa-lock",
+                        "targets": []
+                    },
+                    {
+                        "pageId": "status-openvpn",
+                        "id": "status-openvpn",
+                        "label": "OpenVPN",
+                        "icon": "fa-shield-halved",
+                        "targets": []
+                    }
+                ]
+            },
+            {
+                "id": "security",
+                "label": "Security",
+                "icon": "fa-shield-halved",
+                "items": [
+                    {
+                        "id": "status-captive-portal",
+                        "label": "Captive Portal",
+                        "icon": "fa-id-card-clip",
+                        "targets": [],
+                        "pageId": null
+                    }
+                ]
+            },
+            {
+                "id": "traffic",
+                "label": "Traffic",
+                "icon": "fa-chart-line",
+                "items": [
+                    {
+                        "id": "status-queues",
+                        "label": "Queues",
+                        "icon": "fa-layer-group",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "id": "status-traffic-graph",
+                        "label": "Traffic Graph",
+                        "icon": "fa-chart-area",
+                        "targets": [],
+                        "pageId": null
+                    }
+                ]
+            },
+            {
+                "id": "other",
+                "label": "Other",
+                "icon": "fa-ellipsis",
+                "items": []
+            }
+        ]
+    },
+    {
+        "id": "diagnostics",
+        "label": "Diagnostics",
+        "icon": "fa-stethoscope",
+        "groups": [
+            {
+                "id": "tools",
+                "label": "Network Tools",
+                "icon": "fa-screwdriver-wrench",
+                "items": [
+                    {
+                        "id": "diagnostics-dns-lookup",
+                        "label": "DNS Lookup",
+                        "icon": "fa-magnifying-glass",
+                        "targets": [
+                            [
+                                "/diagnostics/dns-lookup",
+                                "dnsLookup",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "id": "diagnostics-packet-capture",
+                        "label": "Packet Capture",
+                        "icon": "fa-fish",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "id": "diagnostics-ping",
+                        "label": "Ping",
+                        "icon": "fa-satellite-dish",
+                        "targets": [
+                            [
+                                "/diagnostics/ping",
+                                "ping",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "id": "diagnostics-test-port",
+                        "label": "Test Port",
+                        "icon": "fa-plug-circle-check",
+                        "targets": [
+                            [
+                                "/diagnostics/test-port",
+                                "testPort",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "id": "diagnostics-traceroute",
+                        "label": "Traceroute",
+                        "icon": "fa-route",
+                        "targets": [
+                            [
+                                "/diagnostics/traceroute",
+                                "traceroute",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    }
+                ]
+            },
+            {
+                "id": "tables",
+                "label": "Tables & State",
+                "icon": "fa-table-list",
+                "items": [
+                    {
+                        "id": "diagnostics-arp-table",
+                        "label": "ARP Table",
+                        "icon": "fa-table-list",
+                        "targets": [
+                            [
+                                "/diagnostics/arp",
+                                "arp",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "id": "diagnostics-limiter-info",
+                        "label": "Limiter Info",
+                        "icon": "fa-gauge",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "id": "diagnostics-ndp-table",
+                        "label": "NDP Table",
+                        "icon": "fa-table-list",
+                        "targets": [
+                            [
+                                "/diagnostics/ndp",
+                                "ndp",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "id": "diagnostics-pfinfo",
+                        "label": "pfInfo",
+                        "icon": "fa-circle-info",
+                        "targets": [
+                            [
+                                "/diagnostics/pf-info",
+                                "pfInfo",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "id": "diagnostics-pftop",
+                        "label": "pfTop",
+                        "icon": "fa-ranking-star",
+                        "targets": [
+                            [
+                                "/diagnostics/pf-top",
+                                "pfTop",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "id": "diagnostics-routes",
+                        "label": "Routes",
+                        "icon": "fa-route",
+                        "targets": [
+                            [
+                                "/diagnostics/routes",
+                                "routes",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "id": "diagnostics-sockets",
+                        "label": "Sockets",
+                        "icon": "fa-plug",
+                        "targets": [
+                            [
+                                "/diagnostics/sockets",
+                                "sockets",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "id": "diagnostics-states",
+                        "label": "States",
+                        "icon": "fa-list",
+                        "targets": [
+                            [
+                                "/diagnostics/states",
+                                "states",
+                                null
+                            ],
+                            [
+                                "/diagnostics/states/sources",
+                                "sourceTracking",
+                                null
+                            ],
+                            [
+                                "/diagnostics/states/reset",
+                                "resetStates",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "id": "diagnostics-states-summary",
+                        "label": "States Summary",
+                        "icon": "fa-chart-pie",
+                        "targets": [
+                            [
+                                "/diagnostics/states-summary",
+                                "statesSummary",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "id": "diagnostics-tables",
+                        "label": "Tables",
+                        "icon": "fa-table",
+                        "targets": [
+                            [
+                                "/diagnostics/tables",
+                                "tables",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    }
+                ]
+            },
+            {
+                "id": "system",
+                "label": "System",
+                "icon": "fa-server",
+                "items": [
+                    {
+                        "id": "diagnostics-authentication",
+                        "label": "Authentication",
+                        "icon": "fa-user-check",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "id": "diagnostics-backup-restore",
+                        "label": "Backup & Restore",
+                        "icon": "fa-clock-rotate-left",
+                        "targets": [
+                            [
+                                "/diagnostics/configuration-history",
+                                "configurationHistory",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "id": "diagnostics-command-prompt",
+                        "label": "Command Prompt",
+                        "icon": "fa-terminal",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "id": "diagnostics-edit-file",
+                        "label": "Edit File",
+                        "icon": "fa-file-pen",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "condition": "gmirror",
+                        "id": "diagnostics-geom-mirrors",
+                        "label": "GEOM Mirrors",
+                        "icon": "fa-clone",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "id": "diagnostics-smart-status",
+                        "label": "S.M.A.R.T. Status",
+                        "icon": "fa-hard-drive",
+                        "targets": [
+                            [
+                                "/diagnostics/smart",
+                                "smart",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    },
+                    {
+                        "id": "diagnostics-system-activity",
+                        "label": "System Activity",
+                        "icon": "fa-microchip",
+                        "targets": [
+                            [
+                                "/diagnostics/system-activity",
+                                "systemActivity",
+                                null
+                            ]
+                        ],
+                        "pageId": null
+                    }
+                ]
+            },
+            {
+                "id": "power",
+                "label": "Power & Reset",
+                "icon": "fa-power-off",
+                "items": [
+                    {
+                        "id": "diagnostics-factory-defaults",
+                        "label": "Factory Defaults",
+                        "icon": "fa-rotate-left",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "id": "diagnostics-halt-system",
+                        "label": "Halt System",
+                        "icon": "fa-power-off",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "id": "diagnostics-reboot",
+                        "label": "Reboot",
+                        "icon": "fa-rotate",
+                        "targets": [],
+                        "pageId": null
+                    }
+                ]
+            },
+            {
+                "id": "other",
+                "label": "Other",
+                "icon": "fa-ellipsis",
+                "items": []
+            }
+        ]
+    },
+    {
+        "id": "help",
+        "label": "Help",
+        "icon": "fa-circle-question",
+        "groups": [
+            {
+                "id": "",
+                "label": "",
+                "icon": "fa-circle-question",
+                "items": [
+                    {
+                        "external": true,
+                        "path": "https://docs.freesense.org/2.0/reference/menu-guide/",
+                        "id": "help-about",
+                        "label": "About this Page",
+                        "icon": "fa-circle-info",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "external": true,
+                        "path": "https://github.com/FreeSense-org/freesense/issues",
+                        "id": "help-bug-database",
+                        "label": "Bug Database",
+                        "icon": "fa-bug",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "external": true,
+                        "path": "https://docs.freesense.org",
+                        "id": "help-documentation",
+                        "label": "Documentation",
+                        "icon": "fa-book",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "external": true,
+                        "path": "https://docs.freebsd.org/en/books/handbook/",
+                        "id": "help-freebsd-handbook",
+                        "label": "FreeBSD Handbook",
+                        "icon": "fa-book-open",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "external": true,
+                        "path": "https://github.com/FreeSense-org/freesense",
+                        "id": "help-source-code",
+                        "label": "Source Code",
+                        "icon": "fa-code-branch",
+                        "targets": [],
+                        "pageId": null
+                    },
+                    {
+                        "external": true,
+                        "path": "https://github.com/FreeSense-org/freesense/discussions",
+                        "id": "help-user-forum",
+                        "label": "User Forum",
+                        "icon": "fa-comments",
+                        "targets": [],
+                        "pageId": null
+                    }
+                ]
+            }
+        ]
+    }
+]

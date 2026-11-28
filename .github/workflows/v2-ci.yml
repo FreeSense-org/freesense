@@ -1,0 +1,19 @@
+name: "2.0 checks"
+
+# The check of all 2.0 repositories together lives on the 2.0 branch of freesense-os-base.
+on:
+  push:
+    branches: ['2.0']
+  pull_request:
+    branches: ['2.0']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v2-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    uses: FreeSense-org/freesense-os-base/.github/workflows/v2-check.yml@2.0

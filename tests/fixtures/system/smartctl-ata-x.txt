@@ -1,0 +1,29 @@
+smartctl 7.4 2023-08-01 r5530 [FreeBSD 14.0-RELEASE amd64] (local build)
+Copyright (C) 2002-23, Bruce Allen, Christian Franke, www.smartmontools.org
+
+=== START OF INFORMATION SECTION ===
+Model Family:     Samsung based SSDs
+Device Model:     Samsung SSD 860 EVO 250GB
+Serial Number:    S3YJNX0K000000A
+Firmware Version: RVT04B6Q
+User Capacity:    250,059,350,016 bytes [250 GB]
+Rotation Rate:    Solid State Device
+SMART support is: Available - device has SMART capability.
+SMART support is: Enabled
+
+=== START OF READ SMART DATA SECTION ===
+SMART overall-health self-assessment test result: PASSED
+
+SMART Attributes Data Structure revision number: 1
+Vendor Specific SMART Attributes with Thresholds:
+ID# ATTRIBUTE_NAME          FLAG     VALUE WORST THRESH TYPE      UPDATED  WHEN_FAILED RAW_VALUE
+  5 Reallocated_Sector_Ct   0x0033   100   100   010    Pre-fail  Always       -       0
+  9 Power_On_Hours          0x0032   097   097   000    Old_age   Always       -       12345
+ 12 Power_Cycle_Count       0x0032   099   099   000    Old_age   Always       -       321
+177 Wear_Leveling_Count     0x0013   098   098   000    Pre-fail  Always       -       24
+190 Airflow_Temperature_Cel 0x0032   071   055   000    Old_age   Always       -       29
+194 Temperature_Celsius     0x0022   071   045   000    Old_age   Always       -       29 (Min/Max 18/45)
+197 Current_Pending_Sector  0x0032   100   100   000    Old_age   Always       -       0
+
+SMART Error Log Version: 1
+No Errors Logged

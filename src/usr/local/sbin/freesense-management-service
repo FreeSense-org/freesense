@@ -1,0 +1,129 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Auth\LanManagement;
+use FreeSense\Auth\PairedStatusKey;
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Firewall\Activation\ManagementChange;
+use FreeSense\Management\HttpsTransport;
+use FreeSense\Management\ServerCertificate;
+use FreeSense\Management\WebUiCertificate;
+use FreeSense\Management\WebUiLifecycle;
+use FreeSense\Management\WebUiSettings;
+use FreeSense\System\LocalAdministrator;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+
+if (!(($argc === 3 && $argv[1] === 'certificate')
+	|| ($argc === 2 && in_array($argv[1], ['boot', 'start', 'stop', 'restart', 'status', 'live-start', 'live-stop', 'webui-status'], true)))) {
+	fwrite(STDERR, "Usage: freesense-management-service certificate ADDRESS | boot|start|stop|restart|status|live-start|live-stop|webui-status\n");
+	exit(64);
+}
+set_error_handler(static function (int $severity): bool {
+	if (!(error_reporting() & $severity)) {
+		return false;
+	}
+	throw new RuntimeException('Management transport I/O failed.');
+}, E_WARNING);
+try {
+	LocalAdministrator::requireFreeBsd();
+	$directory = getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense';
+	$keys = $directory . '/management-tls';
+	if ($argv[1] === 'certificate') {
+		echo ServerCertificate::forAddress($keys, $argv[2], true)->fingerprint, "\n";
+		exit(0);
+	}
+	$service = new HttpsTransport();
+	if ($argv[1] === 'live-stop') {
+		$service->stopLive();
+		echo "Live interface statistics stopped.\n";
+		exit(0);
+	}
+	if ($argv[1] === 'stop' || $argv[1] === 'restart') {
+		$service->stop();
+		if ($argv[1] === 'stop') {
+			exit(0);
+		}
+	}
+	$permitted = false;
+	try {
+		$store = new ConfigurationStore($directory);
+		$change = ManagementChange::forStore($store);
+		if (in_array($argv[1], ['boot', 'start', 'restart'], true)) {
+			// Default-on: adopt the WebUI through the confirmed firewall path. A refusal is reported, never fatal here.
+			echo (new WebUiLifecycle($store, $change->review(...), $change->apply(...), $change->confirmedPermit(...)))->adopt(), "\n";
+		}
+		$web = WebUiSettings::resolve($store->document());
+		if ($argv[1] === 'webui-status') {
+			echo 'state=', $web->state->value, "\n", 'detail=', $web->explain(), "\n";
+			if ($web->address !== null) {
+				echo 'url=', $web->url(), "\n";
+				try {
+					echo 'fingerprint=', ServerCertificate::forAddress($keys, $web->address)->fingerprint, "\n";
+				} catch (Throwable) {
+					echo "fingerprint=\n";
+				}
+			}
+			try {
+				$ready = $change->withListener(static function (DOMDocument $doc) use ($service, $keys): bool {
+					$web = WebUiSettings::resolve($doc);
+					if (!$web->active()) {
+						return false;
+					}
+					$tls = ServerCertificate::forAddress($keys, (string)$web->address);
+					return $service->running($web->endpoint($tls->fingerprint), $tls);
+				});
+				echo 'permit=confirmed', "\n", 'running=', $ready ? 'yes' : 'no', "\n";
+			} catch (Throwable $failure) {
+				echo 'permit=', $failure instanceof DomainException ? 'unconfirmed' : 'unknown', "\n", "running=no\n";
+			}
+			exit(0);
+		}
+		if (!$web->active() && LanManagement::fromDocument($store->document()) === null) {
+			$service->stop();
+			if (in_array($argv[1], ['boot', 'restart'], true)) {
+				echo "LAN HTTPS is not running.\n";
+				exit(0);
+			}
+			throw new DomainException($web->explain());
+		}
+		$live = $change->withListener(static function (DOMDocument $doc) use ($keys, $service, $argv, &$permitted): bool {
+			$web = WebUiSettings::resolve($doc);
+			if ($web->active()) {
+				$tls = WebUiCertificate::ensure($keys, (string)$web->address, create: $argv[1] !== 'status');
+				$endpoint = $web->endpoint($tls->fingerprint);
+			} else {
+				$endpoint = LanManagement::fromDocument($doc);
+				if ($endpoint === null || $endpoint->expires <= time() || !PairedStatusKey::present($doc, $endpoint->keyId, $endpoint->expires)) {
+					throw new DomainException('A current console pairing or the enabled WebUI is required.');
+				}
+				$tls = ServerCertificate::forAddress($keys, $endpoint->address);
+			}
+			$permitted = true;
+			if ($argv[1] === 'status') {
+				if (!$service->running($endpoint, $tls)) {
+					throw new RuntimeException('The confirmed management transport is stopped or incomplete.');
+				}
+				return $service->liveInstance() !== null;
+			}
+			if ($argv[1] === 'live-start') {
+				$service->startLive($endpoint, $tls);
+				return true;
+			}
+			return $service->start($endpoint, $tls);
+		});
+		echo "Confirmed LAN HTTPS management is ready.\n";
+		echo $live ? "Live interface statistics are ready.\n" : "Interface snapshots are available. Live statistics are stopped.\n";
+	} catch (Throwable $failure) {
+		if (!$permitted || $argv[1] !== 'live-start') {
+			$service->stop();
+		}
+		throw $failure;
+	}
+} catch (Throwable $failure) {
+	$message = $failure instanceof DomainException || $failure instanceof InvalidArgumentException || $failure::class === RuntimeException::class
+		? $failure->getMessage() : 'The management service operation failed.';
+	fwrite(STDERR, "LAN management: $message\n");
+	exit(1);
+}

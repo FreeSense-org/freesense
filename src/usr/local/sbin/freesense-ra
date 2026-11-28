@@ -1,0 +1,46 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Network\RouterAdvertisement\RouterAdvertisement;
+use FreeSense\Network\RouterAdvertisement\RouterAdvertisementDaemon;
+use FreeSense\Network\RouterAdvertisement\RouterAdvertisements;
+use FreeSense\Network\RouterAdvertisement\RouterAdvertisementService;
+use FreeSense\System\LocalAdministrator;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+$verb = $argv[1] ?? '';
+if (!isset(['list' => 1, 'save' => 1, 'apply' => 1, 'start' => 1, 'stop' => 1, 'status' => 1, 'watch' => 1][$verb])
+	|| ($verb === 'save' ? $argc < 5 || $argc > 5 + RouterAdvertisement::MAX_DNS : $argc !== ($verb === 'apply' ? 3 : 2))) {
+	fwrite(STDERR, "Usage: freesense-ra list|save REVISION MODE PRIORITY [DNS ...]|apply REVISION|start|stop|status\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	if ($verb === 'stop') {
+		(new RouterAdvertisementDaemon())->stop();
+		$result = ['state' => 'stopped', 'running' => false];
+	} else {
+		$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+		$service = RouterAdvertisementService::forStore($store);
+		$result = match ($verb) {
+			'list' => RouterAdvertisement::snapshot($store->document()) + ['applyRevision' => RouterAdvertisements::revision($store->document())],
+			'save' => $store->editDocument(static fn(DOMDocument $doc) => RouterAdvertisement::edit(
+				$doc, $argv[2], $argv[3], $argv[4], array_slice($argv, 5))),
+			'start' => $service->apply(RouterAdvertisements::revision($store->document())),
+			'apply' => $service->apply($argv[2]), 'status' => $service->status(), 'watch' => $service->watch(),
+		};
+	}
+	if ($verb !== 'watch') {
+		echo json_encode($result, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), "\n";
+	}
+	if ($verb === 'status' && !$result['running']) {
+		exit(1);
+	}
+} catch (Throwable $failure) {
+	$message = $failure instanceof DomainException || $failure instanceof InvalidArgumentException || $failure::class === RuntimeException::class
+		? $failure->getMessage() : 'Could not reconcile the LAN router advertisement service.';
+	fwrite(STDERR, $message . "\n");
+	exit(1);
+}

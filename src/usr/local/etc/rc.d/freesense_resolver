@@ -1,0 +1,26 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# PROVIDE: freesense_resolver
+# REQUIRE: freesense_config netif freesense_ipv6
+# BEFORE: LOGIN
+# KEYWORD: shutdown
+
+# shellcheck source=/dev/null
+. /etc/rc.subr
+name=freesense_resolver
+# shellcheck disable=SC2034
+rcvar=freesense_resolver_enable
+# shellcheck disable=SC2034
+freesense_resolver_svcj=NO
+# shellcheck disable=SC2034
+start_cmd='/usr/local/sbin/freesense-resolver apply'
+# Validate before stopping the running daemon during an rc restart.
+# shellcheck disable=SC2034
+restart_cmd='/usr/local/sbin/freesense-resolver apply'
+# shellcheck disable=SC2034
+stop_cmd='/usr/local/sbin/freesense-resolver stop'
+# shellcheck disable=SC2034
+status_cmd='/usr/local/sbin/freesense-resolver status'
+load_rc_config "$name"
+: "${freesense_resolver_enable:=YES}"
+run_rc_command "$1"

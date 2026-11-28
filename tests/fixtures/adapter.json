@@ -1,0 +1,20 @@
+{
+    "hardware": {
+        "driver": "igc",
+        "desc": "Lab adapter",
+        "pci": {
+            "vendor": "8086",
+            "device": "1234"
+        },
+        "location": "slot=1",
+        "msix": 3,
+        "rx_queues": 1,
+        "tx_queues": 2
+    },
+    "counters": {
+        "tx_ring_drops": 11,
+        "tx_no_descriptors": 0,
+        "dropped": 0,
+        "rx_missed": 9
+    }
+}

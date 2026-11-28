@@ -1,0 +1,17 @@
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+/* The live chart wrapper around uPlot. Colours come from the theme tokens; the box has a fixed height so updates never move the page. */
+.fs-live-chart { position: relative; display: block; width: 100%; color: var(--ink); font: var(--fs-text-xs, 12px) var(--fs-font, system-ui, sans-serif); }
+.fs-live-chart:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: .3rem; }
+.fs-live-chart-plot { position: relative; width: 100%; height: var(--fs-chart-height, 140px); }
+.fs-live-chart .uplot { width: 100%; font-family: inherit; }
+.fs-live-chart .u-over { cursor: crosshair; }
+.fs-live-chart-legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: .4rem 0 0; padding: 0; list-style: none; min-height: 1.5em; }
+.fs-live-chart-legend li { display: inline-flex; align-items: baseline; gap: .35rem; white-space: nowrap; }
+.fs-live-chart-swatch { width: .7rem; height: .7rem; border-radius: .15rem; align-self: center; flex: none; }
+.fs-live-chart-value { font-variant-numeric: tabular-nums; min-width: 4.2ch; text-align: right; color: var(--ink); font-weight: 500; }
+.fs-live-chart-name { color: var(--muted); }
+.fs-live-chart-tip { position: absolute; z-index: 3; top: 0; left: 0; pointer-events: none; padding: .35rem .5rem; border: 1px solid var(--line);
+	border-radius: .35rem; background: var(--surface); color: var(--ink); box-shadow: 0 2px 8px rgb(0 0 0 / .25); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fs-live-chart-tip[hidden] { display: none; }
+.fs-live-chart-tip b { display: block; font-weight: 500; color: var(--muted); margin-bottom: .15rem; }
+.fs-live-chart-tip span { display: flex; justify-content: space-between; gap: 1rem; }

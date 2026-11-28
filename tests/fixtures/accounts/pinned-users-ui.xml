@@ -1,0 +1,62 @@
+<?xml version="1.0"?>
+<freesense format="2.0">
+	<version>1.2</version>
+	<system>
+		<hostname>fixture</hostname>
+		<nextuid>2004</nextuid>
+		<nextgid>2003</nextgid>
+		<group>
+			<name>all</name>
+			<description>All Users</description>
+			<scope>system</scope>
+			<gid>1998</gid>
+		</group>
+		<group>
+			<name>admins</name>
+			<description>System Administrators</description>
+			<scope>system</scope>
+			<gid>1999</gid>
+			<member>0</member>
+			<priv>page-all</priv>
+		</group>
+		<group>
+			<name>Remote Ops</name>
+			<description>Remote &lt;i&gt;operators&lt;/i&gt;</description>
+			<scope>remote</scope>
+			<gid>2001</gid>
+			<member>2000</member>
+			<priv>page-status-services</priv>
+		</group>
+		<user>
+			<name>admin</name>
+			<descr>System Administrator</descr>
+			<scope>system</scope>
+			<groupname>admins</groupname>
+			<bcrypt-hash>$2y$12$abcdefghijklmnopqrstuuYhI0Lw3X1b0rQ7c1yqC8N0rKq1f8n9e</bcrypt-hash>
+			<uid>0</uid>
+			<priv>page-all</priv>
+		</user>
+		<user>
+			<name>alice</name>
+			<descr>Alice &lt;b&gt;Example&lt;/b&gt;</descr>
+			<scope>user</scope>
+			<bcrypt-hash>$2y$12$abcdefghijklmnopqrstuuYhI0Lw3X1b0rQ7c1yqC8N0rKq1f8n9e</bcrypt-hash>
+			<uid>2000</uid>
+			<expires>12/31/2030</expires>
+			<priv>page-system-restapi-keys</priv>
+			<priv>page-system-usermanager</priv>
+			<authorizedkeys>c3NoLWVkMjU1MTkgQUFBQSBhbGljZUBmaXh0dXJl</authorizedkeys>
+			<custom_unknown_element>kept</custom_unknown_element>
+		</user>
+		<user>
+			<name>bob.old</name>
+			<descr></descr>
+			<scope>user</scope>
+			<uid>2002</uid>
+			<disabled/>
+		</user>
+	</system>
+	<restapi>
+		<enable/>
+	</restapi>
+</freesense>

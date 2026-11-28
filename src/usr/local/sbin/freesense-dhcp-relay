@@ -1,0 +1,53 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Dhcp\Relay;
+use FreeSense\Network\Diagnostics\SnapshotCollector;
+use FreeSense\System\LocalAdministrator;
+use FreeSense\System\PrivateServiceState;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+$families = ['4' => [4], '6' => [6], 'all' => [4, 6]];
+if ($argc < 2 || $argc > 3 || !in_array($argv[1], ['apply', 'stop', 'status'], true) || !isset($families[$argv[2] ?? 'all'])) {
+	fwrite(STDERR, "Usage: freesense-dhcp-relay apply|stop|status [4|6|all]\n");
+	exit(64);
+}
+$exit = 0;
+foreach ($families[$argv[2] ?? 'all'] as $family) {
+	$name = $family === 6 ? 'DHCPv6 relay' : 'DHCP relay';
+	try {
+		LocalAdministrator::requireFreeBsd();
+		$directory = getenv('FREESENSE_DHCRELAY' . $family . '_DIR') ?: '/var/run/freesense-dhcrelay' . $family;
+		if ($argv[1] !== 'apply' && PrivateServiceState::absent($directory)) {
+			echo "$name stopped.\n";
+			$exit = max($exit, $argv[1] === 'status' ? 1 : 0);
+			continue;
+		}
+		$state = new PrivateServiceState($directory);
+		$relay = new Relay($state, $family);
+		$exit = max($exit, $state->exclusive(static function () use ($argv, $relay, $name): int {
+			if ($argv[1] === 'stop') {
+				$relay->stop();
+				echo "$name stopped.\n";
+				return 0;
+			}
+			if ($argv[1] === 'status') {
+				$running = $relay->running();
+				echo $running ? "$name running.\n" : "$name stopped.\n";
+				return $running ? 0 : 1;
+			}
+			$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+			$plan = $relay->plan($store->document(), (new SnapshotCollector())->collect());
+			$relay->apply($plan);
+			echo $plan === null ? "$name disabled in configuration.\n" : "$name running.\n";
+			return 0;
+		}));
+	} catch (Throwable $error) {
+		$message = $error instanceof InvalidArgumentException || $error::class === RuntimeException::class ? $error->getMessage() : 'operation failed.';
+		fwrite(STDERR, "$name: $message\n");
+		$exit = 1;
+	}
+}
+exit($exit);

@@ -1,0 +1,11 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# Kea run_script hook (Kea 3 accepts scripts from this directory only). Lease events start the FreeSense lease follow-up:
+# prefix delegation routes and resolver names. The follow-up coalesces concurrent events and runs detached from Kea.
+case "$1" in
+	leases4_committed|lease4_renew|lease4_release|lease4_decline|lease4_expire|lease4_recover|\
+	leases6_committed|lease6_renew|lease6_rebind|lease6_release|lease6_decline|lease6_expire|lease6_recover)
+		/usr/local/sbin/freesense-dhcp-leases sync </dev/null >/dev/null 2>&1 &
+		;;
+esac
+exit 0

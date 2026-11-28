@@ -1,0 +1,59 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# PROVIDE: freesense_routing
+# REQUIRE: freesense_config routing pf
+# BEFORE: LOGIN
+# KEYWORD: shutdown
+
+# shellcheck source=/dev/null
+. /etc/rc.subr
+
+name=freesense_routing
+# rc.subr reads the registered commands and knob in run_rc_command.
+# shellcheck disable=SC2034
+rcvar=freesense_routing_enable
+# shellcheck disable=SC2034
+required_modules=pf
+# This service manages its caller's network stack.
+# shellcheck disable=SC2034
+freesense_routing_svcj=NO
+# shellcheck disable=SC2034
+start_cmd=freesense_routing_start
+# shellcheck disable=SC2034
+stop_cmd='/usr/local/sbin/freesense-routing stop'
+# shellcheck disable=SC2034
+status_cmd='/usr/local/sbin/freesense-routing status'
+
+freesense_routing_owner()
+{
+	checkyesno freesense_routing_enable && ! checkyesno gateway_enable && ! checkyesno pf_enable
+}
+
+freesense_routing_start()
+{
+	if ! freesense_routing_owner; then
+		/usr/local/sbin/freesense-routing stop || return 1
+		warn "FreeSense owns PF and IPv4 forwarding. Set gateway_enable=NO and pf_enable=NO for this service."
+		return 1
+	fi
+	result=0
+	if ! /usr/local/sbin/freesense-routing arm; then
+		/usr/local/sbin/freesense-routing stop
+		result=1
+	else
+		echo 'Restoring confirmed firewall policy.'
+		/usr/local/sbin/freesense-routing start || result=1
+	fi
+	# Whatever happened above, PF must not stay off or empty (rebuilt from the configuration, else fail-closed).
+	/usr/local/sbin/freesense-routing guard || result=1
+	return "$result"
+}
+
+load_rc_config "$name"
+: "${freesense_routing_enable:=NO}"
+# rc.subr deliberately overrides enable flags for "one" commands. Return the actual saved ownership here.
+if [ "$1" = owner ]; then
+	freesense_routing_owner
+	exit $?
+fi
+run_rc_command "$1"

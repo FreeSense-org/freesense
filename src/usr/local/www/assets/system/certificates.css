@@ -1,0 +1,17 @@
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+/* System > Certificates: the modal editor and the list filter chips. Theme tokens only. */
+dialog[data-certificate-dialog] { width: min(56rem, calc(100% - 2rem)); max-height: min(90dvh, 60rem); padding: 0; border: 1px solid var(--line); border-radius: var(--fs-r-lg, .65rem); background: var(--surface); color: var(--ink); overflow-y: auto; box-shadow: var(--fs-shadow-overlay); }
+dialog[data-certificate-dialog][data-confirm] { width: min(28rem, calc(100% - 2rem)); padding: 0 0 1rem; }
+dialog[data-certificate-dialog]::backdrop { background: rgb(10 14 20 / .45); }
+dialog[data-certificate-dialog] > h2 { margin: 0; padding: .85rem 1.1rem; border-bottom: 1px solid var(--line); font-size: 1.05rem; font-weight: 600; }
+dialog[data-certificate-dialog] > form { padding: 1rem 1.1rem; }
+dialog[data-certificate-dialog][data-confirm] > :not(h2) { margin-inline: 1.1rem; }
+dialog[data-certificate-dialog] [data-form-panel] { box-shadow: none; }
+dialog[data-certificate-dialog] textarea { width: 100%; max-width: none; font-family: "IBM Plex Mono", Consolas, monospace; font-size: .85rem; }
+dialog[data-certificate-dialog] [data-error-for]:empty, dialog[data-certificate-dialog] [data-form-error]:empty { display: none; }
+[data-dialog-actions] { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
+[data-chips] { display: flex; flex-wrap: wrap; gap: .35rem; }
+[data-chips] > button { min-height: 2rem; padding: 0 .7rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font-size: .85rem; cursor: pointer; }
+[data-chips] > button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+[data-row-actions] { display: inline-flex; gap: .25rem; }
+td small { display: block; color: var(--muted); }

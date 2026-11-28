@@ -1,0 +1,30 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Firewall\Activation\ManagementChange;
+use FreeSense\Http\LanManagementRead;
+use FreeSense\Http\ManagementReadService;
+use FreeSense\Live\InterfaceSample;
+use FreeSense\Live\LanLiveSessions;
+use FreeSense\Live\SystemSample;
+use FreeSense\System\Native\SystemInfo;
+use FreeSense\System\SystemStatus;
+use FreeSense\Management\HttpsTransport;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+try {
+	if ($argc !== 1) {
+		throw new InvalidArgumentException('No arguments expected.');
+	}
+	$store = new ConfigurationStore('/cf/conf/freesense');
+	$system = new SystemSample(new SystemStatus(), $facts = new SystemInfo(), $facts);
+	$live = new LanLiveSessions(ManagementChange::forStore($store)->withPermit(...),
+		(new HttpsTransport())->liveInstance(...), InterfaceSample::collect(...), system: $system->collect(...));
+	$reader = new LanManagementRead($store, live: $live);
+	(new ManagementReadService())->run($reader->read(...), $live->control(...));
+} catch (Throwable) {
+	fwrite(STDERR, "The protected management reader could not run.\n");
+	exit(1);
+}

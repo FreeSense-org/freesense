@@ -1,0 +1,95 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+/* Manage IPv4 forwarding on the local appliance through the confirmed firewall generation. */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Firewall\Activation\BootGuard;
+use FreeSense\Firewall\DefaultPolicy;
+use FreeSense\Firewall\Activation\PolicyActivation;
+use FreeSense\Network\Routing\IpForwarding;
+use FreeSense\Network\Routing\Ipv4Router;
+use FreeSense\Network\Diagnostics\SnapshotCollector;
+use FreeSense\Network\Interfaces\WanAddressWait;
+use FreeSense\Network\Interfaces\WanLeaseObserver;
+use FreeSense\System\LocalAdministrator;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+
+if (!(($argc === 2 && in_array($argv[1], ['start', 'stop', 'status', 'arm', 'guard'], true)) || ($argc === 3 && $argv[1] === 'observe'))) {
+	fwrite(STDERR, "Usage: freesense-routing start|stop|status|guard\n");
+	exit(64);
+}
+set_error_handler(static function (): never {
+	throw new RuntimeException('Local system I/O failed.');
+}, E_WARNING);
+try {
+	LocalAdministrator::requireFreeBsd();
+	$switch = new IpForwarding();
+	$directory = getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense';
+	switch ($argv[1]) {
+		case 'guard':
+			// Run at the end of every boot start, whether it succeeded or not: PF is never left off or empty.
+			$store = new ConfigurationStore($directory);
+			$guard = BootGuard::forStore($store)->ensure();
+			echo $guard['message'], "\n";
+			if ($guard['state'] === 'rebuilt' && DefaultPolicy::hasWan($store->document())) {
+				$digest = (new Ipv4Router(PolicyActivation::forStore($store), $switch))->start();
+				echo "Confirmed firewall generation $digest. IPv4 forwarding enabled.\n";
+			}
+			exit($guard['state'] === 'fallback' || $guard['state'] === 'failed' ? 1 : 0);
+		case 'start':
+			try {
+				$policy = PolicyActivation::forStore(new ConfigurationStore($directory));
+			} catch (Throwable $failure) {
+				$switch->set(false);
+				throw $failure;
+			}
+			// A fresh install has no confirmed generation. Create the default baseline before forwarding can start.
+			$bootStore = new ConfigurationStore($directory);
+			// The WAN DHCP client starts in the background; the default policy needs its address for outbound NAT.
+			(new WanAddressWait(static fn(string $device): bool => ((new SnapshotCollector())->collect()->devices[$device]['inet'] ?? []) !== [],
+				static function (int $seconds): void { sleep($seconds); }))->await($bootStore->document());
+			$baseline = DefaultPolicy::forStore($bootStore)->ensure();
+			if ($baseline['state'] !== 'unchanged') {
+				echo $baseline['message'] . "\n";
+			}
+			if (!DefaultPolicy::hasWan($bootStore->document())) {
+				// Without a WAN there is nothing to route to. Keep the confirmed policy loaded and forwarding off.
+				$digest = $policy->recover();
+				$switch->set(false);
+				echo "Confirmed firewall generation $digest. IPv4 forwarding stays disabled until a WAN is assigned.\n";
+				break;
+			}
+			$digest = (new Ipv4Router($policy, $switch))->start();
+			echo "Confirmed firewall generation $digest. IPv4 forwarding enabled.\n";
+			break;
+		case 'arm':
+			$observer = new WanLeaseObserver($directory);
+			if ($observer->arm()) {
+				echo "Observing the managed DHCP uplink.\n";
+			}
+			break;
+		case 'observe':
+			$store = new ConfigurationStore($directory);
+			(new WanLeaseObserver($directory))->watch($argv[2], new Ipv4Router(PolicyActivation::forStore($store), $switch), $switch);
+			break;
+		case 'stop':
+			try {
+				(new WanLeaseObserver($directory))->stop($switch);
+			} catch (Throwable $failure) {
+				$switch->set(false);
+				throw $failure;
+			}
+			echo "IPv4 forwarding disabled.\n";
+			break;
+		case 'status':
+			echo $switch->enabled() ? "IPv4 forwarding enabled.\n" : "IPv4 forwarding disabled.\n";
+			break;
+	}
+} catch (Throwable $error) {
+	$message = $error instanceof DomainException || $error instanceof InvalidArgumentException || $error::class === RuntimeException::class
+		? $error->getMessage() : 'Could not reconcile routing state.';
+	fwrite(STDERR, "Routing operation failed: $message\n");
+	exit(1);
+}

@@ -1,0 +1,66 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# OpenVPN up/down hook (replaces the pinned ovpn-linkup, ovpn-dnslinkup and ovpn-linkdown); up-dns also hands the pushed
+# DNS servers to the system resolver (freesense-openvpn link-dns).
+# Called by openvpn as: freesense-openvpn-link up|up-dns|down DEVICE TUN_MTU LINK_MTU LOCAL REMOTE [init|restart]
+# up: record the tunnel gateway in /tmp/DEVICE_router(v6) as the pinned scripts did, for the gateway owner.
+# down: flush the device's states and move the gateway records aside.
+verb="${1:-}"
+dev="${2:-}"
+case "${dev}" in
+	ovpns[0-9]*|ovpnc[0-9]*) ;;
+	*) /usr/bin/logger -p user.warning -t openvpn "[OpenVPN] link hook called without an OpenVPN device"; exit 0 ;;
+esac
+case "${dev#ovpn?}" in
+	*[!0-9]*) exit 0 ;;
+esac
+router="/tmp/${dev}_router"
+router6="/tmp/${dev}_routerv6"
+case "${verb}" in
+up|up-dns)
+	if [ "${dev_type:-}" = "tun" ]; then
+		if [ "${dev#ovpns}" != "${dev}" ] && [ -n "${ifconfig_remote:-}" ]; then
+			gw="${ifconfig_remote}"
+		elif [ -n "${route_vpn_gateway:-}" ]; then
+			gw="${route_vpn_gateway}"
+		elif [ -n "${ifconfig_remote:-}" ]; then
+			gw="${ifconfig_remote}"
+		elif [ -n "${ifconfig_local:-}" ]; then
+			gw="${ifconfig_local}"
+		else
+			gw="${5:-}"
+		fi
+		if [ "${dev#ovpns}" != "${dev}" ] && [ -n "${ifconfig_ipv6_local:-}" ]; then
+			gw6="${ifconfig_ipv6_local}"
+		elif [ -n "${route_ipv6_gateway_1:-}" ]; then
+			gw6="${route_ipv6_gateway_1}"
+		elif [ -n "${ifconfig_ipv6_remote:-}" ]; then
+			gw6="${ifconfig_ipv6_remote}"
+		else
+			gw6="${ifconfig_ipv6_local:-}"
+		fi
+	else
+		gw="${route_vpn_gateway:-}"
+		gw6="${route_ipv6_gateway_1:-}"
+	fi
+	[ -n "${gw}" ] && printf '%s\n' "${gw}" > "${router}" && /bin/rm -f "${router}.last"
+	[ -n "${gw6}" ] && printf '%s\n' "${gw6}" > "${router6}" && /bin/rm -f "${router6}.last"
+	/usr/bin/touch "/tmp/${dev}up"
+	/usr/bin/logger -p user.notice -t openvpn "[OpenVPN] ${dev} is up"
+	if [ "${verb}" = "up-dns" ]; then
+		# Pull DNS: the pushed DNS servers and domains go to the system resolver (DNS Server Override).
+		/usr/local/sbin/freesense-openvpn link-dns up "${dev}" >/dev/null 2>&1
+	fi
+	;;
+down)
+	/usr/bin/logger -p user.notice -t openvpn "[OpenVPN] Flushing states on OpenVPN interface ${dev} (Link Down)"
+	/sbin/pfctl -i "${dev}" -Fs >/dev/null 2>&1
+	[ -f "${router}" ] && /bin/mv "${router}" "${router}.last"
+	[ -f "${router6}" ] && /bin/mv "${router6}" "${router6}.last"
+	/bin/rm -f "/tmp/${dev}up"
+	if [ -f "/var/etc/nameserver_${dev}" ] || [ -f "/var/etc/nameserver_v6${dev}" ] || [ -f "/var/etc/searchdomain_${dev}" ]; then
+		/usr/local/sbin/freesense-openvpn link-dns down "${dev}" >/dev/null 2>&1
+	fi
+	;;
+esac
+exit 0

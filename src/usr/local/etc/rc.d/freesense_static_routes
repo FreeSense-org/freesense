@@ -1,0 +1,19 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# PROVIDE: freesense_static_routes
+# REQUIRE: freesense_config freesense_routing freesense_ipv6 freesense_vips6
+# BEFORE: LOGIN
+# shellcheck source=/dev/null
+. /etc/rc.subr
+name=freesense_static_routes
+# shellcheck disable=SC2034
+rcvar=freesense_config_enable
+# shellcheck disable=SC2034
+freesense_static_routes_svcj=NO
+# shellcheck disable=SC2034
+start_cmd='/usr/local/sbin/freesense-static-routes start'
+# shellcheck disable=SC2034
+stop_cmd=:
+load_rc_config "$name"
+: "${freesense_config_enable:=NO}"
+run_rc_command "$1"

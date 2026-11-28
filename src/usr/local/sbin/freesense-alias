@@ -1,0 +1,52 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Config\JsonInput;
+use FreeSense\Firewall\Aliases\AliasCatalog;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+
+$catalog = AliasCatalog::Addresses;
+if (($argv[1] ?? '') === '--ports') {
+	$catalog = AliasCatalog::Ports;
+	array_splice($argv, 1, 1);
+	--$argc;
+}
+$command = $argv[1] ?? '';
+if ((['list' => 2, 'set' => 4, 'remove' => 4][$command] ?? 0) !== $argc) {
+	fwrite(STDERR, "Usage: freesense-alias [--ports] list | set REVISION NAME < members.json | remove REVISION NAME\n");
+	exit(64);
+}
+set_error_handler(static function (): never {
+	throw new RuntimeException('Cannot access the alias configuration.');
+}, E_WARNING);
+try {
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	if ($command === 'set') {
+		$limit = 16384;
+		$json = stream_get_contents(STDIN, $limit + 1);
+		$members = $json === false ? null : JsonInput::decode($json, $limit);
+		if (!is_array($members)) {
+			throw new InvalidArgumentException('Expected a JSON list of alias members on standard input.');
+		}
+		$result = $store->editDocument(fn (DOMDocument $doc): array => $catalog->put($doc, $argv[2], $argv[3], $members));
+	} elseif ($command === 'remove') {
+		$result = $store->editDocument(fn (DOMDocument $doc): array => $catalog->remove($doc, $argv[2], $argv[3]));
+	} else {
+		$result = $store->withLockedDocument($catalog->draft(...));
+	}
+	$output = json_encode($result, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+	if (fwrite(STDOUT, $output) !== strlen($output)) {
+		throw new RuntimeException('Cannot write the alias command result.');
+	}
+} catch (DomainException $error) {
+	fwrite(STDERR, $error->getMessage() . "\n");
+	exit(75);
+} catch (Throwable $error) {
+	$message = $error instanceof InvalidArgumentException ? $error->getMessage() : 'Cannot complete the alias command.';
+	fwrite(STDERR, $message . "\n");
+	exit(1);
+}

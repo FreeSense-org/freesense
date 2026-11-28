@@ -1,0 +1,33 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\System\LocalAdministrator;
+use FreeSense\System\RemoteSyslogRuntime;
+use FreeSense\System\RemoteSyslogService;
+
+require dirname(__DIR__).'/FreeSense/autoload.php';
+$command=$argv[1]??'';
+if ((['status'=>2,'start'=>2,'apply'=>3,'rollback'=>3,'rc-flags'=>2][$command]??0)!==$argc) {
+	fwrite(STDERR,"Usage: freesense-remote-syslog status | apply REVISION | rollback ACTIVE | start | rc-flags\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	if ($command==='rc-flags' && !file_exists(RemoteSyslogRuntime::FILE) && !is_link(RemoteSyslogRuntime::FILE)) exit(0);
+	$store=new ConfigurationStore('/cf/conf/freesense');
+	$service=RemoteSyslogService::forStore($store);
+	if ($command==='rc-flags') {
+		echo implode(' ',$service->rcFlags()),"\n";
+		exit(0);
+	}
+	$result=$store->withLockedDocument(fn(DOMDocument $doc): array => match ($command) {
+		'status'=>$service->status($doc), 'start'=>$service->start($doc),
+		'apply'=>$service->apply($doc,$argv[2]), 'rollback'=>$service->rollback($doc,$argv[2]),
+	});
+	echo json_encode($result,JSON_THROW_ON_ERROR),"\n";
+} catch (Throwable $error) {
+	fwrite(STDERR,$error->getMessage()."\n");
+	exit(1);
+}

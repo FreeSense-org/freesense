@@ -1,0 +1,118 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+/* The DHCPv6 and SLAAC client (dhcpcd): apply|stop|status|check|renew DEVICE|release DEVICE|hook. "hook" is called by dhcpcd. */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Network\Dhcp6\Dhcp6Client;
+use FreeSense\Network\Dhcp6\Dhcp6Lease;
+use FreeSense\Network\Dhcp6\Dhcp6NameServers;
+use FreeSense\Network\Diagnostics\SnapshotCollector;
+use FreeSense\Network\Interfaces\StfTunnel;
+use FreeSense\Network\Interfaces\WanAddressWait;
+use FreeSense\Network\Dhcp6\Dhcp6Service;
+use FreeSense\Network\RouterAdvertisement\RouterAdvertisement;
+use FreeSense\Network\RouterAdvertisement\RouterAdvertisementDaemon;
+use FreeSense\Network\RouterAdvertisement\RouterAdvertisementService;
+use FreeSense\System\LocalAdministrator;
+use FreeSense\System\PrivateServiceState;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+$verb = $argv[1] ?? '';
+$arity = ['apply' => 2, 'stop' => 2, 'status' => 2, 'check' => 2, 'renew' => 3, 'release' => 3, 'hook' => 2];
+if (($arity[$verb] ?? null) !== $argc) {
+	fwrite(STDERR, "Usage: freesense-dhcp6-client apply|stop|status|check|renew DEVICE|release DEVICE\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	if ($verb === 'hook') {
+		// dhcpcd runs this as root for every event; only whitelisted variables are read and the call never fails dhcpcd.
+		$env = [];
+		foreach (getenv() as $name => $value) {
+			if (is_string($name) && is_string($value) && preg_match('/\A(?:reason|interface|new_dhcp6_[a-z0-9_]+|new_delegated_dhcp6_prefix|nd1_from)\z/D', $name) === 1) {
+				$env[$name] = substr($value, 0, 4096);
+			}
+		}
+		$record = (new Dhcp6Lease())->record($env, time());
+		if ($record !== null) {
+			// Learned name servers and search domains into the 1.2 files the system resolver reads (DNS Server Override).
+			$doc = $store->document();
+			$role = Dhcp6Service::roleOf($doc, $record['interface']);
+			$names = new Dhcp6NameServers();
+			$changed = $role !== null && match (true) {
+				in_array($record['reason'], ['BOUND6', 'RENEW6', 'REBIND6', 'REBOOT6', 'INFORM6'], true) => $names->update($role, $record['dns'], $record['domains']),
+				in_array($record['reason'], ['EXPIRE6', 'RELEASE6', 'STOP6', 'DEPARTED', 'STOPPED'], true) => $names->remove($role),
+				default => false,
+			};
+			if ($changed) {
+				Dhcp6Service::refreshResolver($doc);
+			}
+		}
+		if ($record !== null && in_array($record['reason'], ['DELEGATED6', 'EXPIRE6', 'RELEASE6', 'STOP6'], true)) {
+			// A tracking LAN changed its prefix: radvd re-reads "prefix ::/64" from the interface on reload.
+			$doc = $store->document();
+			if (RouterAdvertisement::trackedLan($doc) !== null && !\FreeSense\Network\RouterAdvertisement\RouterAdvertisements::fromDocument($doc)->empty()) {
+				if (is_dir('/var/run/freesense-ra') && (new RouterAdvertisementDaemon())->instance() !== null) {
+					(new RouterAdvertisementDaemon())->reload();
+				} elseif ($record['reason'] === 'DELEGATED6') {
+					// The observer withdrew the advertiser while the LAN had no prefix; start it again through the approved path.
+					RouterAdvertisementService::forStore($store)->apply(\FreeSense\Network\RouterAdvertisement\RouterAdvertisements::revision($doc));
+				}
+			}
+		}
+		exit(0);
+	}
+	if ($verb === 'check') {
+		echo Dhcp6Service::config($store->document())->render();
+		foreach (Dhcp6Service::config($store->document())->notes() as $note) {
+			fwrite(STDERR, "Saved only: {$note['role']} {$note['field']}: {$note['reason']}\n");
+		}
+		exit(0);
+	}
+	if ($verb === 'status' && PrivateServiceState::absent(Dhcp6Client::DIRECTORY)) {
+		echo json_encode(['running' => false, 'interfaces' => []]), "\n";
+		exit(1);
+	}
+	$service = new Dhcp6Service(new Dhcp6Client());
+	switch ($verb) {
+		case 'apply':
+			$state = $store->withLockedDocument(static fn(DOMDocument $doc): string => $service->apply($doc));
+			echo $state === 'running' ? "DHCPv6 client running.\n" : "DHCPv6 client stopped: no interface uses DHCPv6 or SLAAC.\n";
+			// 6rd/6to4 ride on the IPv4 address: at boot the WAN DHCP lease may still be on its way.
+			if (StfTunnel::fromDocument($store->document()) !== [] || (new StfTunnel())->states() !== []) {
+				(new WanAddressWait(static fn(string $device): bool => ((new SnapshotCollector())->collect()->devices[$device]['inet'] ?? []) !== [],
+					static function (int $seconds): void { sleep($seconds); }))->await($store->document());
+				foreach ($store->withLockedDocument(static fn(DOMDocument $doc): array => $service->applyTunnels($doc)) as $role => $result) {
+					echo $result === 'up' ? "6rd/6to4 tunnel of $role up.\n" : "6rd/6to4 tunnel of $role not up: $result\n";
+				}
+			}
+			break;
+		case 'stop':
+			$store->withLockedDocument(static fn(DOMDocument $doc) => $service->stop($doc));
+			echo "DHCPv6 client stopped.\n";
+			break;
+		case 'renew':
+			(new Dhcp6Client())->renew($argv[2]);
+			echo "Asked the DHCPv6 server again on {$argv[2]}.\n";
+			break;
+		case 'release':
+			(new Dhcp6Client())->release($argv[2]);
+			echo "Released the DHCPv6 lease on {$argv[2]}.\n";
+			break;
+		case 'status':
+			$status = $service->status($store->document());
+			echo json_encode($status, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), "\n";
+			exit($status['running'] ? 0 : 1);
+	}
+} catch (Throwable $error) {
+	if ($verb === 'hook') {
+		syslog(LOG_WARNING, 'DHCPv6 hook: ' . $error->getMessage());
+		exit(0);
+	}
+	$message = $error instanceof DomainException || $error instanceof InvalidArgumentException || $error::class === RuntimeException::class
+		? $error->getMessage() : 'DHCPv6 client operation failed.';
+	fwrite(STDERR, "DHCPv6 client: $message\n");
+	exit(1);
+}

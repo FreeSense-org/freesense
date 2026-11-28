@@ -1,0 +1,886 @@
+{
+    "system-advanced": {
+        "id": "system-advanced",
+        "label": "Advanced",
+        "items": [
+            {
+                "label": "Admin Access",
+                "pageId": "system-advanced-admin"
+            },
+            {
+                "label": "Firewall & NAT",
+                "pageId": "system-advanced-firewall"
+            },
+            {
+                "label": "Networking",
+                "pageId": "system-advanced-network"
+            },
+            {
+                "label": "Performance",
+                "pageId": "system-advanced-performance"
+            },
+            {
+                "label": "Miscellaneous",
+                "pageId": "system-advanced-misc"
+            },
+            {
+                "label": "System Tunables",
+                "pageId": "system-advanced-tunables"
+            },
+            {
+                "label": "Notifications",
+                "pageId": "system-advanced-notifications"
+            }
+        ]
+    },
+    "system-update": {
+        "id": "system-update",
+        "label": "Update",
+        "items": [
+            {
+                "label": "System Update",
+                "pageId": "system-update"
+            },
+            {
+                "label": "Update Settings",
+                "pageId": "system-update-settings"
+            }
+        ]
+    },
+    "system-routing": {
+        "id": "system-routing",
+        "label": "Routing",
+        "items": [
+            {
+                "label": "Gateways",
+                "path": "/system/routing/gateways",
+                "grant": "gateways"
+            },
+            {
+                "label": "Static Routes",
+                "path": "/system/routing/routes",
+                "grant": "staticRoutes"
+            },
+            {
+                "label": "Gateway Groups",
+                "path": "/system/routing/groups",
+                "grant": "gatewayGroups"
+            }
+        ]
+    },
+    "system-usermanager": {
+        "id": "system-usermanager",
+        "label": "User Manager",
+        "items": [
+            {
+                "label": "Users",
+                "path": "/system/user-manager",
+                "grant": "userManager"
+            },
+            {
+                "label": "Groups",
+                "path": "/system/user-manager/groups",
+                "grant": "groupManager"
+            },
+            {
+                "label": "Settings",
+                "pageId": "system-usermanager-settings"
+            },
+            {
+                "label": "Change password",
+                "path": "/system/user-manager/password",
+                "grant": "ownPassword"
+            },
+            {
+                "label": "Authentication Servers",
+                "pageId": "system-authservers"
+            }
+        ]
+    },
+    "system-certificates": {
+        "id": "system-certificates",
+        "label": "Certificates",
+        "items": [
+            {
+                "label": "Authorities",
+                "pageId": "system-certificate-authorities"
+            },
+            {
+                "label": "Certificates",
+                "pageId": "system-certificate-list"
+            },
+            {
+                "label": "Revocation",
+                "pageId": "system-certificate-revocation"
+            },
+            {
+                "label": "Renew",
+                "pageId": "system-certificate-renew"
+            }
+        ]
+    },
+    "system-bootenv": {
+        "id": "system-bootenv",
+        "label": "Boot Environments",
+        "items": [
+            {
+                "label": "Environments",
+                "pageId": "system-boot-environments",
+                "icon": "fa-layer-group"
+            },
+            {
+                "label": "Settings",
+                "pageId": "system-boot-environment-settings",
+                "icon": "fa-gear"
+            }
+        ]
+    },
+    "system-packages": {
+        "id": "system-packages",
+        "label": "Package Manager",
+        "items": [
+            {
+                "label": "Installed Packages",
+                "pageId": "system-packages-installed",
+                "icon": "fa-list-check"
+            },
+            {
+                "label": "Available Packages",
+                "pageId": "system-packages-available",
+                "icon": "fa-box-open"
+            },
+            {
+                "label": "Repositories",
+                "pageId": "system-packages-repositories",
+                "icon": "fa-database"
+            },
+            {
+                "label": "Install",
+                "pageId": "system-packages-install",
+                "icon": "fa-download"
+            }
+        ]
+    },
+    "system-high-availability": {
+        "id": "system-high-availability",
+        "label": "High Availability Sync",
+        "items": [
+            {
+                "label": "Settings",
+                "pageId": "system-high-availability"
+            }
+        ]
+    },
+    "system-restapi": {
+        "id": "system-restapi",
+        "label": "REST API",
+        "items": [
+            {
+                "label": "Settings",
+                "pageId": "system-restapi-settings"
+            },
+            {
+                "label": "Listeners",
+                "pageId": "system-restapi-listeners"
+            },
+            {
+                "label": "All Keys",
+                "path": "/system/rest-api/keys",
+                "grant": "allApiKeys"
+            },
+            {
+                "label": "My API Keys",
+                "path": "/system/rest-api/my-keys",
+                "grant": "ownApiKeys"
+            },
+            {
+                "label": "Guide",
+                "pageId": "system-restapi-guide"
+            },
+            {
+                "label": "API Explorer",
+                "pageId": "system-restapi-explorer"
+            }
+        ]
+    },
+    "interfaces": {
+        "id": "interfaces",
+        "label": "Interfaces",
+        "items": [
+            {
+                "label": "Interface Assignments",
+                "pageId": "interface-assignments",
+                "related": [
+                    "/interfaces",
+                    "/interfaces/ipv6"
+                ]
+            },
+            {
+                "label": "NIC Settings",
+                "path": "/interfaces/nic-settings",
+                "grant": "nicSettings",
+                "related": [
+                    "/interfaces/nic-settings/profile"
+                ]
+            },
+            {
+                "label": "Interface Groups",
+                "path": "/interfaces/groups",
+                "grant": "interfaceGroups"
+            },
+            {
+                "label": "VLANs",
+                "notPorted": true
+            },
+            {
+                "label": "Bridges",
+                "notPorted": true
+            },
+            {
+                "label": "LAGGs",
+                "notPorted": true
+            },
+            {
+                "label": "Wireless",
+                "notPorted": true
+            },
+            {
+                "label": "QinQs",
+                "notPorted": true
+            },
+            {
+                "label": "PPPs",
+                "pageId": "interfaces-ppps",
+                "icon": "fa-phone"
+            },
+            {
+                "label": "GREs",
+                "notPorted": true
+            },
+            {
+                "label": "GIFs",
+                "notPorted": true
+            },
+            {
+                "label": "VXLANs",
+                "notPorted": true
+            }
+        ]
+    },
+    "firewall-aliases": {
+        "id": "firewall-aliases",
+        "label": "Aliases",
+        "items": [
+            {
+                "label": "IP",
+                "path": "/firewall/aliases",
+                "grant": "aliases"
+            },
+            {
+                "label": "Ports",
+                "path": "/firewall/aliases/ports",
+                "grant": "aliases"
+            },
+            {
+                "label": "URLs",
+                "notPorted": true
+            },
+            {
+                "label": "All",
+                "notPorted": true
+            }
+        ]
+    },
+    "firewall-nat": {
+        "id": "firewall-nat",
+        "label": "NAT",
+        "items": [
+            {
+                "label": "Port Forward",
+                "path": "/firewall/nat/port-forwards",
+                "grant": "portForwards"
+            },
+            {
+                "label": "1:1",
+                "path": "/firewall/nat/one-to-one",
+                "grant": "oneToOne"
+            },
+            {
+                "label": "Outbound",
+                "path": "/firewall/nat/outbound",
+                "grant": "nat"
+            },
+            {
+                "label": "NPt",
+                "notPorted": true
+            }
+        ]
+    },
+    "firewall-shaper": {
+        "id": "firewall-shaper",
+        "label": "Traffic Shaper",
+        "items": [
+            {
+                "label": "By Interface",
+                "notPorted": true
+            },
+            {
+                "label": "By Queue",
+                "notPorted": true
+            },
+            {
+                "label": "Limiters",
+                "notPorted": true
+            },
+            {
+                "label": "Wizards",
+                "notPorted": true
+            }
+        ]
+    },
+    "firewall-rules-interfaces": {
+        "id": "firewall-rules-interfaces",
+        "label": "Rules",
+        "items": [
+            {
+                "label": "Floating",
+                "path": "/firewall?if=floating",
+                "grant": "firewall"
+            }
+        ],
+        "generated": "rules",
+        "grant": "firewall",
+        "template": "/firewall?if={id}"
+    },
+    "diagnostics-backup": {
+        "id": "diagnostics-backup",
+        "label": "Backup & Restore",
+        "items": [
+            {
+                "label": "Backup & Restore",
+                "notPorted": true
+            },
+            {
+                "label": "Configuration History",
+                "path": "/diagnostics/configuration-history",
+                "grant": "configurationHistory"
+            },
+            {
+                "label": "Remote Backup",
+                "notPorted": true
+            }
+        ]
+    },
+    "diagnostics-states": {
+        "id": "diagnostics-states",
+        "label": "States",
+        "items": [
+            {
+                "label": "States",
+                "path": "/diagnostics/states",
+                "grant": "states"
+            },
+            {
+                "label": "Source Tracking",
+                "path": "/diagnostics/states/sources",
+                "grant": "sourceTracking"
+            },
+            {
+                "label": "Reset States",
+                "path": "/diagnostics/states/reset",
+                "grant": "resetStates"
+            }
+        ]
+    },
+    "status-logs": {
+        "id": "status-logs",
+        "label": "System Logs",
+        "items": [
+            {
+                "label": "System",
+                "notPorted": true
+            },
+            {
+                "label": "Firewall",
+                "path": "/status/logs/firewall",
+                "grant": "firewallLogs",
+                "related": [
+                    "/status/logs/firewall/live",
+                    "/status/logs/firewall/summary"
+                ]
+            },
+            {
+                "label": "DHCP",
+                "notPorted": true
+            },
+            {
+                "label": "Authentication",
+                "notPorted": true
+            },
+            {
+                "label": "IPsec",
+                "notPorted": true
+            },
+            {
+                "label": "PPP",
+                "notPorted": true
+            },
+            {
+                "label": "PPPoE/L2TP Server",
+                "pageId": "status-logs-vpn"
+            },
+            {
+                "label": "OpenVPN",
+                "notPorted": true
+            },
+            {
+                "label": "NTP",
+                "notPorted": true
+            },
+            {
+                "label": "Packages",
+                "notPorted": true
+            },
+            {
+                "label": "Settings",
+                "path": "/status/logs/settings",
+                "grant": "logDisplay"
+            }
+        ]
+    },
+    "status-logs-sub-filter": {
+        "id": "status-logs-sub-filter",
+        "label": "Firewall Logs",
+        "items": [
+            {
+                "label": "Normal",
+                "path": "/status/logs/firewall",
+                "grant": "firewallLogs"
+            },
+            {
+                "label": "Dynamic",
+                "path": "/status/logs/firewall/live",
+                "grant": "liveFirewallLogs"
+            },
+            {
+                "label": "Summary",
+                "path": "/status/logs/firewall/summary",
+                "grant": "firewallLogSummary"
+            }
+        ],
+        "parent": "status-logs"
+    },
+    "status-logs-sub-system": {
+        "id": "status-logs-sub-system",
+        "label": "System Logs",
+        "items": [
+            {
+                "label": "General",
+                "notPorted": true
+            },
+            {
+                "label": "Gateways",
+                "notPorted": true
+            },
+            {
+                "label": "Routing",
+                "notPorted": true
+            },
+            {
+                "label": "DNS Resolver",
+                "notPorted": true
+            },
+            {
+                "label": "Wireless",
+                "notPorted": true
+            },
+            {
+                "label": "GUI Service",
+                "notPorted": true
+            },
+            {
+                "label": "OS Boot",
+                "notPorted": true
+            }
+        ],
+        "parent": "status-logs"
+    },
+    "status-logs-sub-auth": {
+        "id": "status-logs-sub-auth",
+        "label": "Authentication Logs",
+        "items": [
+            {
+                "label": "General",
+                "notPorted": true
+            },
+            {
+                "label": "Captive Portal Auth",
+                "notPorted": true
+            },
+            {
+                "label": "PPPoE Logins",
+                "notPorted": true
+            },
+            {
+                "label": "L2TP Logins",
+                "notPorted": true
+            },
+            {
+                "label": "OS User Events",
+                "notPorted": true
+            },
+            {
+                "label": "OS Account Changes",
+                "notPorted": true
+            }
+        ],
+        "parent": "status-logs"
+    },
+    "status-logs-sub-vpn": {
+        "id": "status-logs-sub-vpn",
+        "label": "PPPoE/L2TP Logs",
+        "items": [
+            {
+                "label": "PPPoE Logins",
+                "notPorted": true
+            },
+            {
+                "label": "PPPoE Service",
+                "notPorted": true
+            },
+            {
+                "label": "L2TP Logins",
+                "notPorted": true
+            },
+            {
+                "label": "L2TP Service",
+                "notPorted": true
+            }
+        ],
+        "parent": "status-logs"
+    },
+    "status-gateways": {
+        "id": "status-gateways",
+        "label": "Gateways",
+        "items": [
+            {
+                "label": "Gateways",
+                "path": "/status/gateways",
+                "grant": "gatewayStatus"
+            },
+            {
+                "label": "Gateway Groups",
+                "path": "/status/gateways/groups",
+                "grant": "gatewayGroupStatus"
+            }
+        ]
+    },
+    "status-graphs": {
+        "id": "status-graphs",
+        "label": "Graphs",
+        "items": [
+            {
+                "label": "Traffic",
+                "notPorted": true
+            },
+            {
+                "label": "CPU Load",
+                "notPorted": true
+            }
+        ]
+    },
+    "status-ipsec": {
+        "id": "status-ipsec",
+        "label": "IPsec",
+        "items": [
+            {
+                "label": "Overview",
+                "pageId": "status-ipsec",
+                "icon": "fa-gauge"
+            },
+            {
+                "label": "Leases",
+                "pageId": "status-ipsec-leases",
+                "icon": "fa-address-book"
+            },
+            {
+                "label": "SADs",
+                "pageId": "status-ipsec-sad",
+                "icon": "fa-key"
+            },
+            {
+                "label": "SPDs",
+                "pageId": "status-ipsec-spd",
+                "icon": "fa-list-check"
+            }
+        ]
+    },
+    "status-captiveportal": {
+        "id": "status-captiveportal",
+        "label": "Captive Portal",
+        "items": [
+            {
+                "label": "Active Users",
+                "notPorted": true
+            },
+            {
+                "label": "Active Vouchers",
+                "notPorted": true
+            },
+            {
+                "label": "Voucher Rolls",
+                "notPorted": true
+            },
+            {
+                "label": "Test Vouchers",
+                "notPorted": true
+            },
+            {
+                "label": "Expire Vouchers",
+                "notPorted": true
+            }
+        ]
+    },
+    "status-wireless-interfaces": {
+        "id": "status-wireless-interfaces",
+        "label": "Wireless",
+        "items": [],
+        "generated": "wireless",
+        "portedFor": []
+    },
+    "services-dnsresolver": {
+        "id": "services-dnsresolver",
+        "label": "DNS Resolver",
+        "items": [
+            {
+                "label": "General Settings",
+                "path": "/services/dns",
+                "grant": "resolver"
+            },
+            {
+                "label": "Host Overrides",
+                "pageId": "dns-host-overrides"
+            },
+            {
+                "label": "Domain Overrides",
+                "path": "/services/dns/domain-overrides",
+                "grant": "resolver"
+            },
+            {
+                "label": "Access Lists",
+                "path": "/services/dns/access-lists",
+                "grant": "dnsAccessLists"
+            },
+            {
+                "label": "Advanced Settings",
+                "path": "/services/dns/advanced",
+                "grant": "dnsAdvanced"
+            }
+        ]
+    },
+    "services-dnsforwarder": {
+        "id": "services-dnsforwarder",
+        "label": "DNS Forwarder",
+        "items": [
+            {
+                "label": "General Settings",
+                "notPorted": true
+            },
+            {
+                "label": "Host Overrides",
+                "notPorted": true
+            },
+            {
+                "label": "Domain Overrides",
+                "notPorted": true
+            }
+        ]
+    },
+    "services-dyndns": {
+        "id": "services-dyndns",
+        "label": "Dynamic DNS",
+        "items": [
+            {
+                "label": "Dynamic DNS Clients",
+                "notPorted": true
+            },
+            {
+                "label": "RFC 2136 Clients",
+                "notPorted": true
+            },
+            {
+                "label": "Check IP Services",
+                "notPorted": true
+            }
+        ]
+    },
+    "services-ntp": {
+        "id": "services-ntp",
+        "label": "NTP",
+        "items": [
+            {
+                "label": "Settings",
+                "pageId": "services-ntp",
+                "icon": "fa-gear"
+            },
+            {
+                "label": "ACLs",
+                "pageId": "services-ntp-acls",
+                "icon": "fa-shield-halved"
+            },
+            {
+                "label": "Serial GPS",
+                "pageId": "services-ntp-gps",
+                "icon": "fa-satellite"
+            },
+            {
+                "label": "PPS",
+                "pageId": "services-ntp-pps",
+                "icon": "fa-wave-square"
+            }
+        ]
+    },
+    "services-captiveportal": {
+        "id": "services-captiveportal",
+        "label": "Captive Portal",
+        "items": [
+            {
+                "label": "Configuration",
+                "notPorted": true
+            },
+            {
+                "label": "MACs",
+                "notPorted": true
+            },
+            {
+                "label": "Allowed IP Addresses",
+                "notPorted": true
+            },
+            {
+                "label": "Allowed Hostnames",
+                "notPorted": true
+            },
+            {
+                "label": "Vouchers",
+                "notPorted": true
+            },
+            {
+                "label": "High Availability",
+                "notPorted": true
+            },
+            {
+                "label": "File Manager",
+                "notPorted": true
+            }
+        ]
+    },
+    "services-dhcp-interfaces": {
+        "id": "services-dhcp-interfaces",
+        "label": "DHCP Server",
+        "items": [
+            {
+                "label": "Settings",
+                "path": "/services/dhcp/settings",
+                "grant": "dhcpSettings"
+            }
+        ],
+        "generated": "static",
+        "grant": "dhcp",
+        "template": "/services/dhcp/{id}",
+        "portedFor": [
+            "lan"
+        ],
+        "condition": "dhcp-enabled"
+    },
+    "services-dhcpv6-interfaces": {
+        "id": "services-dhcpv6-interfaces",
+        "label": "DHCPv6 Server",
+        "items": [
+            {
+                "label": "Settings",
+                "notPorted": true
+            }
+        ],
+        "generated": "ipv6-dhcp",
+        "portedFor": [],
+        "condition": "dhcpv6-enabled"
+    },
+    "services-radvd-interfaces": {
+        "id": "services-radvd-interfaces",
+        "label": "Router Advertisement",
+        "items": [],
+        "generated": "ipv6-ra",
+        "grant": "routerAdvertisement",
+        "template": "/services/router-advertisement/{id}",
+        "portedFor": [
+            "lan"
+        ]
+    },
+    "vpn-ipsec": {
+        "id": "vpn-ipsec",
+        "label": "IPsec",
+        "items": [
+            {
+                "label": "Tunnels",
+                "pageId": "vpn-ipsec-tunnels",
+                "icon": "fa-lock"
+            },
+            {
+                "label": "Mobile Clients",
+                "pageId": "vpn-ipsec-mobile",
+                "icon": "fa-mobile-screen"
+            },
+            {
+                "label": "Pre-Shared Keys",
+                "pageId": "vpn-ipsec-keys",
+                "icon": "fa-key"
+            },
+            {
+                "label": "Advanced Settings",
+                "pageId": "vpn-ipsec-settings",
+                "icon": "fa-sliders"
+            }
+        ]
+    },
+    "vpn-openvpn": {
+        "id": "vpn-openvpn",
+        "label": "OpenVPN",
+        "items": [
+            {
+                "label": "Servers",
+                "pageId": "vpn-openvpn-servers",
+                "icon": "fa-server"
+            },
+            {
+                "label": "Clients",
+                "pageId": "vpn-openvpn-clients",
+                "icon": "fa-laptop"
+            },
+            {
+                "label": "Client Specific Overrides",
+                "pageId": "vpn-openvpn-csc",
+                "icon": "fa-user-gear"
+            },
+            {
+                "label": "Wizards",
+                "notPorted": true
+            }
+        ]
+    },
+    "vpn-l2tp": {
+        "id": "vpn-l2tp",
+        "label": "L2TP",
+        "items": [
+            {
+                "label": "Configuration",
+                "pageId": "vpn-l2tp",
+                "icon": "fa-gear"
+            },
+            {
+                "label": "Users",
+                "pageId": "vpn-l2tp-users",
+                "icon": "fa-users"
+            }
+        ]
+    }
+}

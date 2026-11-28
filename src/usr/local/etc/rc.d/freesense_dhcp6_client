@@ -1,0 +1,34 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# PROVIDE: freesense_dhcp6_client
+# REQUIRE: freesense_config netif
+# BEFORE: freesense_ipv6 freesense_ra LOGIN
+# KEYWORD: shutdown
+# shellcheck source=/dev/null
+. /etc/rc.subr
+name=freesense_dhcp6_client
+# shellcheck disable=SC2034
+rcvar=freesense_dhcp6_client_enable
+# This service manages its caller's network stack.
+# shellcheck disable=SC2034
+freesense_dhcp6_client_svcj=NO
+# shellcheck disable=SC2034
+start_cmd=freesense_dhcp6_client_start
+# shellcheck disable=SC2034
+restart_cmd='/usr/local/sbin/freesense-dhcp6-client apply'
+# shellcheck disable=SC2034
+stop_cmd='/usr/local/sbin/freesense-dhcp6-client stop'
+# shellcheck disable=SC2034
+status_cmd='/usr/local/sbin/freesense-dhcp6-client status'
+freesense_dhcp6_client_start() {
+	if checkyesno dhcpcd_enable || checkyesno rtsold_enable; then
+		warn "Disable the competing dhcpcd or rtsold service before starting the FreeSense DHCPv6 client."
+		return 1
+	fi
+	/usr/local/sbin/freesense-dhcp6-client apply
+}
+load_rc_config "$name"
+: "${freesense_dhcp6_client_enable:=YES}"
+: "${dhcpcd_enable:=NO}"
+: "${rtsold_enable:=NO}"
+run_rc_command "$1"

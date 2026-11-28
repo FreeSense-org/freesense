@@ -1,0 +1,61 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Config\JsonInput;
+use FreeSense\Network\Routing\StaticRouting;
+use FreeSense\Network\Routing\StaticRouteService;
+use FreeSense\System\LocalAdministrator;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+
+$usage =
+	"Usage: freesense-static-routes list | save-gateway|save-route REVISION [ID] < fields.json | remove-gateway|remove-route REVISION ID | apply REVISION [gateways|routes] | rollback ACTIVE [gateways|routes] | status [gateways|routes] | start | load-balancing | set-sticky REVISION on|off [SOURCE_TRACKING_SECONDS]\n";
+$op = $argv[1] ?? '';
+$allowed = ['list'=>[2],'save-gateway'=>[3,4],'save-route'=>[3,4],'remove-gateway'=>[4],'remove-route'=>[4],
+	'apply'=>[3,4],'rollback'=>[3,4],'status'=>[2,3],'start'=>[2],'load-balancing'=>[2],'set-sticky'=>[4,5]];
+if (!in_array($argc,$allowed[$op] ?? [],true)) { fwrite(STDERR,$usage); exit(64); }
+try {
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	if ($op === 'load-balancing') {
+		$result = $store->withLockedDocument(\FreeSense\Network\Gateways\GatewayLoadBalancing::draft(...));
+	} elseif ($op === 'set-sticky') {
+		$sticky = match ($argv[3]) { 'on'=>true, 'off'=>false, default=>throw new InvalidArgumentException('Choose on or off for sticky connections.') };
+		$timeout = isset($argv[4]) ? \FreeSense\Network\Gateways\GatewayLoadBalancing::parseTimeout($argv[4]) : null;
+		$result = $store->editDocument(static fn(DOMDocument $doc)=>\FreeSense\Network\Gateways\GatewayLoadBalancing::save($doc,$argv[2],$sticky,$timeout));
+	} elseif (str_starts_with($op,'save-')) {
+		$input = stream_get_contents(STDIN,4097);
+		$fields = $input === false ? null : JsonInput::decode($input,4096);
+		if (!$fields instanceof stdClass) throw new InvalidArgumentException('Submit one routing record as a JSON object.');
+		$values = get_object_vars($fields);
+		$result = $store->editDocument(fn(DOMDocument $doc): array => $op === 'save-route'
+			? StaticRouting::saveRoute($doc,$argv[2],$argv[3] ?? null,$values) : StaticRouting::saveGateway($doc,$argv[2],$argv[3] ?? null,$values));
+	} elseif (str_starts_with($op,'remove-')) {
+		$result = $store->editDocument(fn(DOMDocument $doc): array => $op === 'remove-route'
+			? StaticRouting::removeRoute($doc,$argv[2],$argv[3]) : StaticRouting::removeGateway($doc,$argv[2],$argv[3]));
+	} elseif ($op === 'list') {
+		$result = $store->withLockedDocument(StaticRouting::draft(...));
+	} else {
+		LocalAdministrator::requireFreeBsd();
+		$service = new StaticRouteService($store);
+		$result = $store->withLockedDocument(function (DOMDocument $doc) use ($op, $argv, $service, $store): array {
+			$result = match ($op) {
+				'apply'=>$service->apply($doc,$argv[2],$argv[3] ?? 'all'),
+				'rollback'=>$service->rollback($doc,$argv[2],$argv[3] ?? 'all'),
+				'status'=>$service->status($argv[2] ?? 'all'),
+				'start'=>$service->start($doc),
+			};
+			// Boot and confirmed gateway changes hand the selected default gateway to its route owner.
+			if ($op === 'start' || (in_array($op, ['apply','rollback'], true) && ($argv[3] ?? 'all') !== 'routes')) {
+				$result['default_route'] = (new \FreeSense\Network\Gateways\DefaultGatewayRoute($store))->reconcile($doc, time());
+			}
+			return $result;
+		});
+	}
+	echo json_encode($result,JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),"\n";
+} catch (Throwable $failure) {
+	fwrite(STDERR, ($failure instanceof InvalidArgumentException || $failure instanceof DomainException || $failure::class === RuntimeException::class
+		? $failure->getMessage() : 'Unable to complete the static routing command.') . "\n");
+	exit($failure instanceof DomainException ? 75 : 1);
+}

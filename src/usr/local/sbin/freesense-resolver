@@ -1,0 +1,58 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Dns\ResolverConfig;
+use FreeSense\Dns\ResolverService;
+use FreeSense\Network\Diagnostics\SnapshotCollector;
+use FreeSense\System\LocalAdministrator;
+use FreeSense\System\PrivateServiceState;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+if ($argc !== 2 || !in_array($argv[1], ['apply', 'check', 'stop', 'status'], true)) {
+	fwrite(STDERR, "Usage: freesense-resolver apply|check|stop|status\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	$directory = getenv('FREESENSE_RESOLVER_DIR') ?: '/var/run/freesense-resolver';
+	if ($argv[1] === 'status' && PrivateServiceState::absent($directory)) {
+		echo "Resolver stopped.\n";
+		exit(0);
+	}
+	$service = new ResolverService($directory);
+	$service->exclusive(static function () use ($service, $argv): void {
+		if ($argv[1] === 'stop') {
+			$service->stop();
+			echo "Resolver stopped.\n";
+			return;
+		}
+		if ($argv[1] === 'status') {
+			echo $service->running() ? "Resolver running.\n" : "Resolver stopped.\n";
+			return;
+		}
+		$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+		$store->withLockedDocument(static function (DOMDocument $doc) use ($argv, $service): void {
+			$settings = ResolverConfig::fromDocument($doc, (new SnapshotCollector())->collect());
+			if ($settings === null) {
+				if ($argv[1] === 'apply') {
+					$service->stop();
+				}
+				echo "Resolver disabled in configuration.\n";
+			} elseif ($argv[1] === 'check') {
+				$service->check($settings);
+				echo "Native resolver configuration check passed.\n";
+			} else {
+				$service->apply($settings);
+				echo "Resolver running with verified configuration.\n";
+			}
+		});
+	});
+} catch (Throwable $error) {
+	$message = $error instanceof InvalidArgumentException || $error::class === RuntimeException::class
+		? $error->getMessage() : 'Resolver operation failed.';
+	$prefix = $argv[1] === 'apply' ? 'Resolver startup failed: ' : '';
+	fwrite(STDERR, "$prefix$message\n");
+	exit(1);
+}

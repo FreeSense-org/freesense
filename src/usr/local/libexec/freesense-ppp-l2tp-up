@@ -1,0 +1,4 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# mpd5 session up script of the l2tp server: log the login and, at logout, drop its states.
+exec /usr/local/sbin/freesense-ppp session l2tps up "$@"

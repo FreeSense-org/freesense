@@ -1,0 +1,373 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+/* The FreeSense installer: storage today, packages and guided setup next. Erases disks only with --yes. */
+use FreeSense\Config\UsbKey;
+use FreeSense\Config\UsbSettings;
+use FreeSense\Console\UsbSettingsFlow;
+use FreeSense\Config\UsbSettings as SettingsFile;
+use FreeSense\Installer\ConfigRecovery;
+use FreeSense\Installer\ConsoleTerminal;
+use FreeSense\Installer\FullScreenTerminal;
+use FreeSense\Tui\Console;
+use FreeSense\Tui\Theme;
+use FreeSense\Installer\GuidedInstaller;
+use FreeSense\Installer\HostProbe;
+use FreeSense\Installer\InstallConfiguration;
+use FreeSense\Installer\Installation;
+use FreeSense\Installer\PlanRunner;
+use FreeSense\Installer\StoragePlan;
+use FreeSense\Installer\StorageRequest;
+use FreeSense\System\CommandOutput;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+
+const USAGE = <<<TEXT
+Usage: freesense-install menu|guided [--repository URL] [--fingerprint HEX] [--root PATH] [--log FILE] [--plain] [--ascii] [--size COLSxROWS]
+       freesense-install plan|install --config FILE [--root PATH] [--yes]
+       freesense-install storage --disks da0[,da1,...] [--firmware uefi|bios] [--fs ufs|zfs]
+       [--layout stripe|mirror|raidz1|raidz2|raidz3] [--swap MIB] [--pool NAME] [--root PATH]
+       [--phase plan|prepare|finalize|teardown] [--yes]
+
+plan prints every command of a whole installation from a configuration file. install runs it (erases the disks, needs --yes).
+The configuration file is JSON: storage, settings, repository, packages, console and admin_password (see planning/installer-2-0.md).
+
+Storage only. Phases: plan prints the commands (default), prepare partitions and formats and mounts, finalize writes the boot
+code after the packages are installed, teardown unmounts. Anything that changes a disk needs --yes.
+
+TEXT;
+
+function fail(string $message, int $code = 64): never {
+	fwrite(STDERR, $message . "\n");
+	exit($code);
+}
+
+/** @return array{0: array<string, int>, 1: string} sizes of every disk and the firmware the machine booted with */
+function probe(array $names): array {
+	$sizes = [];
+	foreach ($names as $disk) {
+		if (!is_string($disk) || preg_match('/\A[a-z]{2,8}[0-9]{1,3}\z/D', $disk) !== 1) {
+			throw new InvalidArgumentException('Unsupported disk name.');
+		}
+		$info = CommandOutput::read(['/usr/sbin/diskinfo', $disk], 4096);
+		$fields = preg_split('/\s+/', trim($info->stdout));
+		if ($info->exitCode !== 0 || !isset($fields[2]) || !ctype_digit($fields[2])) {
+			throw new InvalidArgumentException("Cannot read the size of $disk.");
+		}
+		$sizes[$disk] = (int)$fields[2];
+	}
+	$method = strtolower(trim((string)(new \FreeSense\System\Native\SystemInfo())->sysctlOrNull('machdep.bootmethod')));
+	return [$sizes, $method === 'uefi' ? 'uefi' : 'bios'];
+}
+
+$arguments = array_slice($argv, 1);
+$command = array_shift($arguments);
+if ($command === 'menu' || $command === 'guided') {
+	$options = ['repository' => 'file:///media/repo', 'fingerprint' => null, 'root' => '/mnt', 'log' => '/var/log/freesense-install.log'];
+	$plain = false;
+	$ascii = false;
+	$size = null;
+	$ttyName = null;
+	while ($arguments !== []) {
+		$name = array_shift($arguments);
+		if ($name === 'ttyv0' || $name === 'ttyu0') {
+			// init starts a terminal entry as "command ttyv0" without connecting the terminal: open the device like getty does.
+			$ttyName = $name;
+		} elseif ($name === '--plain') {
+			$plain = true;
+		} elseif ($name === '--ascii') {
+			$ascii = true;
+		} elseif (in_array($name, ['--repository', '--fingerprint', '--root', '--log', '--size'], true) && $arguments !== []) {
+			$value = array_shift($arguments);
+			if ($name === '--size') {
+				$size = preg_match('/\A([0-9]{2,3})x([0-9]{2,3})\z/D', $value, $m) === 1 ? [(int)$m[1], (int)$m[2]] : fail(USAGE);
+			} else {
+				$options[substr($name, 2)] = $value;
+			}
+		} else {
+			fail(USAGE);
+		}
+	}
+	// The full-screen interface needs a real terminal of at least 80x24; anything else gets plain prompts.
+	$console = null;
+	$terminal = null;
+	$device = $ttyName === null ? null : ($ttyName === 'ttyu0' ? '/dev/cuau0' : '/dev/ttyv0');
+	$tty = null;
+	if ($device !== null) {
+		$flags = $ttyName === 'ttyu0' ? ['sane', '115200', 'clocal'] : ['sane'];
+		if (CommandOutput::read(['/bin/stty', '-f', $device, ...$flags])->exitCode !== 0 || !($tty = fopen($device, 'r+e'))) {
+			exit(1);
+		}
+	}
+	$input = $tty ?? STDIN;
+	$output = $tty ?? STDOUT;
+	if (!$plain && function_exists('stream_isatty') && stream_isatty($input) && stream_isatty($output)) {
+		$console = new Console($input, $output);
+		[$cols, $rows] = $size ?? $console->size();
+		if ($cols >= FullScreenTerminal::MINIMUM_COLUMNS && $rows >= FullScreenTerminal::MINIMUM_ROWS) {
+			$terminal = new FullScreenTerminal($console, static function (string $out) use ($console): void {
+				$console->write($out);
+			}, $cols, $rows, Theme::detect((string)getenv('TERM'), $ascii, $ttyName !== null ? $ttyName === 'ttyv0' : str_starts_with((string)posix_ttyname(STDIN), '/dev/ttyv')));
+			$console->enter();
+			register_shutdown_function(static function () use ($console): void {
+				$console->leave();
+			});
+		}
+	}
+	$terminal ??= new ConsoleTerminal();
+	$install = static function (?string $restoreXml = null) use ($terminal, $options): bool {
+		$probe = new HostProbe();
+		$installation = null;
+		try {
+			$answers = (new GuidedInstaller($terminal, $probe, $options['repository'], $restoreXml))->run();
+			if ($answers === null) {
+				return false;
+			}
+			if ($options['fingerprint'] !== null) {
+				$answers['fingerprint'] = $options['fingerprint'];
+			}
+			$configuration = InstallConfiguration::fromArray($answers);
+			$sizes = [];
+			foreach ($probe->disks() as $name => $disk) {
+				$sizes[$name] = $disk['bytes'];
+			}
+			$installation = new Installation($configuration, $configuration->storageRequest($sizes, $probe->firmware()), $options['root']);
+			$total = $installation->stepCount();
+			$done = 0;
+			$terminal->progress(0, $total, 'Starting');
+			$installation->run(static function (string $label) use ($terminal, &$done, $total): void {
+				$terminal->progress($done++, $total, $label);
+			});
+			$terminal->progress($total, $total, 'Finished');
+			return true;
+		} catch (Throwable $error) {
+			$terminal->say('The installation did not finish: ' . $error->getMessage() . "\nThe command log is " . $options['log'] . '.');
+			return false;
+		} finally {
+			if ($installation !== null) {
+				// The log keeps every command and its output; the screen never shows them.
+				@file_put_contents($options['log'], $installation->log(), LOCK_EX);
+				@chmod($options['log'], 0600);
+			}
+		}
+	};
+	$shell = static function () use ($console, $tty, $terminal): void {
+		$console?->leave();
+		if ($tty !== null) {
+			// Started by init: the shell is given the terminal explicitly.
+			$process = proc_open(['/bin/sh'], [0 => $tty, 1 => $tty, 2 => $tty], $pipes);
+			if (is_resource($process)) {
+				proc_close($process);
+			}
+		} else {
+			passthru('/bin/sh');
+		}
+		$console?->enter();
+		if ($terminal instanceof FullScreenTerminal) {
+			$terminal->invalidate();
+		}
+	};
+	// A saved settings file on a USB key (made by Export in the installed console, or a 1.2 config.xml) answers the identity,
+	// network, web interface and account questions of a new installation.
+	$saved = static function () use ($terminal): ?string {
+		$flow = new UsbSettingsFlow(new UsbKey(), new UsbSettings(new UsbKey(), null, '', static fn(): int => time()),
+			static fn(string $prompt): ?string => $terminal->ask($prompt), static fn(string $prompt): ?string => $terminal->askHidden($prompt),
+			static fn(string $title, array $options): ?string => $terminal->choose($title, $options));
+		$loaded = $flow->load();
+		$terminal->say($loaded['message']);
+		if ($loaded['xml'] === null) {
+			$terminal->choose('Saved settings', ['back' => 'Back to the menu']);
+			return null;
+		}
+		return $terminal->choose('Saved settings', ['go' => 'Install with these settings', 'back' => 'Back to the menu'], 'go') === 'go' ? $loaded['xml'] : null;
+	};
+	// The disks of an earlier FreeSense, pfSense or OPNsense installation can hold a configuration to start from.
+	$recover = static function () use ($terminal): ?string {
+		$terminal->say('Looking at the disks for earlier installations. Nothing is changed.');
+		$found = (new ConfigRecovery())->scan();
+		if ($found === []) {
+			$terminal->say('No configuration of an earlier installation was found on this machine.');
+			$terminal->choose('Recover settings', ['back' => 'Back to the menu']);
+			return null;
+		}
+		$options = [];
+		foreach ($found as $n => $candidate) {
+			$options[(string)$n] = sprintf('%-22.22s %s %s%s', $candidate['source'], $candidate['product'], $candidate['version'], $candidate['usable'] ? '' : '  (cannot be imported)');
+		}
+		$options['back'] = 'Back to the menu';
+		$picked = $terminal->choose('Recover settings: which configuration?', $options);
+		if ($picked === null || $picked === 'back' || !isset($found[(int)$picked])) {
+			return null;
+		}
+		$candidate = $found[(int)$picked];
+		try {
+			$loaded = UsbSettings::convert($candidate['xml']);
+		} catch (Throwable $error) {
+			$terminal->say($error->getMessage());
+			$terminal->choose('Recover settings', ['back' => 'Back to the menu']);
+			return null;
+		}
+		$terminal->say($candidate['note'] . "\n" . 'Settings found: ' . implode(', ', array_map('strval', $loaded['report']['imported']))
+			. (($loaded['report']['unsupported'] ?? []) === [] ? '' : "\n" . 'Not imported: ' . implode(', ', array_map('strval', $loaded['report']['unsupported']))));
+		return $terminal->choose('Recover settings', ['go' => 'Install with these settings', 'back' => 'Back to the menu'], 'go') === 'go' ? $loaded['xml'] : null;
+	};
+	try {
+		if ($command === 'guided') {
+			exit($install() ? 0 : 1);
+		}
+		$terminal->begin([], ['Firmware' => strtoupper((new HostProbe())->firmware())]);
+		while (true) {
+			$terminal->step(-1);
+			$choice = $terminal->choose('Welcome to FreeSense', ['install' => 'Install FreeSense', 'saved' => 'Install from settings on a USB key',
+				'recover' => 'Recover settings from an old install', 'shell' => 'Rescue Shell: type exit to return', 'reboot' => 'Reboot', 'poweroff' => 'Power off'], 'install');
+			$restore = null;
+			if ($choice === 'saved' || $choice === 'recover') {
+				$restore = $choice === 'saved' ? $saved() : $recover();
+				if ($restore === null) {
+					continue;
+				}
+				$choice = 'install';
+			}
+			if ($choice === 'install') {
+				if ($install($restore)) {
+					$terminal->begin([], ['Firmware' => strtoupper((new HostProbe())->firmware())]);
+					$terminal->step(-1);
+					$terminal->say('FreeSense is installed. Remove the installation medium, then reboot.');
+					$after = $terminal->choose('Installation complete', ['reboot' => 'Reboot into the installed system', 'shell' => 'Rescue Shell'], 'reboot');
+					if ($after === 'shell') {
+						$shell();
+					}
+					$console?->leave();
+					passthru('/sbin/reboot');
+					exit(0);
+				}
+				$terminal->begin([], ['Firmware' => strtoupper((new HostProbe())->firmware())]);
+			} elseif ($choice === 'shell') {
+				$shell();
+			} elseif ($choice === 'reboot' || $choice === 'poweroff') {
+				$console?->leave();
+				passthru($choice === 'reboot' ? '/sbin/reboot' : '/sbin/poweroff');
+				exit(0);
+			}
+		}
+	} catch (Throwable $error) {
+		$console?->leave();
+		fail('Installer stopped: ' . $error->getMessage(), 1);
+	}
+}
+if ($command === 'plan' || $command === 'install') {
+	$options = ['config' => null, 'root' => '/mnt'];
+	$yes = false;
+	while ($arguments !== []) {
+		$name = array_shift($arguments);
+		if ($name === '--yes') {
+			$yes = true;
+		} elseif (($name === '--config' || $name === '--root') && $arguments !== []) {
+			$options[substr($name, 2)] = array_shift($arguments);
+		} else {
+			fail(USAGE);
+		}
+	}
+	if ($options['config'] === null) {
+		fail(USAGE);
+	}
+	try {
+		$json = file_get_contents($options['config']);
+		if (!is_string($json)) {
+			throw new RuntimeException('Cannot read the configuration file.');
+		}
+		$configuration = InstallConfiguration::fromJson($json);
+		[$sizes, $firmware] = probe($configuration->disks);
+		$installation = new Installation($configuration, $configuration->storageRequest($sizes, $firmware), $options['root']);
+		if ($command === 'plan') {
+			$plan = $installation->plan();
+			foreach (['prepare' => $plan->prepare, 'finalize' => $plan->finalize, 'teardown' => $plan->teardown] as $phase => $steps) {
+				echo "# $phase\n";
+				foreach ($steps as $step) {
+					echo $step->line(), "\n";
+				}
+			}
+			exit(0);
+		}
+		if (!$yes) {
+			fail('This erases the chosen disks. Run plan first, then repeat with --yes.');
+		}
+		$installation->run(static function (string $line): void {
+			echo $line, "\n";
+		});
+		echo "Installation complete.\n";
+		exit(0);
+	} catch (Throwable $error) {
+		fail('Installer failed: ' . $error->getMessage(), 1);
+	}
+}
+if ($command !== 'storage') {
+	fail(USAGE);
+}
+$options = ['firmware' => 'uefi', 'fs' => 'ufs', 'layout' => 'stripe', 'swap' => '0', 'pool' => 'zroot', 'root' => '/mnt', 'phase' => 'plan'];
+$yes = false;
+while ($arguments !== []) {
+	$name = array_shift($arguments);
+	if ($name === '--yes') {
+		$yes = true;
+		continue;
+	}
+	if (!str_starts_with($name, '--') || !array_key_exists(substr($name, 2), $options + ['disks' => ''])) {
+		fail(USAGE);
+	}
+	if ($arguments === []) {
+		fail("$name needs a value.");
+	}
+	$options[substr($name, 2)] = array_shift($arguments);
+}
+try {
+	if (!isset($options['disks']) || !ctype_digit($options['swap'])) {
+		fail(USAGE);
+	}
+	$disks = [];
+	foreach (explode(',', $options['disks']) as $disk) {
+		$info = CommandOutput::read(['/usr/sbin/diskinfo', $disk], 4096);
+		$fields = preg_split('/\s+/', trim($info->stdout));
+		if ($info->exitCode !== 0 || !isset($fields[2]) || !ctype_digit($fields[2])) {
+			throw new InvalidArgumentException("Cannot read the size of $disk.");
+		}
+		$disks[$disk] = (int)$fields[2];
+	}
+	$plan = StoragePlan::for(new StorageRequest($disks, $options['firmware'], $options['fs'], $options['layout'], (int)$options['swap'], $options['pool']), $options['root']);
+	$phases = ['prepare' => $plan->prepare, 'finalize' => $plan->finalize, 'teardown' => $plan->teardown];
+	if ($options['phase'] === 'plan') {
+		foreach ($phases as $phase => $steps) {
+			echo "# $phase\n";
+			foreach ($steps as $step) {
+				echo $step->line(), "\n";
+			}
+		}
+		echo "# fstab\n", $plan->fstab, '# loader.conf', "\n";
+		foreach ($plan->loader as $key => $value) {
+			echo "$key=\"$value\"\n";
+		}
+		echo "# rc.conf\n";
+		foreach ($plan->rc as $key => $value) {
+			echo "$key=\"$value\"\n";
+		}
+		exit(0);
+	}
+	if (!isset($phases[$options['phase']])) {
+		fail(USAGE);
+	}
+	if (!$yes) {
+		fail('This changes the disks. Run the plan phase first, then repeat with --yes.');
+	}
+	$runner = new PlanRunner(null, static function (string $label): void {
+		echo $label, "\n";
+	});
+	try {
+		$runner->run($phases[$options['phase']]);
+	} finally {
+		fwrite(STDERR, $runner->log());
+	}
+} catch (Throwable $error) {
+	fail('Installer failed: ' . $error->getMessage(), 1);
+}

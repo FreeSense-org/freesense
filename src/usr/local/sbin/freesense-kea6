@@ -1,0 +1,72 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+/* The Kea DHCPv6 server (Services > DHCPv6 Server): apply|check|stop|status. The DHCPv6 client is freesense-dhcp6. */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Dhcp\Dhcp6Interfaces;
+use FreeSense\Dhcp\Dhcp6Server;
+use FreeSense\Dhcp\Dhcp6Service;
+use FreeSense\Dhcp\Dhcp6Settings;
+use FreeSense\Network\Diagnostics\SnapshotCollector;
+use FreeSense\System\LocalAdministrator;
+use FreeSense\System\PrivateServiceState;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+if ($argc !== 2 || !in_array($argv[1], ['apply', 'check', 'stop', 'status'], true)) {
+	fwrite(STDERR, "Usage: freesense-kea6 apply|check|stop|status\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	$directory = getenv('FREESENSE_KEA6_DIR') ?: '/var/db/freesense-kea6';
+	if ($argv[1] === 'status' && PrivateServiceState::absent($directory)) {
+		echo "DHCPv6 server stopped.\n";
+		exit(1);
+	}
+	$state = new PrivateServiceState($directory);
+	$service = new Dhcp6Service($state);
+	$exit = $state->exclusive(static function () use ($argv, $service): int {
+		if ($argv[1] === 'stop') {
+			$service->stop();
+			echo "DHCPv6 server stopped.\n";
+			return 0;
+		}
+		if ($argv[1] === 'status') {
+			$running = $service->running();
+			echo $running ? "DHCPv6 server running with verified subnets.\n" : "DHCPv6 server stopped.\n";
+			return $running ? 0 : 1;
+		}
+		$doc = (new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense'))->document();
+		$snapshot = (new SnapshotCollector())->collect();
+		$prefixes = [];
+		foreach (Dhcp6Settings::enabledRoles($doc) as $role) {
+			$prefix = Dhcp6Interfaces::live($doc, $snapshot, $role);
+			if ($prefix === null) {
+				fwrite(STDERR, "DHCPv6 server: $role has no usable IPv6 prefix yet; skipped.\n");
+				continue;
+			}
+			$prefixes[$role] = $prefix;
+		}
+		$server = Dhcp6Server::fromDocument($doc, $prefixes);
+		if ($server === null) {
+			if ($argv[1] === 'apply') {
+				$service->stop();
+			}
+			echo "DHCPv6 server disabled in configuration.\n";
+		} elseif ($argv[1] === 'check') {
+			$service->check($server);
+			echo "Native DHCPv6 server configuration check passed.\n";
+		} else {
+			$service->apply($server);
+			echo "DHCPv6 server running with verified subnets.\n";
+		}
+		return 0;
+	});
+	exit($exit);
+} catch (Throwable $error) {
+	$message = $error instanceof InvalidArgumentException || $error::class === RuntimeException::class
+		? $error->getMessage() : 'DHCPv6 server operation failed.';
+	fwrite(STDERR, ($argv[1] === 'apply' ? 'DHCPv6 server startup failed: ' : '') . "$message\n");
+	exit(1);
+}

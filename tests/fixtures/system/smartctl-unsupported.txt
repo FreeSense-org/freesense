@@ -1,0 +1,9 @@
+smartctl 7.4 2023-08-01 r5530 [FreeBSD 14.0-RELEASE amd64] (local build)
+Copyright (C) 2002-23, Bruce Allen, Christian Franke, www.smartmontools.org
+
+=== START OF INFORMATION SECTION ===
+Vendor:               VMware,
+Product:              VMware Virtual S
+Revision:             1.0
+Logical Unit id:      0x6000c29c0000
+SMART support is:     Unavailable - device lacks SMART capability.

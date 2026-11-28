@@ -1,0 +1,2 @@
+# Check only the firewall decision log between the system-wide hourly rotations.
+1-59 * * * * root /usr/local/sbin/freesense-filterlog rotate

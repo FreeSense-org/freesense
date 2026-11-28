@@ -1,0 +1,891 @@
+{
+	"source": "FreeSense 1.2 Development head.inc 375-579 + fs_menu.inc (hand-transcribed by gen_old_menu.py)",
+	"sections": [
+		{
+			"id": "dashboard",
+			"label": "Dashboard",
+			"icon": "fa-table-cells-large",
+			"dynamic": false,
+			"groups": [
+				{
+					"id": null,
+					"label": null,
+					"icon": null,
+					"items": [
+						{
+							"label": "Dashboard",
+							"url": "/",
+							"group": null,
+							"icon": null,
+							"condition": null
+						}
+					]
+				}
+			]
+		},
+		{
+			"id": "system",
+			"label": "System",
+			"icon": "fa-gear",
+			"dynamic": false,
+			"groups": [
+				{
+					"id": "general",
+					"label": "General",
+					"icon": "fa-gear",
+					"items": [
+						{
+							"label": "Advanced",
+							"url": "/system_advanced_admin.php",
+							"group": "general",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Boot Environments",
+							"url": "/system_boot_environments.php",
+							"group": "general",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "General Setup",
+							"url": "/system.php",
+							"group": "general",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Package Manager",
+							"url": "/pkg_mgr_installed.php",
+							"group": "general",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Setup Wizard",
+							"url": "/wizard.php?xml=setup_wizard.xml",
+							"group": "general",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Update",
+							"url": "/pkg_mgr_install.php?id=firmware",
+							"group": "general",
+							"icon": null,
+							"condition": null
+						}
+					]
+				},
+				{
+					"id": "access",
+					"label": "Access",
+					"icon": "fa-user-shield",
+					"items": [
+						{
+							"label": "Certificates",
+							"url": "/system_camanager.php",
+							"group": "access",
+							"icon": null,
+							"condition": "isAllowedPage(system_camanager.php) elseif system_certmanager.php elseif system_crlmanager.php"
+						},
+						{
+							"label": "REST API",
+							"url": "/system_restapi.php",
+							"group": "access",
+							"icon": null,
+							"condition": "isAllowedPage(system_restapi.php) elseif system_restapi_keys.php"
+						},
+						{
+							"label": "User Manager",
+							"url": "/system_usermanager.php",
+							"group": "access",
+							"icon": null,
+							"condition": "isAllowedPage(system_usermanager.php)"
+						},
+						{
+							"label": "User Password Manager",
+							"url": "/system_usermanager_passwordmg.php",
+							"group": "access",
+							"icon": null,
+							"condition": "isAllowedPage(system_usermanager_passwordmg.php)"
+						}
+					]
+				},
+				{
+					"id": "network",
+					"label": "Network",
+					"icon": "fa-network-wired",
+					"items": [
+						{
+							"label": "High Availability",
+							"url": "/system_hasync.php",
+							"group": "network",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Routing",
+							"url": "/system_gateways.php",
+							"group": "network",
+							"icon": null,
+							"condition": null
+						}
+					]
+				},
+				{
+					"id": null,
+					"label": null,
+					"icon": null,
+					"trailing": true,
+					"items": [
+						{
+							"label": "Logout",
+							"url": "/index.php?logout",
+							"group": null,
+							"icon": null,
+							"condition": "always; label is 'Logout (<username>)', trailing, POST"
+						}
+					]
+				}
+			],
+			"note": "package entries (return_ext_menu) are merged in and sorted"
+		},
+		{
+			"id": "interfaces",
+			"label": "Interfaces",
+			"icon": "fa-network-wired",
+			"dynamic": true,
+			"groups": [
+				{
+					"id": null,
+					"label": null,
+					"icon": null,
+					"items": [
+						{
+							"label": "Assignments",
+							"url": "/interfaces_assign.php",
+							"group": null,
+							"icon": null,
+							"condition": "!config webgui/noassigninterfaces"
+						},
+						{
+							"label": "NIC Settings",
+							"url": "/interfaces_nic_settings.php",
+							"group": null,
+							"icon": null,
+							"condition": "!config webgui/noassigninterfaces"
+						},
+						{
+							"label": "Switches",
+							"url": "/switch_system.php",
+							"group": null,
+							"icon": null,
+							"condition": "platform name == uFW"
+						},
+						{
+							"label": "-DIVIDER-",
+							"url": null,
+							"group": null,
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "<interface description>",
+							"url": "/interfaces.php?if=<ifid>",
+							"group": null,
+							"icon": null,
+							"condition": "dynamic: one per configured interface without ovpn; sorted when webgui/interfacessort"
+						}
+					]
+				}
+			],
+			"note": "package entries are appended below the interface list"
+		},
+		{
+			"id": "firewall",
+			"label": "Firewall",
+			"icon": "fa-shield-halved",
+			"dynamic": false,
+			"groups": [
+				{
+					"id": null,
+					"label": null,
+					"icon": null,
+					"items": [
+						{
+							"label": "Aliases",
+							"url": "/firewall_aliases.php",
+							"group": null,
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "NAT",
+							"url": "/firewall_nat.php",
+							"group": null,
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Rules",
+							"url": "/firewall_rules.php",
+							"group": null,
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Schedules",
+							"url": "/firewall_schedule.php",
+							"group": null,
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Traffic Shaper",
+							"url": "/firewall_shaper.php",
+							"group": null,
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Virtual IPs",
+							"url": "/firewall_virtual_ip.php",
+							"group": null,
+							"icon": null,
+							"condition": null
+						}
+					]
+				}
+			],
+			"note": "package entries (return_ext_menu) are merged in and sorted"
+		},
+		{
+			"id": "services",
+			"label": "Services",
+			"icon": "fa-server",
+			"dynamic": false,
+			"groups": [
+				{
+					"id": "network",
+					"label": "Network",
+					"icon": "fa-network-wired",
+					"items": [
+						{
+							"label": "DHCP Relay",
+							"url": "/services_dhcp_relay.php",
+							"group": "network",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "DHCP Server",
+							"url": "/services_dhcp_settings.php",
+							"group": "network",
+							"icon": null,
+							"condition": "g_get(services_dhcp_server_enable)"
+						},
+						{
+							"label": "DHCPv6 Relay",
+							"url": "/services_dhcpv6_relay.php",
+							"group": "network",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "DHCPv6 Server",
+							"url": "/services_dhcpv6_settings.php",
+							"group": "network",
+							"icon": null,
+							"condition": "g_get(services_dhcp_server_enable)"
+						},
+						{
+							"label": "DNS Forwarder",
+							"url": "/services_dnsmasq.php",
+							"group": "network",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "DNS Resolver",
+							"url": "/services_unbound.php",
+							"group": "network",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Dynamic DNS",
+							"url": "/services_dyndns.php",
+							"group": "network",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "NTP",
+							"url": "/services_ntpd.php",
+							"group": "network",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Router Advertisement",
+							"url": "/services_radvd.php",
+							"group": "network",
+							"icon": null,
+							"condition": null
+						}
+					]
+				},
+				{
+					"id": "routing",
+					"label": "Routing",
+					"icon": "fa-route",
+					"items": [
+						{
+							"label": "IGMP Proxy",
+							"url": "/services_igmpproxy.php",
+							"group": "routing",
+							"icon": null,
+							"condition": null
+						}
+					]
+				},
+				{
+					"id": "security",
+					"label": "Security",
+					"icon": "fa-shield-halved",
+					"items": [
+						{
+							"label": "Captive Portal",
+							"url": "/services_captiveportal.php",
+							"group": "security",
+							"icon": null,
+							"condition": null
+						}
+					]
+				},
+				{
+					"id": "monitoring",
+					"label": "Monitoring",
+					"icon": "fa-chart-line",
+					"items": [
+						{
+							"label": "SNMP",
+							"url": "/services_snmp.php",
+							"group": "monitoring",
+							"icon": null,
+							"condition": null
+						}
+					]
+				},
+				{
+					"id": "other",
+					"label": "Other",
+					"icon": "fa-ellipsis",
+					"items": [
+						{
+							"label": "PPPoE Server",
+							"url": "/services_pppoe.php",
+							"group": "other",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "UPnP IGD & PCP",
+							"url": "/pkg_edit.php?xml=miniupnpd.xml",
+							"group": "other",
+							"icon": null,
+							"condition": "count(config interfaces) > 1"
+						},
+						{
+							"label": "Wake-on-LAN",
+							"url": "/services_wol.php",
+							"group": "other",
+							"icon": null,
+							"condition": null
+						}
+					]
+				}
+			],
+			"note": "package entries (return_ext_menu) are merged in and sorted"
+		},
+		{
+			"id": "vpn",
+			"label": "VPN",
+			"icon": "fa-lock",
+			"dynamic": false,
+			"groups": [
+				{
+					"id": null,
+					"label": null,
+					"icon": null,
+					"items": [
+						{
+							"label": "IPsec",
+							"url": "/vpn_ipsec.php",
+							"group": null,
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "L2TP",
+							"url": "/vpn_l2tp.php",
+							"group": null,
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "OpenVPN",
+							"url": "/vpn_openvpn_server.php",
+							"group": null,
+							"icon": null,
+							"condition": null
+						}
+					]
+				}
+			],
+			"note": "package entries (return_ext_menu) are merged in and sorted"
+		},
+		{
+			"id": "status",
+			"label": "Status",
+			"icon": "fa-chart-line",
+			"dynamic": false,
+			"groups": [
+				{
+					"id": "overview",
+					"label": "Overview",
+					"icon": "fa-gauge-high",
+					"items": [
+						{
+							"label": "Filter Reload",
+							"url": "/status_filter_reload.php?user=true",
+							"group": "overview",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Gateways",
+							"url": "/status_gateways.php",
+							"group": "overview",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Interfaces",
+							"url": "/status_interfaces.php",
+							"group": "overview",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "REST API",
+							"url": "/status_restapi.php",
+							"group": "overview",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Services",
+							"url": "/status_services.php",
+							"group": "overview",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "System Logs",
+							"url": "/status_logs.php",
+							"group": "overview",
+							"icon": null,
+							"condition": null
+						}
+					]
+				},
+				{
+					"id": "network",
+					"label": "Network",
+					"icon": "fa-network-wired",
+					"items": [
+						{
+							"label": "CARP (failover)",
+							"url": "/status_carp.php",
+							"group": "network",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "DHCP Leases",
+							"url": "/status_dhcp_leases.php",
+							"group": "network",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "DHCPv6 Leases",
+							"url": "/status_dhcpv6_leases.php",
+							"group": "network",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "DNS Resolver",
+							"url": "/status_unbound.php",
+							"group": "network",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "NTP",
+							"url": "/status_ntpd.php",
+							"group": "network",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "UPnP IGD & PCP",
+							"url": "/status_upnp.php",
+							"group": "network",
+							"icon": null,
+							"condition": "count(config interfaces) > 1"
+						},
+						{
+							"label": "Wireless",
+							"url": "/status_wireless.php",
+							"group": "network",
+							"icon": null,
+							"condition": "a configured interface has a wireless element and matches wireless_regex"
+						}
+					]
+				},
+				{
+					"id": "vpn",
+					"label": "VPN",
+					"icon": "fa-lock",
+					"items": [
+						{
+							"label": "IPsec",
+							"url": "/status_ipsec.php",
+							"group": "vpn",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "OpenVPN",
+							"url": "/status_openvpn.php",
+							"group": "vpn",
+							"icon": null,
+							"condition": null
+						}
+					]
+				},
+				{
+					"id": "security",
+					"label": "Security",
+					"icon": "fa-shield-halved",
+					"items": [
+						{
+							"label": "Captive Portal",
+							"url": "/status_captiveportal.php",
+							"group": "security",
+							"icon": null,
+							"condition": null
+						}
+					]
+				},
+				{
+					"id": "traffic",
+					"label": "Traffic",
+					"icon": "fa-chart-line",
+					"items": [
+						{
+							"label": "Queues",
+							"url": "/status_queues.php",
+							"group": "traffic",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Traffic Graph",
+							"url": "/status_graph.php",
+							"group": "traffic",
+							"icon": null,
+							"condition": null
+						}
+					]
+				}
+			],
+			"note": "package entries (return_ext_menu) are merged in and sorted"
+		},
+		{
+			"id": "diagnostics",
+			"label": "Diagnostics",
+			"icon": "fa-stethoscope",
+			"dynamic": false,
+			"groups": [
+				{
+					"id": "tools",
+					"label": "Network Tools",
+					"icon": "fa-screwdriver-wrench",
+					"items": [
+						{
+							"label": "DNS Lookup",
+							"url": "/diag_dns.php",
+							"group": "tools",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Packet Capture",
+							"url": "/diag_packet_capture.php",
+							"group": "tools",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Ping",
+							"url": "/diag_ping.php",
+							"group": "tools",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Test Port",
+							"url": "/diag_testport.php",
+							"group": "tools",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Traceroute",
+							"url": "/diag_traceroute.php",
+							"group": "tools",
+							"icon": null,
+							"condition": null
+						}
+					]
+				},
+				{
+					"id": "tables",
+					"label": "Tables & State",
+					"icon": "fa-table-list",
+					"items": [
+						{
+							"label": "ARP Table",
+							"url": "/diag_arp.php",
+							"group": "tables",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Limiter Info",
+							"url": "/diag_limiter_info.php",
+							"group": "tables",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "NDP Table",
+							"url": "/diag_ndp.php",
+							"group": "tables",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "pfInfo",
+							"url": "/diag_pf_info.php",
+							"group": "tables",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "pfTop",
+							"url": "/diag_pftop.php",
+							"group": "tables",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Routes",
+							"url": "/diag_routes.php",
+							"group": "tables",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Sockets",
+							"url": "/diag_sockets.php",
+							"group": "tables",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "States",
+							"url": "/diag_dump_states.php",
+							"group": "tables",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "States Summary",
+							"url": "/diag_states_summary.php",
+							"group": "tables",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Tables",
+							"url": "/diag_tables.php",
+							"group": "tables",
+							"icon": null,
+							"condition": null
+						}
+					]
+				},
+				{
+					"id": "system",
+					"label": "System",
+					"icon": "fa-server",
+					"items": [
+						{
+							"label": "Authentication",
+							"url": "/diag_authentication.php",
+							"group": "system",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Backup & Restore",
+							"url": "/diag_backup.php",
+							"group": "system",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Command Prompt",
+							"url": "/diag_command.php",
+							"group": "system",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Edit File",
+							"url": "/diag_edit.php",
+							"group": "system",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "GEOM Mirrors",
+							"url": "/diag_gmirror.php",
+							"group": "system",
+							"icon": null,
+							"condition": "file_exists(/var/run/gmirror_active)"
+						},
+						{
+							"label": "S.M.A.R.T. Status",
+							"url": "/diag_smart.php",
+							"group": "system",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "System Activity",
+							"url": "/diag_system_activity.php",
+							"group": "system",
+							"icon": null,
+							"condition": null
+						}
+					]
+				},
+				{
+					"id": "power",
+					"label": "Power & Reset",
+					"icon": "fa-power-off",
+					"items": [
+						{
+							"label": "Factory Defaults",
+							"url": "/diag_defaults.php",
+							"group": "power",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Halt System",
+							"url": "/diag_halt.php",
+							"group": "power",
+							"icon": null,
+							"condition": null
+						},
+						{
+							"label": "Reboot",
+							"url": "/diag_reboot.php",
+							"group": "power",
+							"icon": null,
+							"condition": null
+						}
+					]
+				}
+			],
+			"note": "package entries (return_ext_menu) are merged in and sorted"
+		},
+		{
+			"id": "help",
+			"label": "Help",
+			"icon": "fa-circle-question",
+			"dynamic": false,
+			"groups": [
+				{
+					"id": null,
+					"label": null,
+					"icon": null,
+					"items": [
+						{
+							"label": "About this Page",
+							"url": "$helpurl",
+							"group": null,
+							"icon": null,
+							"condition": "!g_get(disablehelpmenu)"
+						},
+						{
+							"label": "Bug Database",
+							"url": "https://github.com/FreeSense-org/freesense/issues",
+							"group": null,
+							"icon": null,
+							"condition": "!g_get(disablehelpmenu)"
+						},
+						{
+							"label": "Documentation",
+							"url": "https://docs.freesense.org",
+							"group": null,
+							"icon": null,
+							"condition": "!g_get(disablehelpmenu)"
+						},
+						{
+							"label": "FreeBSD Handbook",
+							"url": "https://docs.freebsd.org/en/books/handbook/",
+							"group": null,
+							"icon": null,
+							"condition": "!g_get(disablehelpmenu)"
+						},
+						{
+							"label": "Source Code",
+							"url": "https://github.com/FreeSense-org/freesense",
+							"group": null,
+							"icon": null,
+							"condition": "!g_get(disablehelpmenu)"
+						},
+						{
+							"label": "User Forum",
+							"url": "https://github.com/FreeSense-org/freesense/discussions",
+							"group": null,
+							"icon": null,
+							"condition": "!g_get(disablehelpmenu)"
+						}
+					]
+				}
+			],
+			"note": "label is the hostname or system URL when set; links open in a new tab"
+		}
+	]
+}

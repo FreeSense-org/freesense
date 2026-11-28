@@ -1,0 +1,118 @@
+<!doctype html>
+<!-- Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en" data-nav="top" data-bs-theme="dark">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>FreeSense</title>
+	<script src="/assets/shell/early-appearance.js"></script>
+	<link rel="stylesheet" href="/assets/third-party/bootstrap/bootstrap.min.css">
+	<link rel="stylesheet" href="/assets/shell/fonts.css">
+	<link rel="stylesheet" href="/assets/third-party/fontawesome/css/all.min.css">
+	<link rel="stylesheet" href="/assets/shell/theme.css">
+	<link rel="stylesheet" href="/assets/shell/app.css">
+	<link rel="stylesheet" href="/assets/shell/appearance.css">
+	<script src="/assets/shell/app.js" type="module"></script>
+</head>
+<body>
+	<a data-i18n href="#main" class="skip">Skip to content</a>
+	<header class="mast">
+		<div class="mast-inner">
+			<a data-i18n href="/" data-page class="brand" aria-label="FreeSense overview"><strong>F<span>S</span></strong> FreeSense</a>
+			<div class="mast-search"><button data-i18n id="open-menu-search" class="secondary" type="button" aria-label="Search menus" aria-haspopup="dialog" aria-controls="menu-search" aria-keyshortcuts="Control+K Meta+K" hidden><span data-i18n>Search</span><kbd>Ctrl K</kbd></button></div>
+			<div class="mast-actions">
+				<button data-i18n id="mobile-navigation" class="secondary" type="button" aria-controls="appliance-menu" aria-expanded="false" hidden>Menu</button>
+				<div class="mast-notices" data-unstyled>
+					<button id="notices-link" class="mast-bell is-clear" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="notice-panel" aria-label="Notifications" title="Notifications" hidden><i class="fa-solid fa-bell" aria-hidden="true"></i><span class="bell-badge" hidden></span></button>
+					<div id="notice-panel" role="dialog" aria-label="Notifications" tabindex="-1" hidden></div>
+					<p id="notice-live" class="visually-hidden" role="status" aria-live="polite"></p>
+				</div>
+				<div id="account-menu" hidden>
+					<button data-i18n id="account-toggle" type="button" data-unstyled aria-label="Account" title="Account">
+						<span class="account-avatar" aria-hidden="true"></span>
+						<span class="account-caption"><b></b><small></small></span>
+					</button>
+					<div id="account-panel" class="account-panel">
+						<p class="account-identity menu-text"></p>
+						<a data-i18n id="account-appearance-link" class="menu-item" href="/account/profile" data-page>Account settings</a>
+						<button data-i18n id="account-search" class="secondary menu-item" type="button">Command palette <kbd>Ctrl K</kbd></button>
+					</div>
+				</div>
+				<button data-i18n id="sign-out" class="secondary" type="button" hidden>Sign out</button>
+			</div>
+		</div>
+	</header>
+	<nav data-i18n id="appliance-menu" class="appliance-menu" aria-label="Appliance" hidden></nav>
+	<aside id="rail-foot" class="rail-foot" hidden>
+		<div class="rail-host"><i class="fa-solid fa-server" aria-hidden="true"></i><div><b>FreeSense</b><span id="rail-host-name">FreeSense firewall</span></div></div>
+		<button data-i18n id="rail-collapse" class="rail-collapse" type="button" aria-pressed="false"><i class="fa-solid fa-angles-left" aria-hidden="true"></i><span data-i18n>Collapse</span></button>
+	</aside>
+	<dialog data-i18n id="menu-search" aria-label="Search menus">
+		<div class="menu-search-input">
+			<input data-i18n type="search" role="combobox" aria-label="Search menus" placeholder="Search menus…" autocomplete="off" spellcheck="false" maxlength="128" aria-expanded="true" aria-controls="menu-search-results" aria-autocomplete="list">
+			<button data-i18n class="secondary" type="button" aria-label="Close search">Esc</button>
+		</div>
+		<ul data-i18n id="menu-search-results" role="listbox" aria-label="Matching pages"></ul>
+		<p data-i18n role="status" hidden>No matching pages.</p>
+	</dialog>
+	<main id="main" tabindex="-1">
+		<section id="sign-in" aria-labelledby="sign-in-title">
+			<div class="sign-in-art">
+				<div class="art-mark">
+					<svg class="sign-in-logo" viewBox="0 0 205 46" role="img" aria-label="FreeSense" focusable="false">
+						<g font-family="Inter,Segoe UI,Arial,sans-serif">
+							<text x="0" y="38" font-size="40" font-weight="800" letter-spacing="-2.5"><tspan fill="#ffffff">F</tspan><tspan fill="#ea4f2d">S</tspan></text>
+							<text x="72" y="31" font-size="29" letter-spacing="-1.1" fill="#ffffff"><tspan font-weight="450">Free</tspan><tspan font-weight="700">Sense</tspan></text>
+						</g>
+					</svg>
+					<p class="art-tagline"><span data-i18n>The open-source firewall,</span> <em data-i18n>rebuilt in the open.</em></p>
+				</div>
+			</div>
+			<div class="sign-in-panel">
+			<div class="sign-in-card">
+			<h1 id="sign-in-title"><span data-i18n>Sign in</span><span data-i18n class="visually-hidden"> Appliance sign-in</span></h1>
+			<p data-i18n class="sign-in-lead">Sign in to your firewall</p>
+			<p id="sign-in-notice" role="status" hidden></p>
+			<form id="credentials">
+			<fieldset disabled data-unlock>
+				<label data-i18n for="api-key">API key</label>
+				<p data-i18n id="key-hint">Use an API key issued by this appliance.</p>
+				<input id="api-key" name="token" type="password" aria-describedby="key-hint key-error" required autocomplete="off" spellcheck="false">
+				<p id="key-error" data-error-for="token" class="error" aria-live="polite"></p>
+				<p data-form-error class="error" role="alert"></p>
+				<button data-i18n type="submit" disabled>Sign in</button>
+			</fieldset>
+			</form>
+			<form id="password-sign-in" hidden>
+			<fieldset disabled data-unlock>
+				<label data-i18n for="sign-in-user">User name</label>
+				<input data-i18n id="sign-in-user" placeholder="User name" name="username" type="text" aria-describedby="sign-in-user-error" required autocomplete="username" autocapitalize="none" spellcheck="false">
+				<p id="sign-in-user-error" data-error-for="username" class="error" aria-live="polite"></p>
+				<label data-i18n for="sign-in-password">Password</label>
+				<input data-i18n id="sign-in-password" placeholder="Password" name="password" type="password" aria-describedby="sign-in-password-error" required autocomplete="current-password">
+				<p id="sign-in-password-error" data-error-for="password" class="error" aria-live="polite"></p>
+				<p data-form-error class="error" role="alert"></p>
+				<button data-i18n type="submit" disabled>Sign in</button>
+			</fieldset>
+			</form>
+			<p class="sign-in-switch"><button id="sign-in-mode" class="secondary" type="button" hidden>Use an API key</button></p>
+			</div>
+			<p class="sign-in-foot"><span>FreeSense</span> <span data-i18n>Open source firewall</span></p>
+			</div>
+		</section>
+		<section id="workspace" hidden>
+			<header class="page-heading" data-page-header>
+				<div class="page-heading-main"><p id="page-crumb" class="page-crumb"></p><h1 id="page-title" tabindex="-1"></h1></div>
+				<div data-page-actions><a data-i18n id="page-help" class="btn-outline theme-secondary btn-sm page-help" href="https://docs.freesense.org/2.0/" target="_blank" rel="noopener noreferrer" aria-label="Help for this page" title="Help for this page"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></a><button data-i18n id="refresh" class="secondary" type="button"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Refresh</button></div></header>
+			<p id="feedback" role="status" aria-live="polite"></p>
+			<div id="content"></div>
+			<section id="live" aria-labelledby="live-title" hidden>
+				<div class="section-title"><h2 data-i18n id="live-title">Live statistics</h2><span id="stream-state" role="status"></span></div>
+				<div id="measurements"></div>
+			</section>
+			<footer data-page-footer><span>FreeSense</span> <span data-i18n>Open source firewall</span></footer>
+		</section>
+		<p id="script-needed">Enable JavaScript to use the appliance web interface.</p>
+	</main>
+</body>
+</html>

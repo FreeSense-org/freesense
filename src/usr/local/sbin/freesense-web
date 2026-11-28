@@ -1,0 +1,13 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# Start the local PHP 8.6 management listener with the shared wire-size ceiling.
+set -eu
+port=${1-8080}
+case "$port" in ''|0*|*[!0-9]*|??????*) echo 'Usage: freesense-web [loopback-port]' >&2; exit 64 ;; esac
+[ "$#" -le 1 ] && [ "$port" -le 65535 ] || exit 64
+prefix=$(CDPATH='' cd "$(dirname "$0")/.." && pwd)
+controller=$prefix/FreeSense/web/index.php
+limit=$(/usr/local/bin/php "$controller" --request-limit)
+case "$limit" in ''|0*|*[!0-9]*) echo 'Invalid management request limit.' >&2; exit 1 ;; esac
+exec /usr/local/bin/php -d "post_max_size=$limit" -d enable_post_data_reading=0 \
+    -S "127.0.0.1:$port" -t "$prefix/www" "$controller"

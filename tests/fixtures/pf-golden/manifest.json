@@ -1,0 +1,686 @@
+{
+    "generator": "DefaultPolicy::ensure with TestPacketFilter, then SavedCandidate::fromDocument(...)->text; PHP 8.6",
+    "variants": [
+        {
+            "file": "01-lan-only.conf",
+            "name": "lan-only",
+            "description": "LAN only, no WAN, no IPv6, WebUI off",
+            "inputs": {
+                "lan_device": "em0",
+                "wan": "none",
+                "lan_ipv6": false,
+                "static_ipv6_routing": false,
+                "webui": false,
+                "log_block": false,
+                "log_pass": false
+            },
+            "configuration_xml": "<freesense format=\"2.0\"><system><hostname>fs-test</hostname></system><interfaces><lan><enable/><if>em0</if><ipaddr>192.0.2.1</ipaddr><subnet>24</subnet></lan></interfaces></freesense>",
+            "rules": [
+                "Default allow LAN to any rule"
+            ],
+            "input": {
+                "lan": "em0",
+                "rules": [
+                    {
+                        "id": "11111111111111111111111111111111",
+                        "action": "pass",
+                        "source": "any",
+                        "destination": "any",
+                        "description": "Default allow LAN to any rule"
+                    }
+                ],
+                "nat": null
+            }
+        },
+        {
+            "file": "02-lan-wan-static.conf",
+            "name": "lan-wan-static",
+            "description": "LAN + static WAN",
+            "inputs": {
+                "lan_device": "em0",
+                "wan": "static",
+                "lan_ipv6": false,
+                "static_ipv6_routing": false,
+                "webui": false,
+                "log_block": false,
+                "log_pass": false
+            },
+            "configuration_xml": "<freesense format=\"2.0\"><system><hostname>fs-test</hostname></system><interfaces><lan><enable/><if>em0</if><ipaddr>192.0.2.1</ipaddr><subnet>24</subnet></lan><wan><enable/><if>em1</if><ipaddr>198.51.100.2</ipaddr><subnet>24</subnet><upstream4>198.51.100.1</upstream4></wan></interfaces></freesense>",
+            "rules": [
+                "Default allow LAN to any rule"
+            ],
+            "input": {
+                "lan": "em0",
+                "rules": [
+                    {
+                        "id": "11111111111111111111111111111111",
+                        "action": "pass",
+                        "source": "any",
+                        "destination": "any",
+                        "description": "Default allow LAN to any rule"
+                    }
+                ],
+                "nat": {
+                    "device": "em1",
+                    "network": "192.0.2.0/24"
+                }
+            }
+        },
+        {
+            "file": "03-lan-wan-dhcp.conf",
+            "name": "lan-wan-dhcp",
+            "description": "LAN + DHCP WAN",
+            "inputs": {
+                "lan_device": "em0",
+                "wan": "dhcp",
+                "lan_ipv6": false,
+                "static_ipv6_routing": false,
+                "webui": false,
+                "log_block": false,
+                "log_pass": false
+            },
+            "configuration_xml": "<freesense format=\"2.0\"><system><hostname>fs-test</hostname></system><interfaces><lan><enable/><if>em0</if><ipaddr>192.0.2.1</ipaddr><subnet>24</subnet></lan><wan><enable/><if>em1</if><ipaddr>dhcp</ipaddr><upstream4>dhcp</upstream4></wan></interfaces></freesense>",
+            "rules": [
+                "Default allow LAN to any rule"
+            ],
+            "input": {
+                "lan": "em0",
+                "rules": [
+                    {
+                        "id": "11111111111111111111111111111111",
+                        "action": "pass",
+                        "source": "any",
+                        "destination": "any",
+                        "description": "Default allow LAN to any rule"
+                    }
+                ],
+                "nat": {
+                    "device": "em1",
+                    "network": "192.0.2.0/24"
+                },
+                "dhcp": "em1"
+            }
+        },
+        {
+            "file": "04-lan-ipv6-wan-static.conf",
+            "name": "lan-ipv6-wan-static",
+            "description": "LAN with static IPv6 address (second default rule) + static WAN",
+            "inputs": {
+                "lan_device": "em0",
+                "wan": "static",
+                "lan_ipv6": true,
+                "static_ipv6_routing": false,
+                "webui": false,
+                "log_block": false,
+                "log_pass": false
+            },
+            "configuration_xml": "<freesense format=\"2.0\"><system><hostname>fs-test</hostname></system><interfaces><lan><enable/><if>em0</if><ipaddr>192.0.2.1</ipaddr><subnet>24</subnet><ipaddrv6>2001:db8:1::1</ipaddrv6><subnetv6>64</subnetv6></lan><wan><enable/><if>em1</if><ipaddr>198.51.100.2</ipaddr><subnet>24</subnet><upstream4>198.51.100.1</upstream4></wan></interfaces></freesense>",
+            "rules": [
+                "Default allow LAN to any rule",
+                "Default allow LAN IPv6 to any rule"
+            ],
+            "input": {
+                "lan": "em0",
+                "rules": [
+                    {
+                        "id": "11111111111111111111111111111111",
+                        "action": "pass",
+                        "source": "any",
+                        "destination": "any",
+                        "description": "Default allow LAN to any rule"
+                    },
+                    {
+                        "id": "22222222222222222222222222222222",
+                        "action": "pass",
+                        "source": "any",
+                        "destination": "any",
+                        "description": "Default allow LAN IPv6 to any rule",
+                        "family": "inet6"
+                    }
+                ],
+                "nat": {
+                    "device": "em1",
+                    "network": "192.0.2.0/24"
+                }
+            }
+        },
+        {
+            "file": "05-lan-ipv6-wan-dhcp.conf",
+            "name": "lan-ipv6-wan-dhcp",
+            "description": "LAN with static IPv6 address + DHCP WAN",
+            "inputs": {
+                "lan_device": "em0",
+                "wan": "dhcp",
+                "lan_ipv6": true,
+                "static_ipv6_routing": false,
+                "webui": false,
+                "log_block": false,
+                "log_pass": false
+            },
+            "configuration_xml": "<freesense format=\"2.0\"><system><hostname>fs-test</hostname></system><interfaces><lan><enable/><if>em0</if><ipaddr>192.0.2.1</ipaddr><subnet>24</subnet><ipaddrv6>2001:db8:1::1</ipaddrv6><subnetv6>64</subnetv6></lan><wan><enable/><if>em1</if><ipaddr>dhcp</ipaddr><upstream4>dhcp</upstream4></wan></interfaces></freesense>",
+            "rules": [
+                "Default allow LAN to any rule",
+                "Default allow LAN IPv6 to any rule"
+            ],
+            "input": {
+                "lan": "em0",
+                "rules": [
+                    {
+                        "id": "11111111111111111111111111111111",
+                        "action": "pass",
+                        "source": "any",
+                        "destination": "any",
+                        "description": "Default allow LAN to any rule"
+                    },
+                    {
+                        "id": "22222222222222222222222222222222",
+                        "action": "pass",
+                        "source": "any",
+                        "destination": "any",
+                        "description": "Default allow LAN IPv6 to any rule",
+                        "family": "inet6"
+                    }
+                ],
+                "nat": {
+                    "device": "em1",
+                    "network": "192.0.2.0/24"
+                },
+                "dhcp": "em1"
+            }
+        },
+        {
+            "file": "06-lan-ipv6-only.conf",
+            "name": "lan-ipv6-only",
+            "description": "LAN with static IPv6 address, no WAN",
+            "inputs": {
+                "lan_device": "em0",
+                "wan": "none",
+                "lan_ipv6": true,
+                "static_ipv6_routing": false,
+                "webui": false,
+                "log_block": false,
+                "log_pass": false
+            },
+            "configuration_xml": "<freesense format=\"2.0\"><system><hostname>fs-test</hostname></system><interfaces><lan><enable/><if>em0</if><ipaddr>192.0.2.1</ipaddr><subnet>24</subnet><ipaddrv6>2001:db8:1::1</ipaddrv6><subnetv6>64</subnetv6></lan></interfaces></freesense>",
+            "rules": [
+                "Default allow LAN to any rule",
+                "Default allow LAN IPv6 to any rule"
+            ],
+            "input": {
+                "lan": "em0",
+                "rules": [
+                    {
+                        "id": "11111111111111111111111111111111",
+                        "action": "pass",
+                        "source": "any",
+                        "destination": "any",
+                        "description": "Default allow LAN to any rule"
+                    },
+                    {
+                        "id": "22222222222222222222222222222222",
+                        "action": "pass",
+                        "source": "any",
+                        "destination": "any",
+                        "description": "Default allow LAN IPv6 to any rule",
+                        "family": "inet6"
+                    }
+                ],
+                "nat": null
+            }
+        },
+        {
+            "file": "07-nd6-static-ipv6.conf",
+            "name": "nd6-static-ipv6",
+            "description": "Static IPv6 routing owned (routing6): neighbor discovery on LAN and WAN",
+            "inputs": {
+                "lan_device": "em0",
+                "wan": "static",
+                "lan_ipv6": true,
+                "static_ipv6_routing": true,
+                "webui": false,
+                "log_block": false,
+                "log_pass": false
+            },
+            "configuration_xml": "<freesense format=\"2.0\"><system><hostname>fs-test</hostname></system><interfaces><lan><enable/><if>em0</if><ipaddr>192.0.2.1</ipaddr><subnet>24</subnet><ipaddrv6>2001:db8:1::1</ipaddrv6><subnetv6>64</subnetv6></lan><wan><enable/><if>em1</if><ipaddr>198.51.100.2</ipaddr><subnet>24</subnet><upstream4>198.51.100.1</upstream4><ipaddrv6>2001:db8:2::2</ipaddrv6><subnetv6>64</subnetv6><upstream6>2001:db8:2::1</upstream6></wan></interfaces><routing6><enable/></routing6></freesense>",
+            "rules": [
+                "Default allow LAN to any rule",
+                "Default allow LAN IPv6 to any rule"
+            ],
+            "input": {
+                "lan": "em0",
+                "rules": [
+                    {
+                        "id": "11111111111111111111111111111111",
+                        "action": "pass",
+                        "source": "any",
+                        "destination": "any",
+                        "description": "Default allow LAN to any rule"
+                    },
+                    {
+                        "id": "22222222222222222222222222222222",
+                        "action": "pass",
+                        "source": "any",
+                        "destination": "any",
+                        "description": "Default allow LAN IPv6 to any rule",
+                        "family": "inet6"
+                    }
+                ],
+                "nat": {
+                    "device": "em1",
+                    "network": "192.0.2.0/24"
+                },
+                "nd6": {
+                    "lan": {
+                        "device": "em0",
+                        "network": "2001:db8:1::/64"
+                    },
+                    "wan": {
+                        "device": "em1",
+                        "network": "2001:db8:2::/64"
+                    }
+                }
+            }
+        },
+        {
+            "file": "08-webui-lan-only.conf",
+            "name": "webui-lan-only",
+            "description": "WebUI enabled (management permit), LAN only",
+            "inputs": {
+                "lan_device": "em0",
+                "wan": "none",
+                "lan_ipv6": false,
+                "static_ipv6_routing": false,
+                "webui": true,
+                "log_block": false,
+                "log_pass": false
+            },
+            "configuration_xml": "<freesense format=\"2.0\"><system><hostname>fs-test</hostname><user><name>admin</name><uid>0</uid><bcrypt-hash>$2y$10$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz01234</bcrypt-hash></user></system><lan_webui><mode>enabled</mode></lan_webui><interfaces><lan><enable/><if>em0</if><ipaddr>192.0.2.1</ipaddr><subnet>24</subnet></lan></interfaces></freesense>",
+            "rules": [
+                "Default allow LAN to any rule"
+            ],
+            "input": {
+                "lan": "em0",
+                "rules": [
+                    {
+                        "id": "11111111111111111111111111111111",
+                        "action": "pass",
+                        "source": "any",
+                        "destination": "any",
+                        "description": "Default allow LAN to any rule"
+                    }
+                ],
+                "nat": null,
+                "management": {
+                    "device": "em0",
+                    "address": "192.0.2.1",
+                    "prefix": 24,
+                    "client": "192.0.2.0/24",
+                    "port": 443
+                }
+            }
+        },
+        {
+            "file": "09-webui-wan-static.conf",
+            "name": "webui-wan-static",
+            "description": "WebUI enabled + static WAN",
+            "inputs": {
+                "lan_device": "em0",
+                "wan": "static",
+                "lan_ipv6": false,
+                "static_ipv6_routing": false,
+                "webui": true,
+                "log_block": false,
+                "log_pass": false
+            },
+            "configuration_xml": "<freesense format=\"2.0\"><system><hostname>fs-test</hostname><user><name>admin</name><uid>0</uid><bcrypt-hash>$2y$10$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz01234</bcrypt-hash></user></system><lan_webui><mode>enabled</mode></lan_webui><interfaces><lan><enable/><if>em0</if><ipaddr>192.0.2.1</ipaddr><subnet>24</subnet></lan><wan><enable/><if>em1</if><ipaddr>198.51.100.2</ipaddr><subnet>24</subnet><upstream4>198.51.100.1</upstream4></wan></interfaces></freesense>",
+            "rules": [
+                "Default allow LAN to any rule"
+            ],
+            "input": {
+                "lan": "em0",
+                "rules": [
+                    {
+                        "id": "11111111111111111111111111111111",
+                        "action": "pass",
+                        "source": "any",
+                        "destination": "any",
+                        "description": "Default allow LAN to any rule"
+                    }
+                ],
+                "nat": {
+                    "device": "em1",
+                    "network": "192.0.2.0/24"
+                },
+                "management": {
+                    "device": "em0",
+                    "address": "192.0.2.1",
+                    "prefix": 24,
+                    "client": "192.0.2.0/24",
+                    "port": 443
+                }
+            }
+        },
+        {
+            "file": "10-webui-wan-dhcp.conf",
+            "name": "webui-wan-dhcp",
+            "description": "WebUI enabled + DHCP WAN",
+            "inputs": {
+                "lan_device": "em0",
+                "wan": "dhcp",
+                "lan_ipv6": false,
+                "static_ipv6_routing": false,
+                "webui": true,
+                "log_block": false,
+                "log_pass": false
+            },
+            "configuration_xml": "<freesense format=\"2.0\"><system><hostname>fs-test</hostname><user><name>admin</name><uid>0</uid><bcrypt-hash>$2y$10$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz01234</bcrypt-hash></user></system><lan_webui><mode>enabled</mode></lan_webui><interfaces><lan><enable/><if>em0</if><ipaddr>192.0.2.1</ipaddr><subnet>24</subnet></lan><wan><enable/><if>em1</if><ipaddr>dhcp</ipaddr><upstream4>dhcp</upstream4></wan></interfaces></freesense>",
+            "rules": [
+                "Default allow LAN to any rule"
+            ],
+            "input": {
+                "lan": "em0",
+                "rules": [
+                    {
+                        "id": "11111111111111111111111111111111",
+                        "action": "pass",
+                        "source": "any",
+                        "destination": "any",
+                        "description": "Default allow LAN to any rule"
+                    }
+                ],
+                "nat": {
+                    "device": "em1",
+                    "network": "192.0.2.0/24"
+                },
+                "dhcp": "em1",
+                "management": {
+                    "device": "em0",
+                    "address": "192.0.2.1",
+                    "prefix": 24,
+                    "client": "192.0.2.0/24",
+                    "port": 443
+                }
+            }
+        },
+        {
+            "file": "11-log-block.conf",
+            "name": "log-block",
+            "description": "LAN + static WAN, log default block",
+            "inputs": {
+                "lan_device": "em0",
+                "wan": "static",
+                "lan_ipv6": false,
+                "static_ipv6_routing": false,
+                "webui": false,
+                "log_block": true,
+                "log_pass": false
+            },
+            "configuration_xml": "<freesense format=\"2.0\"><system><hostname>fs-test</hostname></system><interfaces><lan><enable/><if>em0</if><ipaddr>192.0.2.1</ipaddr><subnet>24</subnet></lan><wan><enable/><if>em1</if><ipaddr>198.51.100.2</ipaddr><subnet>24</subnet><upstream4>198.51.100.1</upstream4></wan></interfaces><syslog><logdefaultblock/></syslog></freesense>",
+            "rules": [
+                "Default allow LAN to any rule"
+            ],
+            "input": {
+                "lan": "em0",
+                "rules": [
+                    {
+                        "id": "11111111111111111111111111111111",
+                        "action": "pass",
+                        "source": "any",
+                        "destination": "any",
+                        "description": "Default allow LAN to any rule"
+                    }
+                ],
+                "nat": {
+                    "device": "em1",
+                    "network": "192.0.2.0/24"
+                },
+                "default_logging": {
+                    "block": true
+                }
+            }
+        },
+        {
+            "file": "12-log-pass.conf",
+            "name": "log-pass",
+            "description": "LAN + DHCP WAN, log default passes",
+            "inputs": {
+                "lan_device": "em0",
+                "wan": "dhcp",
+                "lan_ipv6": false,
+                "static_ipv6_routing": false,
+                "webui": false,
+                "log_block": false,
+                "log_pass": true
+            },
+            "configuration_xml": "<freesense format=\"2.0\"><system><hostname>fs-test</hostname></system><interfaces><lan><enable/><if>em0</if><ipaddr>192.0.2.1</ipaddr><subnet>24</subnet></lan><wan><enable/><if>em1</if><ipaddr>dhcp</ipaddr><upstream4>dhcp</upstream4></wan></interfaces><syslog><nologdefaultpass/></syslog></freesense>",
+            "rules": [
+                "Default allow LAN to any rule"
+            ],
+            "input": {
+                "lan": "em0",
+                "rules": [
+                    {
+                        "id": "11111111111111111111111111111111",
+                        "action": "pass",
+                        "source": "any",
+                        "destination": "any",
+                        "description": "Default allow LAN to any rule"
+                    }
+                ],
+                "nat": {
+                    "device": "em1",
+                    "network": "192.0.2.0/24"
+                },
+                "dhcp": "em1",
+                "default_logging": {
+                    "pass": true
+                }
+            }
+        },
+        {
+            "file": "13-log-both-webui.conf",
+            "name": "log-both-webui",
+            "description": "LAN + DHCP WAN + WebUI, block and pass logging",
+            "inputs": {
+                "lan_device": "em0",
+                "wan": "dhcp",
+                "lan_ipv6": false,
+                "static_ipv6_routing": false,
+                "webui": true,
+                "log_block": true,
+                "log_pass": true
+            },
+            "configuration_xml": "<freesense format=\"2.0\"><system><hostname>fs-test</hostname><user><name>admin</name><uid>0</uid><bcrypt-hash>$2y$10$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz01234</bcrypt-hash></user></system><lan_webui><mode>enabled</mode></lan_webui><interfaces><lan><enable/><if>em0</if><ipaddr>192.0.2.1</ipaddr><subnet>24</subnet></lan><wan><enable/><if>em1</if><ipaddr>dhcp</ipaddr><upstream4>dhcp</upstream4></wan></interfaces><syslog><logdefaultblock/><nologdefaultpass/></syslog></freesense>",
+            "rules": [
+                "Default allow LAN to any rule"
+            ],
+            "input": {
+                "lan": "em0",
+                "rules": [
+                    {
+                        "id": "11111111111111111111111111111111",
+                        "action": "pass",
+                        "source": "any",
+                        "destination": "any",
+                        "description": "Default allow LAN to any rule"
+                    }
+                ],
+                "nat": {
+                    "device": "em1",
+                    "network": "192.0.2.0/24"
+                },
+                "dhcp": "em1",
+                "management": {
+                    "device": "em0",
+                    "address": "192.0.2.1",
+                    "prefix": 24,
+                    "client": "192.0.2.0/24",
+                    "port": 443
+                },
+                "default_logging": {
+                    "block": true,
+                    "pass": true
+                }
+            }
+        },
+        {
+            "file": "14-full-default.conf",
+            "name": "full-default",
+            "description": "IPv6 LAN, static IPv6 WAN, routing6 (ND), WebUI, DHCP-less static WAN, block+pass logging",
+            "inputs": {
+                "lan_device": "em0",
+                "wan": "static",
+                "lan_ipv6": true,
+                "static_ipv6_routing": true,
+                "webui": true,
+                "log_block": true,
+                "log_pass": true
+            },
+            "configuration_xml": "<freesense format=\"2.0\"><system><hostname>fs-test</hostname><user><name>admin</name><uid>0</uid><bcrypt-hash>$2y$10$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz01234</bcrypt-hash></user></system><lan_webui><mode>enabled</mode></lan_webui><interfaces><lan><enable/><if>em0</if><ipaddr>192.0.2.1</ipaddr><subnet>24</subnet><ipaddrv6>2001:db8:1::1</ipaddrv6><subnetv6>64</subnetv6></lan><wan><enable/><if>em1</if><ipaddr>198.51.100.2</ipaddr><subnet>24</subnet><upstream4>198.51.100.1</upstream4><ipaddrv6>2001:db8:2::2</ipaddrv6><subnetv6>64</subnetv6><upstream6>2001:db8:2::1</upstream6></wan></interfaces><routing6><enable/></routing6><syslog><logdefaultblock/><nologdefaultpass/></syslog></freesense>",
+            "rules": [
+                "Default allow LAN to any rule",
+                "Default allow LAN IPv6 to any rule"
+            ],
+            "input": {
+                "lan": "em0",
+                "rules": [
+                    {
+                        "id": "11111111111111111111111111111111",
+                        "action": "pass",
+                        "source": "any",
+                        "destination": "any",
+                        "description": "Default allow LAN to any rule"
+                    },
+                    {
+                        "id": "22222222222222222222222222222222",
+                        "action": "pass",
+                        "source": "any",
+                        "destination": "any",
+                        "description": "Default allow LAN IPv6 to any rule",
+                        "family": "inet6"
+                    }
+                ],
+                "nat": {
+                    "device": "em1",
+                    "network": "192.0.2.0/24"
+                },
+                "nd6": {
+                    "lan": {
+                        "device": "em0",
+                        "network": "2001:db8:1::/64"
+                    },
+                    "wan": {
+                        "device": "em1",
+                        "network": "2001:db8:2::/64"
+                    }
+                },
+                "management": {
+                    "device": "em0",
+                    "address": "192.0.2.1",
+                    "prefix": 24,
+                    "client": "192.0.2.0/24",
+                    "port": 443
+                },
+                "default_logging": {
+                    "block": true,
+                    "pass": true
+                }
+            }
+        },
+        {
+            "file": "15-webui-nd6-wan-static.conf",
+            "name": "webui-nd6-wan-static",
+            "description": "ND6 + WebUI, no logging",
+            "inputs": {
+                "lan_device": "em0",
+                "wan": "static",
+                "lan_ipv6": true,
+                "static_ipv6_routing": true,
+                "webui": true,
+                "log_block": false,
+                "log_pass": false
+            },
+            "configuration_xml": "<freesense format=\"2.0\"><system><hostname>fs-test</hostname><user><name>admin</name><uid>0</uid><bcrypt-hash>$2y$10$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz01234</bcrypt-hash></user></system><lan_webui><mode>enabled</mode></lan_webui><interfaces><lan><enable/><if>em0</if><ipaddr>192.0.2.1</ipaddr><subnet>24</subnet><ipaddrv6>2001:db8:1::1</ipaddrv6><subnetv6>64</subnetv6></lan><wan><enable/><if>em1</if><ipaddr>198.51.100.2</ipaddr><subnet>24</subnet><upstream4>198.51.100.1</upstream4><ipaddrv6>2001:db8:2::2</ipaddrv6><subnetv6>64</subnetv6><upstream6>2001:db8:2::1</upstream6></wan></interfaces><routing6><enable/></routing6></freesense>",
+            "rules": [
+                "Default allow LAN to any rule",
+                "Default allow LAN IPv6 to any rule"
+            ],
+            "input": {
+                "lan": "em0",
+                "rules": [
+                    {
+                        "id": "11111111111111111111111111111111",
+                        "action": "pass",
+                        "source": "any",
+                        "destination": "any",
+                        "description": "Default allow LAN to any rule"
+                    },
+                    {
+                        "id": "22222222222222222222222222222222",
+                        "action": "pass",
+                        "source": "any",
+                        "destination": "any",
+                        "description": "Default allow LAN IPv6 to any rule",
+                        "family": "inet6"
+                    }
+                ],
+                "nat": {
+                    "device": "em1",
+                    "network": "192.0.2.0/24"
+                },
+                "nd6": {
+                    "lan": {
+                        "device": "em0",
+                        "network": "2001:db8:1::/64"
+                    },
+                    "wan": {
+                        "device": "em1",
+                        "network": "2001:db8:2::/64"
+                    }
+                },
+                "management": {
+                    "device": "em0",
+                    "address": "192.0.2.1",
+                    "prefix": 24,
+                    "client": "192.0.2.0/24",
+                    "port": 443
+                }
+            }
+        },
+        {
+            "file": "16-no-lan.conf",
+            "name": "no-lan",
+            "description": "No LAN assigned (WAN only or nothing): base policy of SavedCandidate with lan=null; DefaultPolicy::ensure reports waiting and confirms nothing, so this is the text of the bare base()",
+            "inputs": {
+                "lan_device": null
+            },
+            "configuration_xml": null,
+            "rules": [],
+            "input": {
+                "lan": null,
+                "rules": [],
+                "nat": null
+            }
+        },
+        {
+            "file": "17-no-lan-log-block.conf",
+            "name": "no-lan-log-block",
+            "description": "Base policy with default block logging",
+            "inputs": {
+                "lan_device": null,
+                "log_block": true
+            },
+            "configuration_xml": null,
+            "rules": [],
+            "input": {
+                "lan": null,
+                "rules": [],
+                "nat": null,
+                "default_logging": {
+                    "block": true,
+                    "pass": true
+                }
+            }
+        }
+    ]
+}

@@ -1,0 +1,35 @@
+#!/bin/sh
+# rc.subr reads rcvar, start_cmd and stop_cmd when run_rc_command is called.
+# shellcheck disable=SC2034
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# PROVIDE: freesense_config
+# REQUIRE: FILESYSTEMS netif
+# BEFORE: LOGIN
+# Validate or initialize the local configuration after persistent storage mounts.
+
+# shellcheck source=/dev/null
+. /etc/rc.subr
+
+name=freesense_config
+rcvar=freesense_config_enable
+start_cmd=freesense_config_start
+stop_cmd=:
+
+freesense_config_start()
+{
+	if /usr/local/sbin/freesense-config init; then
+		echo 'FreeSense configuration ready.'
+		/usr/local/sbin/freesense-config apply-lan || { echo 'WARNING: FreeSense LAN startup failed.' >&2; return 1; }
+		failed=0
+		/usr/local/sbin/freesense-config apply-wan || { echo 'WARNING: FreeSense WAN startup failed.' >&2; failed=1; }
+		/usr/local/sbin/freesense-config apply-opt || { echo 'WARNING: FreeSense optional interface startup failed.' >&2; failed=1; }
+		return "$failed"
+	else
+		echo 'FreeSense configuration failed.' >&2
+		return 1
+	fi
+}
+
+load_rc_config "$name"
+: "${freesense_config_enable:=NO}"
+run_rc_command "$1"

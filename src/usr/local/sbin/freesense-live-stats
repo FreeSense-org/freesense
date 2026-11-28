@@ -1,0 +1,34 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Live\InterfaceSample;
+use FreeSense\Live\StatusSocketServer;
+use FreeSense\Live\StatusTickets;
+use FreeSense\Live\SystemSample;
+use FreeSense\System\Native\SystemInfo;
+use FreeSense\System\SystemStatus;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+
+if ($argc !== 1) {
+	fwrite(STDERR, "Usage: freesense-live-stats\n");
+	exit(64);
+}
+try {
+	$port = getenv('FREESENSE_LIVE_PORT');
+	$port = $port === false ? '8765' : $port;
+	if (!preg_match('/^[1-9][0-9]{0,4}$/D', $port)) {
+		throw new RuntimeException('Invalid live port.');
+	}
+	$config = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	$tickets = new StatusTickets(getenv('FREESENSE_LIVE_DIR') ?: '/var/run/freesense-live');
+	$server = new StatusSocketServer($tickets, getenv('FREESENSE_WEB_ORIGIN') ?: '', (int)$port, $config->document(...),
+		InterfaceSample::collect(...), system: (new SystemSample(new SystemStatus(), $facts = new SystemInfo(), $facts))->collect(...));
+	$server->run();
+} catch (Throwable) {
+	fwrite(STDERR, "Live status service unavailable. Check the private directory, loopback origin and port.\n");
+	exit(1);
+}

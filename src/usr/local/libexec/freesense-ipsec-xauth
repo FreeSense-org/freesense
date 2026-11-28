@@ -1,0 +1,34 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Auth\Accounts\BcryptHasher;
+use FreeSense\Auth\Servers\AuthServers;
+use FreeSense\Auth\Servers\ConfiguredCaRefids;
+use FreeSense\Auth\Servers\ExternalAuthenticator;
+use FreeSense\Auth\Servers\LdapClient;
+use FreeSense\Auth\Servers\NativeLdapTransport;
+use FreeSense\Auth\Servers\RadiusClient;
+use FreeSense\Auth\Servers\UdpRadiusTransport;
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Vpn\Ipsec\XauthAuthenticator;
+
+/*
+ * strongSwan xauth-generic user check for mobile IPsec clients (replaces /etc/inc/ipsec.auth-user.php). charon runs it with
+ * `username`, `password` and `authcfg` in the environment; exit 0 accepts the user. Nothing is printed: the password never
+ * leaves this process.
+ */
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+openlog('charon', LOG_PID, LOG_AUTH);
+$log = static fn(string $line) => syslog(LOG_NOTICE, '[IPsec] ' . $line);
+try {
+	$document = (new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense'))->document();
+	$external = new ExternalAuthenticator(new ConfiguredCaRefids(), new LdapClient(new NativeLdapTransport()),
+		new RadiusClient(new UdpRadiusTransport()), 'xauthIPsec', $log);
+	$granted = (new XauthAuthenticator(new BcryptHasher(), new AuthServers(new ConfiguredCaRefids()), $external, $log))
+		->authenticate($document, (string)getenv('username'), (string)getenv('password'), (string)getenv('authcfg'), time());
+} catch (Throwable) {
+	$log('user authentication failed: the configuration could not be read.');
+	$granted = false;
+}
+exit($granted ? 0 : 1);

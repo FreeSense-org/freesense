@@ -1,0 +1,25 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# PROVIDE: freesense_dhcp4
+# REQUIRE: freesense_config netif freesense_resolver freesense_routing
+# BEFORE: LOGIN
+# KEYWORD: shutdown
+# shellcheck source=/dev/null
+. /etc/rc.subr
+name=freesense_dhcp4
+# shellcheck disable=SC2034
+rcvar=freesense_dhcp4_enable
+# shellcheck disable=SC2034
+freesense_dhcp4_svcj=NO
+# shellcheck disable=SC2034
+start_cmd='/usr/local/sbin/freesense-dhcp4 apply'
+# shellcheck disable=SC2034
+restart_cmd='/usr/local/sbin/freesense-dhcp4 apply'
+# shellcheck disable=SC2034
+stop_cmd='/usr/local/sbin/freesense-dhcp4 stop'
+# shellcheck disable=SC2034
+status_cmd='/usr/local/sbin/freesense-dhcp4 status'
+load_rc_config "$name"
+# On by default: the command does nothing unless the configuration enables the service (1.2 started it at boot).
+: "${freesense_dhcp4_enable:=YES}"
+run_rc_command "$1"

@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<freesense format="2.0">
+	<version>26.1</version>
+	<interfaces>
+		<wan>
+			<enable></enable>
+			<if>vtnet0</if>
+			<descr><![CDATA[Uplink <primary>]]></descr>
+			<ipaddr>dhcp</ipaddr>
+		</wan>
+		<lan>
+			<enable></enable>
+			<if>vtnet1</if>
+			<ipaddr>192.0.2.1</ipaddr>
+			<subnet>24</subnet>
+		</lan>
+	</interfaces>
+	<system>
+		<optimization>normal</optimization>
+		<hostname>fixture-fw</hostname>
+		<domain>example.test</domain>
+		<group>
+			<name>all</name>
+			<description><![CDATA[All Users]]></description>
+			<scope>system</scope>
+			<gid>1998</gid>
+			<member>0</member>
+			<member>2000</member>
+			<member>2001</member>
+		</group>
+		<group>
+			<name>admins</name>
+			<description><![CDATA[System Administrators]]></description>
+			<scope>system</scope>
+			<gid>1999</gid>
+			<member>0</member>
+			<priv>page-all</priv>
+		</group>
+		<group>
+			<name>operators</name>
+			<description>Operators</description>
+			<scope>local</scope>
+			<gid>2100</gid>
+			<member>2000</member>
+			<priv>page-system-usermanager</priv>
+			<priv>page-system-usermanager-addprivs</priv>
+			<priv>page-firewall-rules</priv>
+			<keepme flag="x">kept</keepme>
+		</group>
+		<user>
+			<name>admin</name>
+			<descr><![CDATA[System Administrator]]></descr>
+			<scope>system</scope>
+			<groupname>admins</groupname>
+			<bcrypt-hash>$2y$12$Ju64uC4Ktd5eO8FhswTZ/.U/h1Q/yWPfdpmNGMRYBVL0G7Mt3dPV.</bcrypt-hash>
+			<uid>0</uid>
+			<priv>user-shell-access</priv>
+			<ipsecpsk></ipsecpsk>
+			<customsettings></customsettings>
+		</user>
+		<user>
+			<name>ops</name>
+			<descr><![CDATA[Ops Engineer]]></descr>
+			<scope>user</scope>
+			<expires></expires>
+			<authorizedkeys>c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUFBQkFnTUVCUVlIQ0FrS0N3d05EZzhRRVJJVEZCVVdGeGdaR2hzY0hSNGYgb3BzQGV4YW1wbGUudGVzdAo=</authorizedkeys>
+			<bcrypt-hash>$2y$12$g1flWm3HB2VxHlhFaWWNme/HoeG1bnG3hXBocpgkcVBwra3jCeAAO</bcrypt-hash>
+			<uid>2000</uid>
+			<priv>page-dashboard-all</priv>
+			<priv>user-shell-access</priv>
+			<cert>5f0a1b2c3d4e5</cert>
+			<dashboardcolumns>2</dashboardcolumns>
+			<widgets>
+				<sequence>system_information:col1:open:0</sequence>
+			</widgets>
+			<webguicss>pfSense.css</webguicss>
+		</user>
+		<user>
+			<name>legacy</name>
+			<descr>Legacy Hash User</descr>
+			<scope>user</scope>
+			<sha512-hash>$6$0123456789abcdef$WYN57eocJzkHmVc1wHVPIgTPhF4m/JPvFPOGdGXLDX6UETAjmZkl9oIdZO4zuUjrsd9hqx6yo2/NcgSJyFqpG/</sha512-hash>
+			<uid>2001</uid>
+			<disabled></disabled>
+		</user>
+		<nextuid>2002</nextuid>
+		<nextgid>2101</nextgid>
+		<webgui>
+			<protocol>https</protocol>
+			<loginautocomplete></loginautocomplete>
+		</webgui>
+	</system>
+	<restapi>
+		<apitoken>
+			<id>keyops0000000001</id>
+			<username>ops</username>
+			<hash>0000000000000000000000000000000000000000000000000000000000000001</hash>
+		</apitoken>
+		<apitoken>
+			<id>keyadmin0000000002</id>
+			<username>admin</username>
+			<hash>0000000000000000000000000000000000000000000000000000000000000002</hash>
+		</apitoken>
+	</restapi>
+	<filter>
+		<rule>
+			<type>pass</type>
+			<interface>lan</interface>
+			<descr><![CDATA[Allow LAN & more]]></descr>
+		</rule>
+	</filter>
+	<syslog><logdefaultblock/></syslog>
+</freesense>

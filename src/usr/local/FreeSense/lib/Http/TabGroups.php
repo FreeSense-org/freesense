@@ -1,0 +1,122 @@
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+namespace FreeSense\Http;
+
+/**
+ * The tab strips of the pinned Development 1.2 pages as data (planning/base-shell/old-tabs.tsv). A tab is a registered page
+ * (`pageId`), a shell path with the grant that opens it (`path`, `grant`), or an entry declared not ported yet (`notPorted`),
+ * which the shell draws greyed like an unported menu entry. A group marked `generated` expands one tab per interface from the
+ * appliance facts (NavigationDefinition::expand). `parent` names the group whose strip is drawn above this one.
+ */
+final class TabGroups {
+	/** @return list<array<string,mixed>> */
+	public static function standard(): array {
+		$page = static fn(string $label, string $pageId, array $extra = []): array => ['label' => $label, 'pageId' => $pageId] + $extra;
+		$path = static fn(string $label, string $path, string $grant, array $extra = []): array => ['label' => $label, 'path' => $path, 'grant' => $grant] + $extra;
+		$todo = static fn(string $label): array => ['label' => $label, 'notPorted' => true];
+		$group = static fn(string $id, string $label, array $items, array $extra = []): array => ['id' => $id, 'label' => $label, 'items' => $items] + $extra;
+		return [
+			$group('system-advanced', 'Advanced', [
+				$page('Admin Access', 'system-advanced-admin'), $page('Firewall & NAT', 'system-advanced-firewall'), $page('Networking', 'system-advanced-network'),
+				$page('Performance', 'system-advanced-performance'), $page('Miscellaneous', 'system-advanced-misc'),
+				$page('System Tunables', 'system-advanced-tunables'), $page('Notifications', 'system-advanced-notifications'),
+			]),
+			$group('system-update', 'Update', [$page('System Update', 'system-update'), $page('Update Settings', 'system-update-settings')]),
+			$group('system-routing', 'Routing', [
+				$path('Gateways', '/system/routing/gateways', 'gateways'), $path('Static Routes', '/system/routing/routes', 'staticRoutes'),
+				$path('Gateway Groups', '/system/routing/groups', 'gatewayGroups'),
+			]),
+			$group('system-usermanager', 'User Manager', [
+				$path('Users', '/system/user-manager', 'userManager'), $path('Groups', '/system/user-manager/groups', 'groupManager'), $page('Settings', 'system-usermanager-settings'),
+				$path('Change password', '/system/user-manager/password', 'ownPassword'), $page('Authentication Servers', 'system-authservers'),
+			]),
+			$group('system-certificates', 'Certificates', [
+				$page('Authorities', 'system-certificate-authorities'), $page('Certificates', 'system-certificate-list'),
+				$page('Revocation', 'system-certificate-revocation'), $page('Renew', 'system-certificate-renew'),
+			]),
+			$group('system-bootenv', 'Boot Environments', [$page('Environments', 'system-boot-environments', ['icon' => 'fa-layer-group']),
+				$page('Settings', 'system-boot-environment-settings', ['icon' => 'fa-gear'])]),
+			$group('system-packages', 'Package Manager', [
+				$page('Installed Packages', 'system-packages-installed', ['icon' => 'fa-list-check']), $page('Available Packages', 'system-packages-available', ['icon' => 'fa-box-open']),
+				$page('Repositories', 'system-packages-repositories', ['icon' => 'fa-database']), $page('Install', 'system-packages-install', ['icon' => 'fa-download']),
+			]),
+			$group('system-high-availability', 'High Availability Sync', [$page('Settings', 'system-high-availability')]),
+			$group('system-restapi', 'REST API', [
+				$page('Settings', 'system-restapi-settings'), $page('Listeners', 'system-restapi-listeners'), $path('All Keys', '/system/rest-api/keys', 'allApiKeys'),
+				$path('My API Keys', '/system/rest-api/my-keys', 'ownApiKeys'), $page('Guide', 'system-restapi-guide'), $page('API Explorer', 'system-restapi-explorer'),
+			]),
+			$group('interfaces', 'Interfaces', [
+				$page('Interface Assignments', 'interface-assignments', ['related' => ['/interfaces', '/interfaces/ipv6']]),
+				$path('NIC Settings', '/interfaces/nic-settings', 'nicSettings', ['related' => ['/interfaces/nic-settings/profile']]),
+				$path('Interface Groups', '/interfaces/groups', 'interfaceGroups'),
+				$todo('VLANs'), $todo('Bridges'), $todo('LAGGs'), $todo('Wireless'), $todo('QinQs'),
+					$page('PPPs', 'interfaces-ppps', ['icon' => 'fa-phone']), $todo('GREs'), $todo('GIFs'), $todo('VXLANs'),
+			]),
+			$group('firewall-aliases', 'Aliases', [
+				$path('IP', '/firewall/aliases', 'aliases'), $path('Ports', '/firewall/aliases/ports', 'aliases'), $todo('URLs'), $todo('All'),
+			]),
+			$group('firewall-nat', 'NAT', [
+				$path('Port Forward', '/firewall/nat/port-forwards', 'portForwards'), $path('1:1', '/firewall/nat/one-to-one', 'oneToOne'),
+				$path('Outbound', '/firewall/nat/outbound', 'nat'), $todo('NPt'),
+			]),
+			$group('firewall-shaper', 'Traffic Shaper', [$todo('By Interface'), $todo('By Queue'), $todo('Limiters'), $todo('Wizards')]),
+			$group('firewall-rules-interfaces', 'Rules', [$path('Floating', '/firewall?if=floating', 'firewall')],
+				['generated' => 'rules', 'grant' => 'firewall', 'template' => '/firewall?if={id}']),
+			$group('diagnostics-backup', 'Backup & Restore', [
+				$todo('Backup & Restore'), $path('Configuration History', '/diagnostics/configuration-history', 'configurationHistory'), $todo('Remote Backup'),
+			]),
+			$group('diagnostics-states', 'States', [
+				$path('States', '/diagnostics/states', 'states'), $path('Source Tracking', '/diagnostics/states/sources', 'sourceTracking'),
+				$path('Reset States', '/diagnostics/states/reset', 'resetStates'),
+			]),
+			$group('status-logs', 'System Logs', [
+				$todo('System'), $path('Firewall', '/status/logs/firewall', 'firewallLogs', ['related' => ['/status/logs/firewall/live', '/status/logs/firewall/summary']]),
+				$todo('DHCP'), $todo('Authentication'), $todo('IPsec'), $todo('PPP'), $page('PPPoE/L2TP Server', 'status-logs-vpn'), $todo('OpenVPN'), $todo('NTP'), $todo('Packages'),
+				$path('Settings', '/status/logs/settings', 'logDisplay'),
+			]),
+			$group('status-logs-sub-filter', 'Firewall Logs', [
+				$path('Normal', '/status/logs/firewall', 'firewallLogs'), $path('Dynamic', '/status/logs/firewall/live', 'liveFirewallLogs'),
+				$path('Summary', '/status/logs/firewall/summary', 'firewallLogSummary'),
+			], ['parent' => 'status-logs']),
+			$group('status-logs-sub-system', 'System Logs', [
+				$todo('General'), $todo('Gateways'), $todo('Routing'), $todo('DNS Resolver'), $todo('Wireless'), $todo('GUI Service'), $todo('OS Boot'),
+			], ['parent' => 'status-logs']),
+			$group('status-logs-sub-auth', 'Authentication Logs', [
+				$todo('General'), $todo('Captive Portal Auth'), $todo('PPPoE Logins'), $todo('L2TP Logins'), $todo('OS User Events'), $todo('OS Account Changes'),
+			], ['parent' => 'status-logs']),
+			$group('status-logs-sub-vpn', 'PPPoE/L2TP Logs', [$todo('PPPoE Logins'), $todo('PPPoE Service'), $todo('L2TP Logins'), $todo('L2TP Service')], ['parent' => 'status-logs']),
+			$group('status-gateways', 'Gateways', [
+				$path('Gateways', '/status/gateways', 'gatewayStatus'), $path('Gateway Groups', '/status/gateways/groups', 'gatewayGroupStatus'),
+			]),
+			$group('status-graphs', 'Graphs', [$todo('Traffic'), $todo('CPU Load')]),
+			$group('status-ipsec', 'IPsec', [$page('Overview', 'status-ipsec', ['icon' => 'fa-gauge']), $page('Leases', 'status-ipsec-leases', ['icon' => 'fa-address-book']),
+				$page('SADs', 'status-ipsec-sad', ['icon' => 'fa-key']), $page('SPDs', 'status-ipsec-spd', ['icon' => 'fa-list-check'])]),
+			$group('status-captiveportal', 'Captive Portal', [$todo('Active Users'), $todo('Active Vouchers'), $todo('Voucher Rolls'), $todo('Test Vouchers'), $todo('Expire Vouchers')]),
+			$group('status-wireless-interfaces', 'Wireless', [], ['generated' => 'wireless', 'portedFor' => []]),
+			$group('services-dnsresolver', 'DNS Resolver', [
+				$path('General Settings', '/services/dns', 'resolver'), $page('Host Overrides', 'dns-host-overrides'),
+				$path('Domain Overrides', '/services/dns/domain-overrides', 'resolver'), $path('Access Lists', '/services/dns/access-lists', 'dnsAccessLists'),
+				$path('Advanced Settings', '/services/dns/advanced', 'dnsAdvanced'),
+			]),
+			$group('services-dnsforwarder', 'DNS Forwarder', [$todo('General Settings'), $todo('Host Overrides'), $todo('Domain Overrides')]),
+			$group('services-dyndns', 'Dynamic DNS', [$todo('Dynamic DNS Clients'), $todo('RFC 2136 Clients'), $todo('Check IP Services')]),
+			$group('services-ntp', 'NTP', [$page('Settings', 'services-ntp', ['icon' => 'fa-gear']), $page('ACLs', 'services-ntp-acls', ['icon' => 'fa-shield-halved']),
+				$page('Serial GPS', 'services-ntp-gps', ['icon' => 'fa-satellite']), $page('PPS', 'services-ntp-pps', ['icon' => 'fa-wave-square'])]),
+			$group('services-captiveportal', 'Captive Portal', [
+				$todo('Configuration'), $todo('MACs'), $todo('Allowed IP Addresses'), $todo('Allowed Hostnames'), $todo('Vouchers'), $todo('High Availability'), $todo('File Manager'),
+			]),
+			$group('services-dhcp-interfaces', 'DHCP Server', [$path('Settings', '/services/dhcp/settings', 'dhcpSettings')],
+				['generated' => 'static', 'grant' => 'dhcp', 'template' => '/services/dhcp/{id}', 'portedFor' => ['lan'], 'condition' => 'dhcp-enabled']),
+			$group('services-dhcpv6-interfaces', 'DHCPv6 Server', [$todo('Settings')],
+				['generated' => 'ipv6-dhcp', 'portedFor' => [], 'condition' => 'dhcpv6-enabled']),
+			$group('services-radvd-interfaces', 'Router Advertisement', [],
+				['generated' => 'ipv6-ra', 'grant' => 'routerAdvertisement', 'template' => '/services/router-advertisement/{id}', 'portedFor' => ['lan']]),
+			$group('vpn-ipsec', 'IPsec', [$page('Tunnels', 'vpn-ipsec-tunnels', ['icon' => 'fa-lock']), $page('Mobile Clients', 'vpn-ipsec-mobile', ['icon' => 'fa-mobile-screen']),
+				$page('Pre-Shared Keys', 'vpn-ipsec-keys', ['icon' => 'fa-key']), $page('Advanced Settings', 'vpn-ipsec-settings', ['icon' => 'fa-sliders'])]),
+			$group('vpn-openvpn', 'OpenVPN', [$page('Servers', 'vpn-openvpn-servers', ['icon' => 'fa-server']), $page('Clients', 'vpn-openvpn-clients', ['icon' => 'fa-laptop']),
+				$page('Client Specific Overrides', 'vpn-openvpn-csc', ['icon' => 'fa-user-gear']), $todo('Wizards')]),
+			$group('vpn-l2tp', 'L2TP', [$page('Configuration', 'vpn-l2tp', ['icon' => 'fa-gear']), $page('Users', 'vpn-l2tp-users', ['icon' => 'fa-users'])]),
+		];
+	}
+}

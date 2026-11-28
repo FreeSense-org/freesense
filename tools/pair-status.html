@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>FreeSense · Pair a status browser</title>
+<style>
+:root { color-scheme: light dark; font: 1rem/1.55 system-ui, sans-serif; }
+body { max-width: 42rem; margin: 8vh auto; padding: 0 1.25rem; }
+h1 { line-height: 1.15; } h2 { font-size: 1.12rem; margin: 2rem 0 .4rem; }
+p { margin: .4rem 0 1rem; }
+input { display: block; width: 100%; box-sizing: border-box; font: .9rem/1.6 monospace; padding: .45rem; }
+button { font: inherit; padding: .4rem .8rem; cursor: pointer; margin: .5rem .2rem 0 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>Pair a FreeSense status browser</h1>
+<p>Open this file locally on the computer you will use to view firewall status. Generate a key for one 24-hour pairing.</p>
+<button id="generate" type="button">Generate key</button>
+<section id="details" hidden>
+<h2><label for="pairing">Physical console details</label></h2>
+<p>Choose option 3 on the firewall console. Paste this key ID and verifier at its hidden prompt.</p>
+<input id="pairing" type="text" readonly spellcheck="false" autocomplete="off">
+<button id="copy-public" type="button">Copy console details</button>
+<h2><label for="bearer">Private browser key</label></h2>
+<p>Compare the browser certificate fingerprint with the one on the console. Paste this key into the FreeSense sign-in screen. Closing this file clears its copy of the key.</p>
+<input id="bearer" type="password" readonly autocomplete="off">
+<button id="copy-private" type="button">Copy browser key</button>
+<button id="clear" type="button">Clear this page</button>
+</section>
+<p id="status" role="status"></p>
+</main>
+<script>
+'use strict';
+const field = (id) => document.getElementById(id);
+const hex = (bytes) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+function clearFields() {
+	field('pairing').value = '';
+	field('bearer').value = '';
+	field('details').hidden = true;
+	field('status').textContent = '';
+}
+field('generate').addEventListener('click', async () => {
+	clearFields();
+	if (location.protocol !== 'file:' || !globalThis.crypto?.subtle) {
+		field('status').textContent = 'Open the local file in a browser with Web Crypto support.';
+		return;
+	}
+	field('generate').disabled = true;
+	try {
+		const id = hex(crypto.getRandomValues(new Uint8Array(6)));
+		const key = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+			.replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+		const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+		field('pairing').value = id + ' ' + hex(new Uint8Array(digest));
+		field('bearer').value = 'fsk_' + id + '_' + key;
+		field('details').hidden = false;
+	} catch {
+		clearFields();
+		field('status').textContent = 'The browser could not generate a pairing key.';
+	} finally {
+		field('generate').disabled = false;
+	}
+});
+for (const [button, input] of [['copy-public', 'pairing'], ['copy-private', 'bearer']]) {
+	field(button).addEventListener('click', async () => {
+		try {
+			await navigator.clipboard.writeText(field(input).value);
+			field('status').textContent = input === 'bearer' ? 'Private key copied to your clipboard.' : 'Console details copied.';
+		} catch {
+			field(input).focus();
+			field(input).select();
+			field('status').textContent = 'Use your browser copy command on the selected field.';
+		}
+	});
+}
+field('clear').addEventListener('click', clearFields);
+window.addEventListener('pagehide', clearFields);
+</script>
+</body>
+</html>

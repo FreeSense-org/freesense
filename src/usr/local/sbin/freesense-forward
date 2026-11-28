@@ -1,0 +1,51 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+/* Read or atomically replace the static port-forward draft. */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Config\JsonInput;
+use FreeSense\Firewall\Nat\PortForwards;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+
+$command = $argv[1] ?? '';
+if ((['list' => 2, 'replace' => 3][$command] ?? 0) !== $argc) {
+	fwrite(STDERR, "Usage: freesense-forward list | replace REVISION < forwards.json\n");
+	exit(64);
+}
+set_error_handler(static function (): never {
+	throw new RuntimeException('Cannot access the port forward configuration.');
+}, E_WARNING);
+try {
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	if ($command === 'list') {
+		$result = $store->withLockedDocument(PortForwards::draft(...));
+	} else {
+		$limit = 65536;
+		$json = stream_get_contents(STDIN, $limit + 1);
+		$rows = $json === false ? null : JsonInput::decode($json, $limit);
+		if (!is_array($rows) || count($rows) > PortForwards::MAX_FORWARDS) {
+			throw new InvalidArgumentException('Expected a bounded JSON list of port forward objects.');
+		}
+		foreach ($rows as &$row) {
+			if (!$row instanceof stdClass) {
+				throw new InvalidArgumentException('Each port forward must be a JSON object.');
+			}
+			$row = get_object_vars($row);
+		}
+		unset($row);
+		$result = $store->editDocument(fn (DOMDocument $doc): array => PortForwards::replace($doc, $argv[2], $rows));
+	}
+	$output = json_encode($result, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+	if (fwrite(STDOUT, $output) !== strlen($output)) {
+		throw new RuntimeException('Cannot write the port forward result.');
+	}
+} catch (DomainException $error) {
+	fwrite(STDERR, $error->getMessage() . "\n");
+	exit(75);
+} catch (Throwable $error) {
+	$message = $error instanceof InvalidArgumentException ? $error->getMessage() : 'Cannot complete the port forward command.';
+	fwrite(STDERR, $message . "\n");
+	exit(1);
+}

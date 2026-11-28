@@ -1,0 +1,5 @@
+{
+	"deviations": [
+		{"diff": "item-missing System/Setup Wizard", "reason": "The XML setup wizard is retired: the guided installer and first-boot settings cover its steps (planning/inventory/decisions.tsv)."}
+	]
+}

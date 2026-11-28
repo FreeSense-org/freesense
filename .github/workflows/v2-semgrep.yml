@@ -1,0 +1,38 @@
+name: "2.0 Semgrep (PHP security)"
+
+# CodeQL does not analyse PHP. A weekly schedule would need this file on main, so it runs on pushes and pull requests.
+on:
+  push:
+    branches: ['2.0']
+  pull_request:
+    branches: ['2.0']
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan PHP sources
+        run: |
+          # Third-party code is excluded.
+          docker run --rm -v "$PWD:/src" -w /src \
+            semgrep/semgrep:1.179.0@sha256:93963d9295a366f59e4850127b1550400ee7b388f04fe144e4a1f6325d96e01b \
+            semgrep scan --config p/php --metrics=off \
+              --exclude vendor --exclude third-party --sarif --output semgrep.sarif \
+              src
+          test -s semgrep.sarif
+      - uses: github/codeql-action/upload-sarif@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4.38.2
+        # A pull request from a fork has a read-only token.
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep-2.0

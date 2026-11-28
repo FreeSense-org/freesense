@@ -1,0 +1,79 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+/*
+ * Lease follow-up for both Kea servers (replaces pinned kea2unbound and kea2fib6): routes for delegated prefixes and resolver
+ * names for leases. Kea's run_script hook calls `sync` after each lease event; concurrent calls coalesce into one more run.
+ * `flush` removes the owned prefix routes and lease names.
+ */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Dhcp\Dhcp6Service;
+use FreeSense\Dhcp\LeaseRegistration;
+use FreeSense\Dhcp\PrefixDelegationRoutes;
+use FreeSense\Dhcp\ServerService;
+use FreeSense\System\LocalAdministrator;
+use FreeSense\System\PrivateServiceState;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+if ($argc !== 2 || !in_array($argv[1], ['sync', 'flush'], true)) {
+	fwrite(STDERR, "Usage: freesense-dhcp-leases sync|flush\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	$directory = getenv('FREESENSE_DHCP_DNS_DIR') ?: LeaseRegistration::DIRECTORY;
+	new PrivateServiceState($directory);
+	$lock = fopen($directory . '/sync.lock', 'c');
+	$pending = $directory . '/sync.pending';
+	touch($pending);
+	if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
+		exit(0); // The running sync sees the pending marker and runs once more.
+	}
+	$kea6 = getenv('FREESENSE_KEA6_DIR') ?: '/var/db/freesense-kea6';
+	$kea4 = getenv('FREESENSE_DHCP4_DIR') ?: '/var/db/freesense-dhcp4';
+	$resolver = (getenv('FREESENSE_RESOLVER_DIR') ?: '/var/run/freesense-resolver') . '/active.conf';
+	$routes = new PrefixDelegationRoutes($directory . '/pd-routes.json');
+	$names = new LeaseRegistration($directory . '/leases.conf', $resolver);
+	for ($round = 0; is_file($pending) && $round < 20; ++$round) {
+		unlink($pending);
+		if ($argv[1] === 'flush') {
+			$routes->flush();
+			$names->sync([]);
+			break;
+		}
+		$doc = (new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense'))->document();
+		$now = time();
+		$leases6 = $subnets6 = [];
+		if (!PrivateServiceState::absent($kea6)) {
+			$state = new PrivateServiceState($kea6);
+			[$leases6, $subnets6] = $state->exclusive(static function () use ($state): array {
+				$service = new Dhcp6Service($state);
+				return [$service->leases(), $service->subnets()];
+			});
+		}
+		$routes->sync(PrefixDelegationRoutes::wanted($leases6, array_values(array_unique(array_column($subnets6, 'device'))), $now));
+		$records = [];
+		$policy6 = LeaseRegistration::subnetPolicies($doc, 6);
+		$domains6 = [];
+		foreach ($subnets6 as $id => $subnet) {
+			if (isset($policy6[$subnet['role']])) {
+				$domains6[(int)$id] = $policy6[$subnet['role']];
+			}
+		}
+		array_push($records, ...LeaseRegistration::records($leases6, $domains6, 6, $now));
+		$policy4 = LeaseRegistration::subnetPolicies($doc, 4);
+		if (isset($policy4['lan']) && !PrivateServiceState::absent($kea4)) {
+			$state = new PrivateServiceState($kea4);
+			$leases4 = $state->exclusive(static fn(): array => (new ServerService($state))->rawLeases());
+			array_push($records, ...LeaseRegistration::records($leases4, [1 => $policy4['lan']], 4, $now));
+		}
+		sort($records, SORT_STRING);
+		$names->sync(array_values(array_unique($records)));
+	}
+	exit(0);
+} catch (Throwable $error) {
+	$message = $error instanceof InvalidArgumentException || $error::class === RuntimeException::class ? $error->getMessage() : 'Lease follow-up failed.';
+	fwrite(STDERR, "freesense-dhcp-leases: $message\n");
+	exit(1);
+}

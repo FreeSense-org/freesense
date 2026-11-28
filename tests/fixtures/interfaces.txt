@@ -1,0 +1,71 @@
+igc0: flags=1008843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+	description: WAN
+	options=4e527bb<RXCSUM,TXCSUM,VLAN_MTU,VLAN_HWTAGGING,JUMBO_MTU,VLAN_HWCSUM,TSO4,TSO6,LRO,WOL_MAGIC,VLAN_HWFILTER,VLAN_HWTSO,RXCSUM_IPV6,TXCSUM_IPV6,HWSTATS,MEXTPG>
+	ether 00:0c:29:aa:bb:01
+	inet 203.0.113.10/24 broadcast 203.0.113.255
+	inet6 fe80::20c:29ff:feaa:bb01%igc0/64 scopeid 0x1
+	inet6 2001:db8:10::10/64
+	inet6 2001:db8:10::99/64 deprecated autoconf pltime 0 vltime 3600
+	inet6 2001:db8:10::77/64 detached
+	media: Ethernet autoselect (2500Base-T <full-duplex>)
+	status: active
+	nd6 options=21<PERFORMNUD,AUTO_LINKLOCAL>
+igc1: flags=1008843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 9000
+	options=4e527bb<RXCSUM,TXCSUM>
+	ether 00:0c:29:aa:bb:02
+	inet 192.168.1.1 netmask 0xffffff00 broadcast 192.168.1.255
+	media: Ethernet autoselect (1000baseT <full-duplex>)
+	status: active
+igc2: flags=8802<BROADCAST,SIMPLEX,MULTICAST> metric 0 mtu 1500
+	ether 00:0c:29:aa:bb:03
+	media: Ethernet autoselect
+	status: no carrier
+igc3: flags=8843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST> metric 0 mtu 1500
+	ether 00:0c:29:aa:bb:04
+	hwaddr 00:0c:29:aa:bb:04
+	media: Ethernet autoselect
+	status: no carrier
+igc1.10: flags=1008843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+	ether 00:0c:29:aa:bb:02
+	inet 10.10.0.1/24 broadcast 10.10.0.255
+	groups: vlan
+	vlan: 10 vlanproto: 802.1q vlanpcp: 0 parent interface: igc1
+	media: Ethernet autoselect (1000baseT <full-duplex>)
+	status: active
+lagg0: flags=1008843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+	ether 3c:ec:ef:00:00:10
+	inet 10.20.0.1/24 broadcast 10.20.0.255
+	laggproto lacp lagghash l2,l3,l4
+	laggport: ix0 flags=1c<ACTIVE,COLLECTING,DISTRIBUTING>
+	laggport: ix1 flags=0<>
+	groups: lagg
+	media: Ethernet autoselect
+	status: active
+ix0: flags=1008843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+	ether 3c:ec:ef:00:00:10
+	media: Ethernet autoselect (10Gbase-SR <full-duplex,rxpause,txpause>)
+	status: active
+	plugged: SFP/SFP+/SFP28 10G Base-SR (LC)
+	vendor: FINISAR CORP. PN: FTLX8571D3BCL SN: AAA0001 DATE: 2019-04-01
+	module temperature: 31.48 C voltage: 3.32 Volts
+	RX: 0.52 mW (-2.83 dBm) TX: 0.60 mW (-2.21 dBm)
+	lane 1: RX power: 0.52 mW (-2.83 dBm) TX bias: 6.53 mA
+pppoe0: flags=1008851<UP,POINTOPOINT,RUNNING,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1492
+	inet 198.51.100.7 --> 198.51.100.1 netmask 0xffffffff
+	nd6 options=21<PERFORMNUD,AUTO_LINKLOCAL>
+vtnet0: flags=1008843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST,LOWER_UP> metric 0 mtu 1500
+	ether 52:54:00:12:34:56
+	media: Ethernet autoselect (10Gbase-T <full-duplex>)
+	status: active
+ath0_wlan0: flags=8843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST> metric 0 mtu 1500
+	ether 04:f0:21:00:00:01
+	groups: wlan
+	ssid "Office WiFi" channel 6 (2437 MHz 11g ht/20) bssid 04:f0:21:00:00:01
+	media: IEEE 802.11 Wireless Ethernet autoselect mode 11ng <hostap>
+	status: running
+wg0: flags=10080c1<UP,RUNNING,NOARP,MULTICAST,LOWER_UP> metric 0 mtu 1420
+	inet 10.99.0.1/24 netmask 0xffffff00
+	groups: wg WireGuard
+lo0: flags=1008049<UP,LOOPBACK,RUNNING,MULTICAST,LOWER_UP> metric 0 mtu 16384
+	inet 127.0.0.1/8
+	inet6 ::1/128

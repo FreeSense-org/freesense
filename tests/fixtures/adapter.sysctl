@@ -1,0 +1,11 @@
+dev.igc.1.%driver=igc
+dev.igc.1.%pnpinfo=vendor=0x00008086 device=0x1234
+dev.igc.1.%desc=Lab adapter
+dev.igc.1.%location=slot=1
+dev.igc.1.iflib.allocated_msix_vectors=3
+dev.igc.1.iflib.txq0.r_drops=3
+dev.igc.1.iflib.txq1.r_drops=8
+dev.igc.1.iflib.txq1.no_desc_avail=0
+dev.igc.1.iflib.rxq0.cpu=2
+dev.igc.1.mac_stats.missed_packets=9
+dev.igc.1.dropped=0

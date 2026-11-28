@@ -1,0 +1,236 @@
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+namespace FreeSense\Firewall\Automatic;
+
+use FreeSense\Firewall\Activation\PolicyPreview;
+use FreeSense\Firewall\IngressLinks;
+use DOMDocument;
+use DOMXPath;
+use FreeSense\Dhcp\Dhcp6Settings;
+use FreeSense\Dhcp\RelaySettings;
+use FreeSense\Network\Interfaces\InterfaceBinding;
+use FreeSense\Network\IpLiteral;
+use FreeSense\Network\Routing\Ipv6Router;
+use FreeSense\Network\Routing\StaticRouting;
+use InvalidArgumentException;
+use Throwable;
+
+/**
+ * The automatic rules of the 1.2 default rule set that the rest of the engine does not already own (see
+ * planning/default-rules.md for the full comparison):
+ *
+ * - quick blocks right after the loopback pass: IPv4 link-local (169.254.0.0/16) in both directions unless System >
+ *   Advanced > Firewall & NAT "Disable blocking of IPv4 link-local" (`no_apipa_block`) is set, and TCP/UDP from or to port 0
+ *   (IPv6 too while IPv6 is allowed);
+ * - anti-spoofing per assigned interface with an IPv4 address (1.2 generated `antispoof` for every one of them): non-quick
+ *   blocks of the interface network arriving elsewhere and of the interface's own addresses arriving from outside, written as
+ *   the single native rules PF expands `antispoof` into (IPv6: only the own-address rule, as PF does for link-local);
+ * - "Bypass firewall rules for traffic on the same interface" (`/filter/bypassstaticroutes`): sloppy-state quick passes between
+ *   each enabled static route network and the subnet of its gateway's interface, on that interface;
+ * - "Block bogon networks" per interface (`blockbogons`): quick blocks from the `<bogons>` table (and `<bogonsv6>` while IPv6 is
+ *   allowed), whose members BogonTables loads after each activation;
+ * - "ICMPv6 operation" (1.2), once an interface has an IPv6 type: unreachable, packet too big and neighbor
+ *   solicitation/advertisement from and to anyone. The per-link neighbor rules only cover the link-local and configured
+ *   prefixes, and a DHCPv6 address is a /128, so global neighbors were never resolved;
+ * - "allow access to DHCPv6 server" (1.2) on every interface that serves or relays DHCPv6: the client messages to the
+ *   link-local and multicast addresses, which no other rule passes (Kea and dhcrelay6 use ordinary sockets);
+ * - non-quick passes at the end, so any later decision still wins: everything the firewall host itself sends (from its own
+ *   addresses, IPv6 too while allowed), and, per interface with a reviewed gateway, the same traffic sourced from that
+ *   interface's address routed to its gateway (multi-WAN: replies and own traffic leave on the matching uplink).
+ *
+ * Every line is one native rule (no lists PF would expand), so the canonical readback keeps its line count. Generations
+ * confirmed before this owner existed have no journal key and re-render unchanged.
+ */
+final readonly class HostDefaults {
+	private const string NAME = '/\A[a-z][a-z0-9_.]{0,14}\z/';
+
+	/** @param
+	 * array{apipa:bool,ipv6:bool,routes:list<array{device:string,gateway:string,family:string}>,antispoof:list<string>,bypass:list<array{device:string,network:string,family:string}>,bogons:list<string>}
+	 * $input */
+	private function __construct(public array $input) {}
+
+	public static function fromDocument(DOMDocument $doc): self {
+		$path = new DOMXPath($doc);
+		$ipv6 = Ipv6Blocking::fromDocument($doc) === null;
+		$routes = [];
+		try {
+			foreach (IngressLinks::editContext($doc) as $link) {
+				foreach (['inet', 'inet6'] as $family) {
+					$gateway = $link[$family] ?? null;
+					if (is_string($gateway) && $gateway !== '' && ($family === 'inet' || $ipv6) && !str_contains($gateway, '%')) {
+						$routes[] = ['device' => $link['device'], 'gateway' => $gateway, 'family' => $family];
+					}
+				}
+			}
+		} catch (Throwable) {
+			// An interface that does not compile yet gets no routed self rule; the plain self pass still applies.
+			$routes = [];
+		}
+		$antispoof = [];
+		try {
+			foreach (InterfaceBinding::selectableBindings($doc) as $binding) {
+				if (trim($binding->field('ipaddr') ?? '') !== '' && !in_array($binding->device, $antispoof, true)) {
+					$antispoof[] = $binding->device;
+				}
+			}
+		} catch (Throwable) {
+			$antispoof = [];
+		}
+		$bypass = [];
+		if ($path->query('/*/filter/bypassstaticroutes')->length > 0) {
+			try {
+				foreach (StaticRouting::approved($doc) as $route) {
+					$family = str_contains($route['destination'], ':') ? 'inet6' : 'inet';
+					if ($family === 'inet' || $ipv6) {
+						// The canonical selector (a host route is its address, as PF prints it).
+						$bypass[] = ['device' => $route['device'], 'network' => IpLiteral::parse($route['destination'])?->selector() ?? $route['destination'], 'family' => $family];
+					}
+				}
+			} catch (Throwable) {
+				// Routes that do not resolve against the interfaces are not routed either; nothing to bypass.
+				$bypass = [];
+			}
+		}
+		$input = ['apipa' => $path->query('/*/system/no_apipa_block')->length === 0, 'ipv6' => $ipv6, 'routes' => $routes,
+			'antispoof' => $antispoof, 'bypass' => $bypass, 'bogons' => BogonTables::devices($doc)];
+		$served = $ipv6 ? self::dhcp6Devices($doc) : [];
+		// Only present when something is served, so generations without DHCPv6 keep their journal form.
+		if ($served !== []) {
+			$input['dhcp6'] = $served;
+		}
+		try {
+			$icmp6 = $ipv6 && Ipv6Router::wanted($doc);
+		} catch (Throwable) {
+			$icmp6 = false;
+		}
+		return self::fromInput($icmp6 ? $input + ['icmp6' => true] : $input);
+	}
+
+	/** @return list<string> devices with an enabled DHCPv6 server or DHCPv6 relay */
+	private static function dhcp6Devices(DOMDocument $doc): array {
+		$devices = [];
+		try {
+			$relay = RelaySettings::read($doc, 6);
+			$roles = [...Dhcp6Settings::enabledRoles($doc), ...($relay['enabled'] ? $relay['interfaces'] : [])];
+			foreach (array_unique($roles) as $role) {
+				$devices[] = InterfaceBinding::forRole($doc, $role)->device;
+			}
+		} catch (Throwable) {
+			// Settings that do not resolve against the interfaces serve nothing.
+			return [];
+		}
+		return array_values(array_unique($devices));
+	}
+
+	public static function fromInput(mixed $input): self {
+		$keys = ['apipa', 'ipv6', 'routes', 'antispoof', 'bypass', 'bogons'];
+		if (!is_array($input) || !in_array(array_keys($input), [$keys, [...$keys, 'dhcp6'], [...$keys, 'icmp6'], [...$keys, 'dhcp6', 'icmp6']], true)
+			|| (array_key_exists('icmp6', $input) && $input['icmp6'] !== true) || !is_bool($input['apipa']) || !is_bool($input['ipv6'])
+			|| !is_array($input['routes']) || !array_is_list($input['routes']) || count($input['routes']) > 64
+			|| !is_array($input['antispoof']) || !array_is_list($input['antispoof']) || count($input['antispoof']) > 64
+			|| !is_array($input['bypass']) || !array_is_list($input['bypass']) || count($input['bypass']) > 256
+			|| !is_array($input['bogons']) || !array_is_list($input['bogons']) || count($input['bogons']) > 64
+			|| (array_key_exists('dhcp6', $input) && (!is_array($input['dhcp6']) || !array_is_list($input['dhcp6']) || $input['dhcp6'] === [] || count($input['dhcp6']) > 64))) {
+			throw new InvalidArgumentException('Invalid automatic host rules.');
+		}
+		foreach ([...$input['antispoof'], ...$input['bogons'], ...($input['dhcp6'] ?? [])] as $device) {
+			if (!is_string($device) || !InterfaceBinding::validDevice($device) || preg_match(self::NAME, $device) !== 1) {
+				throw new InvalidArgumentException('Invalid anti-spoofing interface.');
+			}
+		}
+		foreach ($input['bypass'] as $route) {
+			$network = is_array($route) && is_string($route['network'] ?? null) ? IpLiteral::parse($route['network']) : null;
+			if (!is_array($route) || array_keys($route) !== ['device', 'network', 'family'] || !is_string($route['device'])
+				|| !InterfaceBinding::validDevice($route['device']) || preg_match(self::NAME, $route['device']) !== 1
+				|| !in_array($route['family'], ['inet', 'inet6'], true) || $network === null || $network->selector() !== $route['network']
+				|| ($route['family'] === 'inet6') !== str_contains($route['network'], ':')) {
+				throw new InvalidArgumentException('Invalid static route bypass.');
+			}
+		}
+		foreach ($input['routes'] as $route) {
+			if (!is_array($route) || array_keys($route) !== ['device', 'gateway', 'family'] || !is_string($route['device'])
+				|| !InterfaceBinding::validDevice($route['device']) || preg_match(self::NAME, $route['device']) !== 1
+				|| !in_array($route['family'], ['inet', 'inet6'], true) || !is_string($route['gateway'])
+				|| filter_var($route['gateway'], FILTER_VALIDATE_IP, $route['family'] === 'inet' ? FILTER_FLAG_IPV4 : FILTER_FLAG_IPV6) === false) {
+				throw new InvalidArgumentException('Invalid automatic host route.');
+			}
+		}
+		return new self($input);
+	}
+
+	/** The quick blocks that follow the loopback pass. */
+	public function blocks(DefaultRuleLogging $logging): string {
+		$log = $logging->block ? ' log' : '';
+		$lines = [];
+		if ($this->input['apipa']) {
+			$lines[] = "block drop in$log quick inet from 169.254.0.0/16 to any label \"fs:linklocal4\"";
+			$lines[] = "block drop in$log quick inet from any to 169.254.0.0/16 label \"fs:linklocal4\"";
+		}
+		foreach ($this->input['ipv6'] ? ['inet', 'inet6'] : ['inet'] as $family) {
+			foreach (['tcp', 'udp'] as $protocol) {
+				$lines[] = "block drop$log quick $family proto $protocol from any port = 0 to any label \"fs:port0\"";
+				$lines[] = "block drop$log quick $family proto $protocol from any to any port = 0 label \"fs:port0\"";
+			}
+		}
+		foreach ($this->input['bogons'] as $device) {
+			$lines[] = "block drop in$log quick on $device inet from <" . BogonTables::TABLE4 . "> to any label \"fs:bogons\"";
+			if ($this->input['ipv6']) {
+				$lines[] = "block drop in$log quick on $device inet6 from <" . BogonTables::TABLE6 . "> to any label \"fs:bogons\"";
+			}
+		}
+		foreach ($this->input['antispoof'] as $device) {
+			$lines[] = "block drop in$log on ! $device inet from ($device:network) to any label \"fs:antispoof\"";
+			$lines[] = "block drop in$log inet from ($device) to any label \"fs:antispoof\"";
+			if ($this->input['ipv6']) {
+				$lines[] = "block drop in$log on $device inet6 from ($device) to any label \"fs:antispoof\"";
+			}
+		}
+		$pass = $logging->passModifier();
+		if ($this->input['icmp6'] ?? false) {
+			foreach (['unreach', 'toobig', 'neighbrsol', 'neighbradv'] as $type) {
+				$lines[] = "pass$pass quick inet6 proto ipv6-icmp from any to any icmp6-type $type keep state label \"fs:icmp6\"";
+			}
+		}
+		foreach ($this->input['dhcp6'] ?? [] as $device) {
+			foreach (['to fe80::/10 port = 546', 'to ff02::/16 port = 546', 'to ff02::/16 port = 547'] as $to) {
+				$lines[] = "pass$pass quick on $device inet6 proto udp from fe80::/10 $to label \"fs:dhcpv6\"";
+			}
+			$lines[] = "pass$pass quick on $device inet6 proto udp from ff02::/16 to fe80::/10 port = 547 label \"fs:dhcpv6\"";
+		}
+		foreach ($this->input['bypass'] as ['device' => $device, 'network' => $network, 'family' => $family]) {
+			foreach (["from ($device:network) to $network", "from $network to ($device:network)"] as $direction) {
+				$lines[] = "pass$pass quick on $device $family proto tcp $direction flags any keep state (sloppy) label \"fs:staticroutes\"";
+				$lines[] = "pass$pass quick on $device $family $direction keep state (sloppy) label \"fs:staticroutes\"";
+			}
+		}
+		return implode("\n", $lines) . "\n";
+	}
+
+	/** The non-quick passes for the firewall host's own traffic (appended after every other rule). */
+	public function passes(DefaultRuleLogging $logging): string {
+		$log = $logging->passModifier();
+		$lines = [];
+		foreach ($this->input['ipv6'] ? ['inet', 'inet6'] : ['inet'] as $family) {
+			$lines[] = "pass out$log $family from (self) to any keep state allow-opts label \"fs:self-out\"";
+		}
+		foreach ($this->input['routes'] as ['device' => $device, 'gateway' => $gateway, 'family' => $family]) {
+			$lines[] = "pass out$log route-to ($device $gateway) $family from ($device) to !($device:network) keep state allow-opts label \"fs:self-route\"";
+		}
+		return implode("\n", $lines) . "\n";
+	}
+
+	/** @return list<string> the bogon tables these rules reference (loaded by BogonTables after an activation) */
+	public function bogonTables(): array {
+		return $this->input['bogons'] === [] ? [] : ($this->input['ipv6'] ? [BogonTables::TABLE4, BogonTables::TABLE6] : [BogonTables::TABLE4]);
+	}
+
+	/** The policy text with the quick blocks right after the loopback pass. */
+	public function insertInto(string $filter, DefaultRuleLogging $logging): string {
+		$marker = PolicyPreview::LOOPBACK . "\n";
+		$at = strpos($filter, $marker);
+		if ($at === false) throw new InvalidArgumentException('The policy lacks the loopback pass that the automatic blocks follow.');
+		$at += strlen($marker);
+		return substr($filter, 0, $at) . $this->blocks($logging) . substr($filter, $at);
+	}
+}

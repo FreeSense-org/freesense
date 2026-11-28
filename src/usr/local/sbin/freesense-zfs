@@ -1,0 +1,43 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Notifications\Dispatcher;
+use FreeSense\System\LocalAdministrator;
+use FreeSense\System\Zfs\ZfsPoolAlarm;
+use FreeSense\System\Zfs\ZfsPools;
+
+/*
+ * ZFS pool upkeep from cron (etc/cron.d/freesense-zfs):
+ *
+ *   freesense-zfs check       compare the pool state with the last reading and raise notices (DEGRADED, FAULTED, new errors)
+ *   freesense-zfs scrub-due   scrub every pool whose last scrub is older than 35 days
+ *   freesense-zfs status      print the pool state as JSON
+ */
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+$operation = $argv[1] ?? '';
+if ($argc !== 2 || !in_array($operation, ['check', 'scrub-due', 'status'], true)) {
+	fwrite(STDERR, "Usage: freesense-zfs check|scrub-due|status\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	if (posix_geteuid() !== 0) throw new RuntimeException('Only root can check the ZFS pools.');
+	umask(0077);
+	$pools = ZfsPools::standard();
+	if ($operation === 'status') {
+		echo json_encode(['pools' => $pools->pools()], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), "\n";
+	} elseif ($operation === 'scrub-due') {
+		foreach ($pools->scrubDue() as $name) echo "Scrub started: $name\n";
+	} else {
+		$reading = $pools->pools();
+		if ($reading !== null) {
+			$alarm = new ZfsPoolAlarm(Dispatcher::standard(new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense')));
+			foreach ($alarm->observe($reading) as $event) echo "Notice: $event\n";
+		}
+	}
+} catch (Throwable $failure) {
+	fwrite(STDERR, (($failure instanceof RuntimeException || $failure instanceof DomainException) ? $failure->getMessage() : 'Cannot complete the ZFS command.') . "\n");
+	exit(1);
+}

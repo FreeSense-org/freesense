@@ -1,0 +1,62 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Dhcp\ServerConfig;
+use FreeSense\Dhcp\ServerService;
+use FreeSense\Network\Diagnostics\SnapshotCollector;
+use FreeSense\System\LocalAdministrator;
+use FreeSense\System\PrivateServiceState;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+if ($argc !== 2 || !in_array($argv[1], ['apply', 'check', 'stop', 'status'], true)) {
+	fwrite(STDERR, "Usage: freesense-dhcp4 apply|check|stop|status\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	$directory = getenv('FREESENSE_DHCP4_DIR') ?: '/var/db/freesense-dhcp4';
+	if ($argv[1] === 'status' && PrivateServiceState::absent($directory)) {
+		echo "DHCPv4 stopped.\n";
+		exit(1);
+	}
+	$state = new PrivateServiceState($directory);
+	$server = new ServerService($state);
+	$exit = $state->exclusive(static function () use ($argv, $server): int {
+		if ($argv[1] === 'stop') {
+			$server->stop();
+			echo "DHCPv4 stopped.\n";
+			return 0;
+		}
+		if ($argv[1] === 'status') {
+			$running = $server->running();
+			echo $running ? "DHCPv4 running with verified LAN binding.\n" : "DHCPv4 stopped.\n";
+			return $running ? 0 : 1;
+		}
+		$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+		$store->withLockedDocument(static function (DOMDocument $doc) use ($argv, $server): void {
+			$settings = ServerConfig::fromDocument($doc, (new SnapshotCollector())->collect());
+			if ($settings === null) {
+				if ($argv[1] === 'apply') {
+					$server->stop();
+				}
+				echo "DHCPv4 disabled in configuration.\n";
+			} elseif ($argv[1] === 'check') {
+				$server->check($settings);
+				echo "Native DHCPv4 configuration check passed.\n";
+			} else {
+				$server->apply($settings);
+				echo "DHCPv4 running with verified LAN binding.\n";
+			}
+		});
+		return 0;
+	});
+	exit($exit);
+} catch (Throwable $error) {
+	$message = $error instanceof InvalidArgumentException || $error::class === RuntimeException::class
+		? $error->getMessage() : 'DHCPv4 service operation failed.';
+	$prefix = $argv[1] === 'apply' ? 'DHCPv4 startup failed: ' : '';
+	fwrite(STDERR, "$prefix$message\n");
+	exit(1);
+}

@@ -1,0 +1,66 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Network\Gateways\GatewayMonitor;
+use FreeSense\Notifications\Dispatcher;
+use FreeSense\Notifications\GatewayAlarm;
+use FreeSense\Network\Gateways\GatewayQualityHistory;
+use FreeSense\Network\Gateways\GatewayMonitorWorker;
+use FreeSense\System\LocalAdministrator;
+use FreeSense\System\PrivateServiceState;
+use FreeSense\System\RestartingObserver;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+$operation = $argv[1] ?? '';
+if ($argc !== 2 || !in_array($operation, ['start','stop','watch','status','record'],true)) {
+	fwrite(STDERR,"Usage: freesense-gateway-monitor start|stop|status|record\n"); exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	if ($operation === 'status') {
+		echo json_encode($store->withLockedDocument((new GatewayMonitor($store))->status(...)), JSON_THROW_ON_ERROR),"\n";
+		exit;
+	}
+	umask(0077);
+	if ($operation === 'record') {
+		$monitor = new GatewayMonitor($store);
+		$readings = $store->withLockedDocument(static function (DOMDocument $doc) use ($monitor): array {
+			$now = time();
+			(new GatewayQualityHistory())->record($now,$monitor->historyInputs($doc,$now));
+			return array_map(static fn(array $input): array => ['name'=>(string)$input['detail']['name'],'health'=>$input['health']],
+				$monitor->groupInputs($doc,$now,detailed:true));
+		});
+		// An up or down change reaches the notice centre and the enabled channels; a failed notice must not fail the sample.
+		try {
+			(new GatewayAlarm(Dispatcher::standard($store)))->observe($readings);
+		} catch (Throwable) {
+			fwrite(STDERR,"Cannot record the gateway alarm.
+");
+		}
+		exit;
+	}
+	$state = new PrivateServiceState(GatewayMonitor::DIRECTORY);
+	$observer = new RestartingObserver($state, 'freesense-gateway-observer', __FILE__);
+	if ($operation === 'watch') {
+		if ($observer->pid() !== getmypid()) throw new RuntimeException('Gateway monitor requires its owned supervisor.');
+		(new GatewayMonitorWorker($store))->run();
+	} else {
+		$state->exclusive(static function () use ($operation,$observer,$state): void {
+			if ($operation === 'start') {
+				if ($observer->pid() === null) $observer->start();
+			} else {
+				$observer->stop();
+				$file = $state->directory . '/sample.json';
+				if (is_file($file) && !unlink($file)) throw new RuntimeException('Could not retire gateway measurements.');
+			}
+		});
+		if ($operation === 'stop') \FreeSense\Firewall\Activation\PolicyActivation::forStore($store)->reconcileGateways();
+	}
+} catch (Throwable $failure) {
+	fwrite(STDERR, (($failure instanceof RuntimeException || $failure instanceof DomainException) ? $failure->getMessage()
+		: 'Cannot complete the gateway monitor command.') . "\n");
+	exit(1);
+}

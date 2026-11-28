@@ -1,0 +1,86 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Network\Diagnostics\SnapshotCollector;
+use FreeSense\System\LocalAdministrator;
+use FreeSense\System\PrivateServiceState;
+use FreeSense\Vpn\Ipsec\IpsecService;
+use FreeSense\Vpn\Ipsec\IpsecSection;
+use FreeSense\Vpn\Ipsec\IpsecStatus;
+use FreeSense\Vpn\Ipsec\NativeIpsecHost;
+use FreeSense\Vpn\Ipsec\ViciClient;
+
+/* IPsec service owner: apply (write the strongSwan configuration and start or reload charon), stop, status, sas (JSON),
+ * monitor (cron: keep-alive ping hosts, keep alive, host-name peer re-resolution; see Vpn\Ipsec\IpsecMonitor). */
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+$commands = ['apply', 'stop', 'status', 'sas', 'monitor'];
+if ($argc !== 2 || !in_array($argv[1], $commands, true)) {
+	fwrite(STDERR, "Usage: freesense-ipsec apply|stop|status|sas|monitor\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	$directory = getenv('FREESENSE_IPSEC_DIR') ?: '/var/run/freesense-ipsec';
+	if (in_array($argv[1], ['status', 'monitor'], true) && PrivateServiceState::absent($directory)) {
+		if ($argv[1] === 'monitor') {
+			exit(0);
+		}
+		echo "IPsec stopped.\n";
+		exit(1);
+	}
+	$state = new PrivateServiceState($directory);
+	$service = new IpsecService($state);
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	$exit = $state->exclusive(static function () use ($argv, $service, $store, $directory): int {
+		return match ($argv[1]) {
+			'stop' => (static function () use ($service): int {
+				$service->stop((new SnapshotCollector())->collect());
+				echo "IPsec stopped.\n";
+				return 0;
+			})(),
+			'status' => (static function () use ($service): int {
+				$running = $service->running();
+				echo $running ? "IPsec running.\n" : "IPsec stopped.\n";
+				return $running ? 0 : 1;
+			})(),
+			'monitor' => $store->withLockedDocument(static function (DOMDocument $doc) use ($service, $directory, $store): int {
+				$snapshot = (new SnapshotCollector())->collect();
+				$monitor = new \FreeSense\Vpn\Ipsec\IpsecMonitor($directory, $service, new ViciClient(), null,
+					static function (DOMDocument $d) use ($service, $store): array {
+						$live = \FreeSense\Vpn\Ipsec\IpsecFailover::liveSelection($store, $d, time());
+						$result = $service->apply($d, (new SnapshotCollector())->collect(), $live);
+						(new \FreeSense\Vpn\Ipsec\IpsecFailover($store))->remember($live);
+						return $result;
+					});
+				openlog('charon', LOG_PID, LOG_DAEMON);
+				foreach ($monitor->tick($doc, $snapshot, time()) as $line) {
+					syslog(LOG_NOTICE, '[IPsec] ' . $line);
+				}
+				return 0;
+			}),
+			'sas' => $store->withLockedDocument(static function (DOMDocument $doc): int {
+				$status = new IpsecStatus(new IpsecSection($doc), new NativeIpsecHost($doc, (new SnapshotCollector())->collect()));
+				echo json_encode($status->overview(IpsecStatus::flatten((new ViciClient())->stream('list-sas', 'list-sa'))), JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT), "\n";
+				return 0;
+			}),
+			default => $store->withLockedDocument(static function (DOMDocument $doc) use ($service, $store): int {
+				$live = \FreeSense\Vpn\Ipsec\IpsecFailover::liveSelection($store, $doc, time());
+				$result = $service->apply($doc, (new SnapshotCollector())->collect(), $live);
+				(new \FreeSense\Vpn\Ipsec\IpsecFailover($store))->remember($live);
+				\FreeSense\Config\PrivateFile::replace(\FreeSense\Vpn\Ipsec\IpsecApply::STATE . '/applied.revision', \FreeSense\Vpn\Ipsec\TunnelCatalog::revision($doc));
+				foreach ($result['log'] as $line) {
+					fwrite(STDERR, $line . "\n");
+				}
+				echo $result['state'] === 'running' ? "IPsec running with {$result['tunnels']} phase 1 entries.\n" : "IPsec disabled in configuration.\n";
+				return 0;
+			}),
+		};
+	});
+	exit($exit);
+} catch (Throwable $error) {
+	$message = $error instanceof InvalidArgumentException || $error::class === RuntimeException::class ? $error->getMessage() : 'IPsec service operation failed.';
+	fwrite(STDERR, ($argv[1] === 'apply' ? 'IPsec startup failed: ' : '') . $message . "\n");
+	exit(1);
+}

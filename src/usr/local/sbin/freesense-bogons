@@ -1,0 +1,65 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Firewall\Automatic\BogonTables;
+use FreeSense\System\CommandOutput;
+use FreeSense\System\LocalAdministrator;
+
+/*
+ * Bogon network lists of "Block bogon networks" (1.2 rc.update_bogons.sh). update: download both lists, validate, store and
+ * replace the live tables; cron: update only when the Update Frequency is due and an interface blocks bogons; load: reload the
+ * live tables from the stored (or shipped) lists; status: entries per list and the last update.
+ */
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+$verb = $argv[1] ?? '';
+if ($argc !== 2 || !in_array($verb, ['update', 'cron', 'load', 'status'], true)) {
+	fwrite(STDERR, "Usage: freesense-bogons update|cron|load|status\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	$document = (new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense'))->document();
+	$tables = new BogonTables();
+	$live = static function (string $table): bool {
+		$listed = CommandOutput::read(['/sbin/pfctl', '-q', '-s', 'Tables'], 1048576);
+		return $listed->exitCode === 0 && in_array($table, preg_split('/\R/', trim($listed->stdout)) ?: [], true);
+	};
+	$result = [];
+	if ($verb === 'status') {
+		foreach ([BogonTables::TABLE4, BogonTables::TABLE6] as $table) {
+			$result[$table] = ['file' => $tables->file($table), 'entries' => count(BogonTables::read((string)@file_get_contents($tables->file($table)), $table)),
+				'live' => $live($table)];
+		}
+		$result['interval'] = BogonTables::interval($document);
+		$result['updated'] = (int)trim((string)@file_get_contents(BogonTables::STATE . '/updated')) ?: null;
+	} elseif ($verb === 'load') {
+		foreach ([BogonTables::TABLE4, BogonTables::TABLE6] as $table) {
+			if ($live($table)) $result[$table] = $tables->load($table);
+		}
+	} else {
+		if ($verb === 'cron' && (BogonTables::devices($document) === [] || !$tables->due(BogonTables::interval($document), time()))) {
+			echo json_encode(['updated' => false]), "\n";
+			exit(0);
+		}
+		// Spread the download like 1.2 did (random delay up to 10 minutes) when run from cron.
+		if ($verb === 'cron') sleep(random_int(0, 600));
+		foreach (BogonTables::URLS as $table => $url) {
+			$file = tempnam(sys_get_temp_dir(), 'fs-bogons-');
+			try {
+				$fetch = CommandOutput::read(['/usr/bin/fetch', '-q', '-T', '60', '-o', $file, $url], 4096);
+				if ($fetch->exitCode !== 0) throw new RuntimeException("The $table list could not be downloaded.");
+				$result[$table] = $tables->store($table, (string)file_get_contents($file));
+				if ($live($table)) $tables->load($table);
+			} finally {
+				@unlink($file);
+			}
+		}
+	}
+	echo json_encode($result, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), "\n";
+} catch (Throwable $failure) {
+	fwrite(STDERR, ($failure instanceof RuntimeException || $failure instanceof InvalidArgumentException ? $failure->getMessage() : 'The bogon lists could not be processed.') . "\n");
+	syslog(LOG_ERR, 'freesense-bogons ' . $verb . ': ' . $failure->getMessage());
+	exit(1);
+}

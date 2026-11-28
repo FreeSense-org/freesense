@@ -1,0 +1,33 @@
+{
+    "wan": {
+        "descr": "WAN",
+        "if": "igc0",
+        "enable": "",
+        "ipaddr": "dhcp",
+        "ipaddrv6": "dhcp6"
+    },
+    "opt1": {
+        "descr": "Office <WiFi>",
+        "if": "ath0_wlan0",
+        "enable": ""
+    },
+    "lan": {
+        "descr": "LAN",
+        "if": "igc1.10",
+        "ipaddr": "10.10.0.1"
+    },
+    "opt2": {
+        "descr": "Uplink",
+        "if": "igc2",
+        "ipaddr": "pppoe",
+        "device": "pppoe0"
+    },
+    "opt3": {
+        "descr": "Bundle",
+        "if": "lagg0"
+    },
+    "opt4": {
+        "descr": "Missing port",
+        "if": "missing0"
+    }
+}

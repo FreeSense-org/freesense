@@ -1,0 +1,53 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Firewall\FilterLog\FilterLogRotation;
+use FreeSense\Firewall\FilterLog\FilterLogService;
+use FreeSense\System\CommandOutput;
+use FreeSense\System\LocalAdministrator;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+if ($argc !== 2 || !in_array($argv[1], ['start', 'stop', 'status', 'rotate'], true)) {
+	fwrite(STDERR, "Usage: freesense-filterlog start|stop|status|rotate\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	if ($argv[1] === 'start' || $argv[1] === 'rotate') {
+		$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+		$store->withLockedDocument(FilterLogRotation::synchronize(...));
+	}
+	if ($argv[1] === 'rotate') {
+		$result = CommandOutput::read(['/usr/sbin/newsyslog','/var/log/filter.log'],4096);
+		if ($result->exitCode !== 0) throw new RuntimeException('The firewall log rotation check failed.');
+		exit(0);
+	}
+	if ($argv[1] === 'status') {
+		$status = FilterLogService::observed();
+		if ($status['state'] !== 'running') {
+			echo json_encode($status, JSON_THROW_ON_ERROR), "\n";
+			exit(1);
+		}
+	}
+	$service = new FilterLogService();
+	if ($argv[1] === 'start') {
+		$service->start();
+		echo "Firewall log collector ready.\n";
+	} elseif ($argv[1] === 'stop') {
+		$service->stop();
+	} else {
+		$running = $service->running();
+		if (!$running && $status['state'] === 'running') {
+			$status['state'] = 'unavailable';
+		}
+		echo json_encode($status, JSON_THROW_ON_ERROR), "\n";
+		exit($running ? 0 : 1);
+	}
+} catch (Throwable $failure) {
+	$prefix = $argv[1] === 'start' ? 'Firewall log startup failed: ' : 'Firewall log service unavailable: ';
+	fwrite(STDERR, $prefix . ($failure instanceof RuntimeException || $failure instanceof DomainException
+		? $failure->getMessage() : 'Check the local collector configuration.') . "\n");
+	exit(1);
+}

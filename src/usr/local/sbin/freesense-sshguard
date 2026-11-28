@@ -1,0 +1,29 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\System\Admin\AdminAccessConfig;
+use FreeSense\System\GuardedCommand;
+use FreeSense\System\LocalAdministrator;
+use FreeSense\System\Ssh\SshGuardService;
+
+/*
+ * Login protection at boot. render: write sshguard.conf, the pass list, /etc/rc.conf.d/sshguard (when sshguard is installed)
+ * and the watched log from the saved Admin Access settings, before the port's rc.d/sshguard starts the guard.
+ */
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+if ($argc !== 2 || $argv[1] !== 'render') {
+	fwrite(STDERR, "Usage: freesense-sshguard render\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	$settings = AdminAccessConfig::sshGuard(AdminAccessConfig::stored($store->document()));
+	$installed = (new SshGuardService((new GuardedCommand())(...)))->renderFiles($settings);
+	echo json_encode(['installed' => $installed], JSON_THROW_ON_ERROR), "\n";
+} catch (Throwable) {
+	fwrite(STDERR, "Could not write the login protection settings.\n");
+	exit(1);
+}

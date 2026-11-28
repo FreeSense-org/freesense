@@ -1,0 +1,38 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# PROVIDE: freesense_zfs_be_mounts
+# REQUIRE: FILESYSTEMS
+# BEFORE: freesense_config
+# Mount the boot environment's own datasets (cf, var_db_pkg, var_cache_pkg) on top of the shared pool datasets again. rc.d/zfsbe
+# mounts them first and rc.d/zfs then mounts the shared /var/db and /var/cache over them, which hid the package database of the
+# boot environment (1.2 did the same remount in _be_mount_zfs).
+
+# shellcheck source=/dev/null
+. /etc/rc.subr
+
+name=freesense_zfs_be_mounts
+# rc.subr reads these variables in run_rc_command.
+# shellcheck disable=SC2034
+rcvar=freesense_zfs_be_mounts_enable
+# shellcheck disable=SC2034
+start_cmd=freesense_zfs_be_mounts_start
+# shellcheck disable=SC2034
+stop_cmd=:
+
+freesense_zfs_be_mounts_start()
+{
+	root=$(/sbin/mount -p | /usr/bin/awk '$2 == "/" && $3 == "zfs" { print $1; exit }')
+	[ -n "${root}" ] || return 0
+	children=$(/sbin/zfs list -H -r -t filesystem -s mountpoint -o name,canmount "${root}" | /usr/bin/awk -v r="${root}" '$1 != r && $2 != "off" { print $1 }')
+	[ -n "${children}" ] || return 0
+	for ds in $(echo "${children}" | /usr/bin/sort -r); do
+		/sbin/zfs umount "${ds}" >/dev/null 2>&1
+	done
+	for ds in ${children}; do
+		/sbin/zfs mount "${ds}" || echo "WARNING: cannot mount ${ds}" >&2
+	done
+}
+
+load_rc_config "$name"
+: "${freesense_zfs_be_mounts_enable:=YES}"
+run_rc_command "$1"

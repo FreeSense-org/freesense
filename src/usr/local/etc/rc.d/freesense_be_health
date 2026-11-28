@@ -1,0 +1,28 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# PROVIDE: freesense_be_health
+# REQUIRE: LOGIN freesense_management
+# Confirm or roll back an updated ZFS boot environment after its first boot (1.2 freesense_be_health). The check waits up to the
+# health timeout, so it runs detached under daemon(8) and never holds up the boot; its result goes to the system log.
+
+# shellcheck source=/dev/null
+. /etc/rc.subr
+
+name=freesense_be_health
+# rc.subr reads these variables in run_rc_command.
+# shellcheck disable=SC2034
+rcvar=freesense_be_health_enable
+# shellcheck disable=SC2034
+start_cmd=freesense_be_health_start
+# shellcheck disable=SC2034
+stop_cmd=:
+
+freesense_be_health_start()
+{
+	[ -x /sbin/bectl ] || return 0
+	/usr/sbin/daemon -f -S -T freesense-be /usr/local/sbin/freesense-be health
+}
+
+load_rc_config "$name"
+: "${freesense_be_health_enable:=YES}"
+run_rc_command "$1"
