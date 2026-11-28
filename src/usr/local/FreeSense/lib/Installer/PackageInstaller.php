@@ -9,14 +9,15 @@ use InvalidArgumentException;
 /* Steps that fetch and install the base system, kernel and System packages into the mounted target with pkg. */
 final readonly class PackageInstaller {
 	/**
-	 * The default package selection for an appliance: the minimal base set, our kernel, the base programs the System calls,
-	 * pkg, and the System with what it serves the WebUI with. Not FreeSense-set-base: it pulls set-devel (clang, lld, lldb and
-	 * every -dev package). pkg adds the base libraries these need (openssl-lib, libcasper, ...) from their required shared
-	 * libraries; FreeSense-system pulls the stock php86 packages and the third-party daemons (kea, dpinger, radvd, dhcpcd, mpd5,
-	 * openvpn, strongswan, ...).
+	 * The default package selection for an appliance: the minimal base set of FreeBSD, our patched kernel, the base programs
+	 * the System calls, pkg, and the System with what it serves the WebUI with. The base packages are the official ones of the
+	 * pinned revision; the few our patches change are repacked under the same names (build/build, stage base). Not
+	 * FreeBSD-set-base: it pulls set-devel (clang, lld, lldb and every -dev package). pkg adds the base libraries these need
+	 * (openssl-lib, libcasper, ...) from their required shared libraries; FreeSense-system pulls the stock php86 packages and
+	 * the third-party daemons (kea, dpinger, radvd, dhcpcd, mpd5, openvpn, strongswan, ...).
 	 */
-	public const array DEFAULT_PACKAGES = ['FreeSense-set-minimal', 'FreeSense-kernel-freesense', 'FreeSense-pf', 'FreeSense-ssh',
-		'FreeSense-openssl', 'FreeSense-ipfw', 'FreeSense-hostapd', 'FreeSense-bsnmp', 'FreeSense-local-unbound', 'FreeSense-ntp', 'FreeSense-csh', 'pkg',
+	public const array DEFAULT_PACKAGES = ['FreeBSD-set-minimal', 'FreeBSD-kernel-freesense', 'FreeBSD-pf', 'FreeBSD-ssh',
+		'FreeBSD-openssl', 'FreeBSD-ipfw', 'FreeBSD-hostapd', 'FreeBSD-bsnmp', 'FreeBSD-local-unbound', 'FreeBSD-ntp', 'FreeBSD-csh', 'pkg',
 		'nginx-lite', 'fcgiwrap', 'FreeSense-system'];
 	private const string REPOSITORY = 'FreeSense';
 	private const string NAME = '/\A[A-Za-z0-9][A-Za-z0-9._+-]{0,127}\z/D';

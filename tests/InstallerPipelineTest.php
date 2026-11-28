@@ -34,12 +34,12 @@ checkPipe($config->packages === PackageInstaller::DEFAULT_PACKAGES && $config->c
 checkPipe(InstallConfiguration::fromJson(json_encode($input))->repository === 'file:///media/repo', 'JSON input.');
 // The default selection is the minimal set plus an explicit list: never set-base or set-devel (the compiler toolchain).
 $defaults = PackageInstaller::DEFAULT_PACKAGES;
-checkPipe(array_intersect(['FreeSense-set-base', 'FreeSense-set-devel', 'FreeSense-clang', 'FreeSense-lld', 'FreeSense-toolchain'], $defaults) === [],
+checkPipe(array_intersect(['FreeBSD-set-base', 'FreeBSD-set-devel', 'FreeBSD-clang', 'FreeBSD-lld', 'FreeBSD-toolchain'], $defaults) === [],
 	'The default packages leave out the compiler toolchain.');
-checkPipe(array_diff(['FreeSense-set-minimal', 'FreeSense-kernel-freesense', 'FreeSense-pf', 'FreeSense-ssh', 'FreeSense-openssl', 'FreeSense-ipfw',
-	'FreeSense-hostapd', 'FreeSense-bsnmp', 'FreeSense-local-unbound', 'FreeSense-ntp', 'FreeSense-csh', 'pkg', 'nginx-lite', 'fcgiwrap',
+checkPipe(array_diff(['FreeBSD-set-minimal', 'FreeBSD-kernel-freesense', 'FreeBSD-pf', 'FreeBSD-ssh', 'FreeBSD-openssl', 'FreeBSD-ipfw',
+	'FreeBSD-hostapd', 'FreeBSD-bsnmp', 'FreeBSD-local-unbound', 'FreeBSD-ntp', 'FreeBSD-csh', 'pkg', 'nginx-lite', 'fcgiwrap',
 	'FreeSense-system'], $defaults) === [] && count(array_unique($defaults)) === count($defaults), 'The default packages name every base program the System calls.');
-checkPipe($defaults[0] === 'FreeSense-set-minimal' && end($defaults) === 'FreeSense-system', 'The minimal set comes first, the System last.');
+checkPipe($defaults[0] === 'FreeBSD-set-minimal' && end($defaults) === 'FreeSense-system', 'The minimal set comes first, the System last.');
 
 // Refusals before anything touches a disk.
 refusesConfig([], 'Empty configuration.');
@@ -59,7 +59,7 @@ refusesConfig(['settings' => ['version' => 1]] + $input, 'Settings without inter
 
 // Package steps run pkg against the target root with our repository.
 $fingerprint = str_repeat('ab', 32);
-$pkg = new PackageInstaller('/mnt', 'https://pkg.freesense.example/2.0', ['FreeSense-set-minimal', 'FreeSense-kernel-freesense'], fingerprint: $fingerprint);
+$pkg = new PackageInstaller('/mnt', 'https://pkg.freesense.example/2.0', ['FreeBSD-set-minimal', 'FreeBSD-kernel-freesense'], fingerprint: $fingerprint);
 checkPipe(str_contains($pkg->repositoryConfiguration(), 'url: "https://pkg.freesense.example/2.0"')
 	&& str_contains($pkg->repositoryConfiguration(), 'signature_type: "fingerprints"')
 	&& str_contains($pkg->repositoryConfiguration(), 'fingerprints: "/usr/share/keys/freesense"'), 'A network repository is verified against a pinned key.');
@@ -82,7 +82,7 @@ checkPipe($signed->fingerprint === $fingerprint, 'A signed repository configurat
 $lines = array_map(static fn($s) => $s->line(), $pkg->steps());
 checkPipe(
 	in_array(
-	'pkg-static --rootdir /mnt --repo-conf-dir /tmp/fs-repos -o IGNORE_OSVERSION=yes -o ABI=FreeBSD:16:amd64 install -y -r FreeSense FreeSense-set-minimal FreeSense-kernel-freesense',
+	'pkg-static --rootdir /mnt --repo-conf-dir /tmp/fs-repos -o IGNORE_OSVERSION=yes -o ABI=FreeBSD:16:amd64 install -y -r FreeSense FreeBSD-set-minimal FreeBSD-kernel-freesense',
 	$lines, true), 'The install command.');
 checkPipe(str_contains($lines[2], ' install -F -y '), 'Packages are downloaded before they are installed.');
 

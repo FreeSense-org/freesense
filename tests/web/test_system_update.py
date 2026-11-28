@@ -11,7 +11,7 @@ from advanced_fixture import AdvancedBrowserCase, AdvancedFixture
 PAGE = "/system/update"
 API = "/api/v1" + PAGE
 LOG = ["Updating FreeSense repository catalogue...\n", "Upgrading FreeSense-system: 2.0.0 -> 2.0.1\n", "Extracting FreeSense-system-2.0.1: 100%\n"]
-PLAN = {"new": [], "changed": [{"name": "FreeSense-kernel-freesense", "detail": "2.0.0 -> 2.0.1", "repository": "FreeSense"},
+PLAN = {"new": [], "changed": [{"name": "FreeBSD-kernel-freesense", "detail": "2.0.0 -> 2.0.1", "repository": "FreeSense"},
                                {"name": "FreeSense-system", "detail": "2.0.0 -> 2.0.1", "repository": "FreeSense"}], "removed": []}
 NONE = {"new": [], "changed": [], "removed": []}
 

@@ -47,7 +47,7 @@ final class FakeSystem {
 	public string $installed = '2.0.0';
 	public string $offered = '2.0.1';
 	public string $plan = "Updating FreeSense repository catalogue...\nChecking for upgrades (2 candidates): 100%\nThe following 2 package(s) will be affected (of 0 checked):\n\n"
-		. "Installed packages to be UPGRADED:\n\tFreeSense-kernel-freesense: 2.0.0 -> 2.0.1 [FreeSense]\n\tFreeSense-system: 2.0.0 -> 2.0.1 [FreeSense]\n\nNumber of packages to be upgraded: 2\n";
+		. "Installed packages to be UPGRADED:\n\tFreeBSD-kernel-freesense: 2.0.0 -> 2.0.1 [FreeSense]\n\tFreeSense-system: 2.0.0 -> 2.0.1 [FreeSense]\n\nNumber of packages to be upgraded: 2\n";
 	public int $planExit = 0;
 	public string $notes = "release-notes\x1fFaster boot;Fixes the update page\\nSecurity fixes\nrepo-note\x1fignored\n";
 	public bool $zfs = true;
@@ -243,7 +243,7 @@ try {
 
 	// 6. The update on ZFS (1.2 model): a recursive clone marked automatic/preparing with its rollback, then the job installs into it.
 	$fake->plan =
-		"Installed packages to be UPGRADED:\n\tFreeSense-kernel-freesense: 2.0.0 -> 2.0.1 [FreeSense]\n\tFreeSense-system: 2.0.0 -> 2.0.1 [FreeSense]\n\nNumber of packages to be upgraded: 2\n";
+		"Installed packages to be UPGRADED:\n\tFreeBSD-kernel-freesense: 2.0.0 -> 2.0.1 [FreeSense]\n\tFreeSense-system: 2.0.0 -> 2.0.1 [FreeSense]\n\nNumber of packages to be upgraded: 2\n";
 	$update = $make($fake, '-a');
 	$started = $update->start($settings, false, new BootEnvironmentSettings(true, true, 3, 240));
 	sysCheck($started['bootEnvironment'] === 'update-' . gmdate('Ymd-His', 1790003600), 'The boot environment is named by the clock.');

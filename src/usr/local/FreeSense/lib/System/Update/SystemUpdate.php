@@ -35,7 +35,7 @@ final readonly class SystemUpdate {
 	public const string OPERATION_UPDATE = 'system-update';
 	/** Annotation tags a repository may attach to FreeSense-system to carry its "what is new" text. */
 	public const array NOTE_TAGS = ['release-notes', 'changelog'];
-	private const string REBOOT_PATTERN = '/\AFreeSense-(?:kernel|set-|base)/';
+	private const string REBOOT_PATTERN = '/\AFreeBSD-(?:kernel|set-|base)/';
 	private const int MAX_NOTE_BYTES = 8192;
 
 	/** @param Closure(list<string>,int,?array<string,string>):CommandOutput $command */
