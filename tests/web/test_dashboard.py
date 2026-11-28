@@ -9,6 +9,7 @@ import copy
 import json
 import re
 import subprocess
+import time
 import unittest
 from pathlib import Path
 
@@ -287,6 +288,19 @@ class DashboardBrowserTests(AdvancedBrowserCase):
         rows = self.saved()[-1]["body"]["widgets"]
         return rows if kind is None else next(w for w in rows if w["type"] == kind)
 
+    def assert_saved(self, read, expected, seconds=6.0):
+        """A save is sent after the click returns: wait for the stored value, then compare it."""
+        deadline = time.monotonic() + seconds
+        while True:
+            try:
+                value = read()
+            except (IndexError, KeyError, StopIteration):
+                value = None
+            if value == expected or time.monotonic() > deadline:
+                self.assertEqual(value, expected)
+                return
+            self.page.wait_for_timeout(50)
+
     def radio(self, card, name):
         return card.get_by_role("menuitemradio", name=name, exact=True)
 
@@ -363,13 +377,13 @@ class DashboardBrowserTests(AdvancedBrowserCase):
         self.page.keyboard.press("Enter")
         expect(self.page.get_by_text("Dashboard layout saved.", exact=True)).to_be_visible()
         expect(self.card("Gateways").get_by_role("button", name="Options for Gateways")).to_be_focused()
-        self.assertEqual(self.last("gateways")["refresh"], 2)
+        self.assert_saved(lambda: self.last("gateways")["refresh"], 2)
 
     def test_refresh_interval_is_per_widget_and_saved_without_edit_mode(self):
         self.open()
         self.radio(self.menu("Gateways"), "Off").click()
         expect(self.page.get_by_text("Dashboard layout saved.", exact=True)).to_be_visible()
-        self.assertEqual(self.last("gateways")["refresh"], 0)
+        self.assert_saved(lambda: self.last("gateways")["refresh"], 0)
         self.assertNotIn("refresh", self.last("interfaces"))
         expect(self.page.locator(".fs-dash")).not_to_have_class(re.compile("fs-dash-editing"))
         card = self.menu("Gateways")
@@ -378,7 +392,7 @@ class DashboardBrowserTests(AdvancedBrowserCase):
         self.page.keyboard.press("Escape")
         self.radio(self.menu("Interfaces"), "Every 2 seconds").click()
         expect(self.page.get_by_text("Dashboard layout saved.", exact=True)).to_be_visible()
-        self.assertEqual(self.last("interfaces")["refresh"], 2)
+        self.assert_saved(lambda: self.last("interfaces")["refresh"], 2)
         gateways = lambda: self.server.reads.count("/api/v1/status/gateways")
         nics = lambda: self.server.reads.count("/api/v1/status/nics")
         before = (gateways(), nics())
@@ -403,7 +417,7 @@ class DashboardBrowserTests(AdvancedBrowserCase):
         large = width()
         self.radio(self.menu("Interfaces"), "Medium").click()
         expect(self.card("Interfaces")).to_have_attribute("data-size", "md")
-        self.assertEqual(self.last("interfaces")["size"], "md")
+        self.assert_saved(lambda: self.last("interfaces")["size"], "md")
         self.radio(self.menu("Interfaces"), "Full width").click()
         expect(self.card("Interfaces")).to_have_attribute("data-size", "full")
         self.assertGreater(width(), large)
@@ -414,13 +428,13 @@ class DashboardBrowserTests(AdvancedBrowserCase):
         self.page.keyboard.press("Escape")
         self.item(self.menu("Gateways"), "Move earlier").click()
         expect(self.page.get_by_text("Dashboard layout saved.", exact=True)).to_be_visible()
-        self.assertEqual([w["type"] for w in self.last()][:3], ["system", "gateways", "interfaces"])
+        self.assert_saved(lambda: [w["type"] for w in self.last()][:3], ["system", "gateways", "interfaces"])
         self.assertEqual(self.page.locator(".fs-widget-title").all_inner_texts()[:3], ["System", "Gateways", "Interfaces"])
         # Collapse toggles to Expand and keeps the card in the grid.
         self.item(self.menu("DHCP leases"), "Collapse").click()
         expect(self.card("DHCP leases")).to_have_class(re.compile("is-collapsed"))
         expect(self.card("DHCP leases").locator(".fs-widget-body")).to_have_count(0)
-        self.assertTrue(self.last("dhcp-leases")["collapsed"])
+        self.assert_saved(lambda: self.last("dhcp-leases")["collapsed"], True)
         expect(self.item(self.menu("DHCP leases"), "Expand")).to_be_visible()
         self.page.keyboard.press("Escape")
         # Remove, then reload: everything comes back from the stored layout.
@@ -446,7 +460,7 @@ class DashboardBrowserTests(AdvancedBrowserCase):
         dialog.get_by_role("button", name="Save", exact=True).click()
         expect(dialog).to_have_count(0)
         expect(self.card("Interfaces").locator(".fs-nic")).to_have_count(2)
-        self.assertEqual((self.last("interfaces")["only"], self.last("interfaces")["showDown"]), ("wan,lan", True))
+        self.assert_saved(lambda: (self.last("interfaces")["only"], self.last("interfaces")["showDown"]), ("wan,lan", True))
         expect(self.card("Interfaces").get_by_role("button", name="Options for Interfaces")).to_be_focused()
         # Cancel and Escape change nothing and return the focus.
         saves = len(self.saved())
@@ -467,20 +481,20 @@ class DashboardBrowserTests(AdvancedBrowserCase):
         dialog.get_by_label("Time window", exact=True).select_option("1m")
         dialog.get_by_role("button", name="Save", exact=True).click()
         expect(self.card("Traffic").locator(".fs-seg button").nth(1)).to_have_attribute("aria-pressed", "true")
-        self.assertEqual((self.last("traffic")["iface"], self.last("traffic")["window"]), ("lan", "1m"))
+        self.assert_saved(lambda: (self.last("traffic")["iface"], self.last("traffic")["window"]), ("lan", "1m"))
         # Gateways: history. System: rows. DHCP leases: how many.
         self.item(self.menu("Gateways"), "Settings…").click()
         self.page.get_by_role("dialog", name="Gateways settings").get_by_role("checkbox", name="Show history").uncheck()
         self.page.get_by_role("button", name="Save", exact=True).click()
-        self.assertFalse(self.last("gateways")["showHistory"])
+        self.assert_saved(lambda: self.last("gateways")["showHistory"], False)
         self.item(self.menu("System"), "Settings…").click()
         self.page.get_by_role("dialog", name="System settings").get_by_label("Rows", exact=True).select_option("full")
         self.page.get_by_role("button", name="Save", exact=True).click()
-        self.assertEqual(self.last("system")["detail"], "full")
+        self.assert_saved(lambda: self.last("system")["detail"], "full")
         self.item(self.menu("DHCP leases"), "Settings…").click()
         self.page.get_by_role("dialog", name="DHCP leases settings").get_by_label("Leases to show", exact=True).select_option("24")
         self.page.get_by_role("button", name="Save", exact=True).click()
-        self.assertEqual(self.last("dhcp-leases")["limit"], "24")
+        self.assert_saved(lambda: self.last("dhcp-leases")["limit"], "24")
         self.card("DHCP leases").get_by_role("button", name="Refresh DHCP leases").click()
         self.page.wait_for_timeout(500)
         self.assertIn("/api/v1/status/dhcp-leases?limit=24", self.server.reads)
