@@ -7,6 +7,7 @@ use DOMDocument;
 use DOMElement;
 use DOMXPath;
 use FreeSense\Config\XmlFields;
+use FreeSense\Dns\Forwarder\ForwarderConfig;
 use FreeSense\Dns\ResolverSettings;
 use FreeSense\Network\IpLiteral;
 use FreeSense\Validation\TextFormat;
@@ -44,7 +45,8 @@ final readonly class Dhcp6Server {
 		}
 		$resolver = false;
 		try {
-			$resolver = ResolverSettings::fromDocument($doc)->enabled;
+			// The DNS Resolver or the DNS Forwarder answers on the interface address.
+			$resolver = ResolverSettings::fromDocument($doc)->enabled || ForwarderConfig::servesLocalhost($doc);
 		} catch (InvalidArgumentException) {
 			// An unreadable resolver section cannot be offered as the DNS server.
 		}
@@ -84,7 +86,7 @@ final readonly class Dhcp6Server {
 			$config['reservations'] = array_map(static fn(string $duid): array => ['duid' => $duid], array_keys($known));
 		}
 		$custom = KeaCustomConfig::decode($global['customKeaConfig'], 'customKeaConfig');
-		[$haHook, $haFiles] = Dhcp6HighAvailability::hook($doc, self::STATE);
+		[$haHook, $haFiles] = KeaHighAvailability::hook($doc, self::STATE);
 		return new self(array_keys($devices), KeaCustomConfig::merge($config, $custom), $summary, $haHook, $haFiles);
 	}
 

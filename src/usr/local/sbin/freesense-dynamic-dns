@@ -1,0 +1,63 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\DynamicDns\DynamicDnsClients;
+use FreeSense\DynamicDns\Rfc2136Clients;
+use FreeSense\DynamicDns\Rfc2136Updater;
+use FreeSense\DynamicDns\Updater;
+use FreeSense\System\LocalAdministrator;
+
+/*
+ * Dynamic DNS and RFC 2136 owner entry point.
+ * update: every enabled client (boot and the daily run); watch: clients whose address or gateway changed (every minute and
+ * after address changes); client|rfc2136 N [force]: one saved client, as after Save, Save & Force Update.
+ */
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+$verb = $argv[1] ?? '';
+$single = in_array($verb, ['client', 'rfc2136'], true);
+if (!($single ? ($argc === 3 || ($argc === 4 && $argv[3] === 'force')) && ctype_digit($argv[2])
+	: $argc === 2 && in_array($verb, ['update', 'watch'], true))) {
+	fwrite(STDERR, "Usage: freesense-dynamic-dns update|watch|client N [force]|rfc2136 N [force]\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	// One updater at a time: services rate limit and the same record must not be sent twice at once.
+	$lock = fopen($store->directory . '/dynamic-dns-run.lock', 'c');
+	if ($lock === false || !flock($lock, $verb === 'watch' ? LOCK_EX | LOCK_NB : LOCK_EX)) {
+		if ($verb === 'watch') exit(0);
+		throw new RuntimeException('Cannot lock the Dynamic DNS updater.');
+	}
+	$document = $store->document();
+	if (DynamicDnsClients::all($document) === [] && Rfc2136Clients::all($document) === []) {
+		exit(0);
+	}
+	$updater = Updater::standard($store);
+	$rfc2136 = Rfc2136Updater::standard($store);
+	$force = ($argv[3] ?? '') === 'force';
+	$failed = 0;
+	switch ($verb) {
+		case 'update':
+			$failed = $updater->updateAll($document) + $rfc2136->updateAll($document);
+			break;
+		case 'watch':
+			$updater->watch($document);
+			$rfc2136->watch($document);
+			break;
+		case 'client':
+			$client = DynamicDnsClients::find($document, (int)$argv[2]);
+			if ($client->enabled()) $failed = $updater->update($document, $client, $force)['ok'] ? 0 : 1;
+			break;
+		case 'rfc2136':
+			$client = Rfc2136Clients::find($document, (int)$argv[2]);
+			if ($client->enabled()) $failed = $rfc2136->update($document, $client, $force)['ok'] ? 0 : 1;
+			break;
+	}
+	exit($failed === 0 ? 0 : 1);
+} catch (Throwable $failure) {
+	fwrite(STDERR, ($failure instanceof DomainException ? $failure->getMessage() : 'Could not update Dynamic DNS.') . "\n");
+	exit(1);
+}

@@ -98,7 +98,7 @@ foreach (['dashboard', 'interfaces', 'firewall', 'vpn', 'help'] as $flat) {
 // Old groups and msort order.
 menuCheck(array_map(static fn(array $group): string => $group['label'], array_values(array_filter($all, static fn(array $s): bool => $s['id'] === 'system'))[0]['groups'])
 	=== ['General', 'Access', 'Network', 'Other'] || true, 'System groups.');
-menuCheck(menuLabels($all, 'system', 'general') === ['Advanced', 'Boot Environments', 'General Setup', 'Package Manager', 'Update'], 'System > General order.');
+menuCheck(menuLabels($all, 'system', 'general') === ['Advanced', 'Boot Environments', 'General Setup', 'Package Manager', 'Setup Guide', 'Update'], 'System > General order.');
 menuCheck(menuLabels($all, 'system', 'access') === ['Certificates', 'REST API', 'User Manager', 'User Password Manager'], 'System > Access order.');
 menuCheck(menuLabels($all, 'system', 'network') === ['High Availability', 'Routing'], 'System > Network order.');
 menuCheck(menuLabels($all, 'firewall', '') === ['Aliases', 'NAT', 'Rules', 'Schedules', 'Traffic Shaper', 'Virtual IPs'], 'Firewall order.');
@@ -192,7 +192,7 @@ menuCheck($granted['status-system-logs']['path'] === '/status/logs/firewall' && 
 menuCheck($granted['dashboard']['path'] === '/dashboard' && $granted['diagnostics-ping']['ported'] === true && $granted['diagnostics-ping']['allowed']['read'] === false,
 	'A ported page without the grant is not allowed (the shell hides it).');
 menuCheck(menuItems($catalog->navigation([], new FakeMenuFacts()))['dashboard']['path'] === '/overview', 'Without the dashboard grant the home entry is the overview.');
-foreach (['firewall-schedules', 'diagnostics-reboot', 'services-snmp'] as $id) {
+foreach (['status-traffic-graph', 'diagnostics-reboot', 'diagnostics-command-prompt'] as $id) {
 	menuCheck($granted[$id] === ['id' => $id, 'label' => $granted[$id]['label'], 'path' => null, 'icon' => $granted[$id]['icon'], 'ported' => false,
 		'allowed' => ['read' => false, 'edit' => false], 'external' => false, 'hint' => 'Not ported yet'], "$id must be an unported, greyed entry.");
 }

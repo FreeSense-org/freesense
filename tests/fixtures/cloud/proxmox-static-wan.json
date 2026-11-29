@@ -1,0 +1,8 @@
+{"version": 1, "config": [
+	{"type": "physical", "name": "eth0", "mac_address": "bc:24:11:00:00:01", "subnets": [
+		{"type": "static", "address": "192.168.50.1", "netmask": "255.255.255.0"}]},
+	{"type": "physical", "name": "eth1", "mac_address": "bc:24:11:00:00:02", "subnets": [
+		{"type": "static", "address": "198.51.100.10", "netmask": "255.255.255.0", "gateway": "198.51.100.1"},
+		{"type": "static6", "address": "2001:db8:1::10/64", "gateway": "2001:db8:1::1"}]},
+	{"type": "nameserver", "address": ["192.0.2.53"], "search": ["lab.example"]}
+]}

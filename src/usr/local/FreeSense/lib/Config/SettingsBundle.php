@@ -20,7 +20,7 @@ use RuntimeException;
  */
 final class SettingsBundle {
 	public const string MAGIC = "FSCONF1\n";
-	public const int MAXIMUM_BYTES = 8 * 1024 * 1024;
+	public const int MAXIMUM_BYTES = 32 * 1024 * 1024;
 	public const int MINIMUM_PASSPHRASE = 8;
 	private const int ITERATIONS = 600000;
 	private const int MINIMUM_ITERATIONS = 100000;

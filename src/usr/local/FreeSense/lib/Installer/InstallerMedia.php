@@ -61,9 +61,11 @@ final class InstallerMedia {
 			'freesense_management_enable' => 'NO', 'freesense_be_health_enable' => 'NO', 'freesense_zfs_be_mounts_enable' => 'NO',
 			'freesense_dhcp4_enable' => 'NO', 'freesense_dhcp6_client_enable' => 'NO', 'freesense_dhcrelay_enable' => 'NO',
 			'freesense_filterlog_enable' => 'NO', 'freesense_ifgroups_enable' => 'NO', 'freesense_ipsec_enable' => 'NO',
-			'freesense_ipv6_enable' => 'NO', 'freesense_kea6_enable' => 'NO', 'freesense_ntpd_enable' => 'NO',
+			'freesense_ipv6_enable' => 'NO', 'freesense_kea6_enable' => 'NO', 'freesense_ntpd_enable' => 'NO', 'freesense_igmpproxy_enable' => 'NO',
+			'freesense_snmp_enable' => 'NO', 'freesense_upnp_enable' => 'NO', 'freesense_captiveportal_enable' => 'NO',
 			'freesense_openvpn_enable' => 'NO', 'freesense_ra_enable' => 'NO', 'freesense_resolver_enable' => 'NO',
-			'freesense_sshguard_enable' => 'NO', 'pf_enable' => 'NO'];
+			'freesense_dns_forwarder_enable' => 'NO',
+			'freesense_sshguard_enable' => 'NO', 'pf_enable' => 'NO', 'scponlyc_enable' => 'NO'];
 		$assign = static fn(array $values): string => implode('', array_map(static fn(string $k, string $v): string => "$k=\"$v\"
 ",
 			array_keys($values), $values));

@@ -76,7 +76,7 @@ final readonly class RoutingLinks {
 					if (isset($links['wan'][$family]) && is_string($gateway) && RouteGateway::validAddress($gateway)
 						&& (IpLiteral::parse($gateway)->version() === $family)) {
 						$defaults['wan'.$family] = ['id'=>'wan'.$family,'enabled'=>true, 'role'=>'wan','address'=>inet_ntop(inet_pton($gateway)),
-							'name'=>'WAN default IPv'.$family];
+							'name'=>'WAN default IPv'.$family] + DynamicGatewaySettings::wan($doc, $family);
 					}
 				}
 			}

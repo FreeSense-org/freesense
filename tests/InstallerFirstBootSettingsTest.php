@@ -117,4 +117,9 @@ refusesSettings($with(['webui' => ['mode' => 'maybe']]), 'Unknown WebUI mode.');
 refusesSettings($with(['surprise' => true]), 'Unknown field.');
 refusesSettings(['version' => 2] + $base, 'Unknown version.');
 refusesSettings(['version' => 1, 'wan' => ['device' => 'em0']], 'Missing LAN.');
+// Only an explicit null LAN describes a single-interface appliance.
+if (FirstBootSettings::fromArray(['version' => 1, 'wan' => ['device' => 'em0'], 'lan' => null])->lan !== null) {
+	throw new RuntimeException('An explicit null LAN is a single interface.');
+}
+refusesSettings(['version' => 1, 'lan' => ['device' => 'em0', 'address' => '192.168.1.1', 'prefix' => 24]], 'Missing WAN.');
 echo "First-boot settings passed defaults, static WAN, DHCP pool, WebUI listener, System validators and refusals.\n";

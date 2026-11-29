@@ -254,6 +254,7 @@ try {
 	expectHttp($sendDns(['revision' => $encrypted['revision'], 'tls' => false, 'forwarders' => $encrypted['forwarders']]) === 200
 		&& $sendDns(['revision' => $encrypted['revision'], 'forwarders' => []]) === 409, 'A transport change failed to invalidate a stale edit.');
 	$dhcp = '/api/v1/services/dhcp/lan';
+	$saveDhcp = '/api/v1/services/dhcp/interface';
 	$ipv6 = '/api/v1/interfaces/ipv6';
 	$readIpv6 = str_replace(['page-status-interfaces', 'status:read'], ['page-interfaces', 'interfaces.ipv6:read'], $config);
 	expectHttp($request($ipv6, $key)[0] === 403 && $cli('restore', $readIpv6)[0] === 0, 'An unrelated credential read IPv6 settings.');
@@ -277,15 +278,15 @@ try {
 	expectHttp($request($dhcp, $key)[0] === 403 && $cli('restore', $readDhcp)[0] === 0, 'Unrelated privileges exposed DHCP settings.');
 	$baseDhcp = $state($dhcp);
 	expectHttp(!$baseDhcp['enabled'] && $baseDhcp['cidr'] === '192.0.2.15/24' && $state($who)['permissions']['dhcp']
-		&& !isset($state($forms)['operations']['saveLanDhcp']) && $write('saveLanDhcp', $dhcp, '{}')[0] === 403,
+		&& !isset($state($forms)['operations']['saveDhcpServer']) && $write('saveDhcpServer', $saveDhcp, '{}')[0] === 403,
 		'Read-only DHCP scope offered a write.');
 	expectHttp($cli('restore', str_replace('services.dhcp:read', 'services.dhcp:write', $readDhcp))[0] === 0, 'Could not grant DHCP write scope.');
-	$schema = $state($forms)['operations']['saveLanDhcp'];
-	$pool = array_column($schema['checks'], null, 'kind')['ipv4PoolOn'] ?? [];
+	$schema = $state($forms)['operations']['saveDhcpServer'];
+	$pool = array_column($baseDhcp['checks'], null, 'kind')['ipv4PoolOn'] ?? [];
 	expectHttp(($pool['cidr'] ?? '') === $baseDhcp['cidr'] && $pool['field'] === 'to', 'Authorized operation omitted the saved LAN pool constraint.');
 	$data = ['revision' => $baseDhcp['revision'], 'enabled' => true, 'from' => '192.0.2.20', 'to' => '192.0.2.30',
 		'routerMode' => 'none', 'defaultLease' => 120, 'maxLease' => 600];
-	$sendDhcp = static fn(array $input): array => $write('saveLanDhcp', $dhcp, json_encode($input, JSON_THROW_ON_ERROR));
+	$sendDhcp = static fn(array $input): array => $write('saveDhcpServer', $saveDhcp, json_encode(['interface' => 'lan'] + $input, JSON_THROW_ON_ERROR));
 	foreach ([['from' => '192.0.2.14'], ['to' => '192.0.3.30'], ['from' => '192.0.2.40']] as $bad) {
 		[$status, $body] = $sendDhcp(array_replace($data, $bad));
 		expectHttp($status === 422 && isset(json_decode($body, true)['error']['fields']['to'])

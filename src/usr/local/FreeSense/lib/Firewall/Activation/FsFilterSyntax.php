@@ -17,6 +17,14 @@ final class FsFilterSyntax {
 		return $this->staged($candidate, fn (string $path): ?string => $this->parse($path, false)[1]);
 	}
 
+	/** The caller supplies the path from staged(). Check the ALTQ queue statements without loading them. */
+	public function queues(string $path): void {
+		$diagnostic = $this->parse($path, false, false, ['-n', '-A'])[1];
+		if ($diagnostic !== null) {
+			throw new InvalidArgumentException('PF parser rejected the traffic shaper queues: ' . $diagnostic);
+		}
+	}
+
 	/** Keep the same private, complete file open for parse, load and verification. */
 	public function staged(string $candidate, callable $operation): mixed {
 		$file = tmpfile();
@@ -43,8 +51,8 @@ final class FsFilterSyntax {
 		return $output;
 	}
 
-	private function parse(string $path, bool $canonical, bool $tables = false): array {
-		$args = $canonical ? ['-q', '-n', '-R', '-N', ...($tables ? ['-T', 'load'] : []), '-o', 'none', '-v'] : ['-n'];
+	private function parse(string $path, bool $canonical, bool $tables = false, ?array $check = null): array {
+		$args = $canonical ? ['-q', '-n', '-R', '-N', ...($tables ? ['-T', 'load'] : []), '-o', 'none', '-v'] : ($check ?? ['-n']);
 		$process = proc_open(['/sbin/pfctl', ...$args, '-f', $path], [
 			0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1],
 		], $pipes);

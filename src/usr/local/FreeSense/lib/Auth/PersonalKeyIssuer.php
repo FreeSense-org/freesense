@@ -15,8 +15,8 @@ final readonly class PersonalKeyIssuer {
 	public const int MAX_DAYS = 3650;
 	// The intersection of pinned scope names and data areas already implemented by System.
 	public const array AREAS = ['system'=>'System information','status'=>'Status','config'=>'Configuration history',
-		'firewall.aliases'=>'Firewall aliases','firewall.rules'=>'Firewall rules','firewall.nat'=>'Firewall NAT',
-		'routing'=>'Routing','services.dns'=>'DNS services','services.dhcp'=>'DHCP services','users'=>'Users and access',
+		'firewall.aliases'=>'Firewall aliases','firewall.rules'=>'Firewall rules','firewall.schedules'=>'Firewall schedules','firewall.shaper'=>'Traffic shaper','firewall.nat'=>'Firewall NAT',
+		'routing'=>'Routing','services.dns'=>'DNS services','services.dhcp'=>'DHCP services','services.ddns'=>'Dynamic DNS','services.misc'=>'Other services','users'=>'Users and access',
 		'system.settings'=>'System settings','logs'=>'System logs','diagnostics'=>'Diagnostics'];
 
 	private string $username;

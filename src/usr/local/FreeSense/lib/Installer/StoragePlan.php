@@ -96,13 +96,12 @@ final readonly class StoragePlan {
 	}
 
 	/**
-	 * @param array<int, string> $rootPart the ZFS partition device of each disk
-	 * @return array{0: list<InstallStep>, 1: list<InstallStep>, 2: array<string, string>}
+	 * The pool and datasets every installation has, mounted under $root. The cloud images use them too (CloudImage).
+	 * @param list<string> $topology empty for a stripe, else the vdev type
+	 * @param list<string> $devices
+	 * @return list<InstallStep>
 	 */
-	private static function zfs(StorageRequest $request, string $root, array $rootPart): array {
-		$pool = $request->pool;
-		$devices = array_values($rootPart);
-		$topology = $request->layout === 'stripe' ? [] : [$request->layout];
+	public static function zfsLayout(string $pool, array $topology, array $devices, string $root): array {
 		$steps = [new InstallStep('Create the ZFS pool', ['zpool', 'create', '-f', '-o', "altroot=$root", '-o', 'autoexpand=on',
 			'-O', 'compression=lz4', '-O', 'atime=off', '-O', 'mountpoint=none', $pool, ...$topology, ...$devices])];
 		// Same layout as the 1.2 installer: the configuration (cf) and the package state live inside the boot environment,
@@ -134,6 +133,18 @@ final readonly class StoragePlan {
 		$steps[] = new InstallStep('Mount boot environment datasets only when booted', ['zfs', 'set', 'canmount=noauto', "$pool/ROOT/default", "$pool/ROOT/default/cf",
 			"$pool/ROOT/default/var_cache_pkg", "$pool/ROOT/default/var_db_pkg"]);
 		$steps[] = new InstallStep('Make the default boot environment bootable', ['zpool', 'set', "bootfs=$pool/ROOT/default", $pool]);
+		return $steps;
+	}
+
+	/**
+	 * @param array<int, string> $rootPart the ZFS partition device of each disk
+	 * @return array{0: list<InstallStep>, 1: list<InstallStep>, 2: array<string, string>}
+	 */
+	private static function zfs(StorageRequest $request, string $root, array $rootPart): array {
+		$pool = $request->pool;
+		$devices = array_values($rootPart);
+		$topology = $request->layout === 'stripe' ? [] : [$request->layout];
+		$steps = self::zfsLayout($pool, $topology, $devices, $root);
 		$teardown = [new InstallStep('Unmount the pool', ['zfs', 'umount', '-a'], true), new InstallStep('Export the pool', ['zpool', 'export', $pool])];
 		// No vfs.root.mountfrom: the loader derives the root from the boot environment it boots (bootfs, or a one-time
 		// `bectl activate -t`). A fixed root in loader.conf mounted ROOT/default whatever environment was chosen.

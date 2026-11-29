@@ -8,6 +8,9 @@ use FreeSense\Firewall\Activation\PolicyPreview;
 use FreeSense\Firewall\IcmpTypes;
 use FreeSense\Firewall\IngressLinks;
 use FreeSense\Firewall\PolicyRule;
+use FreeSense\Firewall\Shaper\ShaperReferences;
+use FreeSense\Firewall\RuleOptions;
+use FreeSense\Firewall\RuleSeparators;
 use FreeSense\Network\Interfaces\InterfaceBinding;
 use FreeSense\Network\Interfaces\InterfaceGroups;
 use FreeSense\Network\IpLiteral;
@@ -22,23 +25,22 @@ use DomainException;
 final class FirewallConverter implements SectionConverter {
 	private const array KNOWN = ['id', 'tracker', 'type', 'ipprotocol', 'interface', 'descr', 'created', 'updated', 'floating', 'quick',
 		'direction', 'log', 'disabled', 'protocol', 'source', 'destination', 'icmptype', 'statetype', 'associated-rule-id', 'label',
-		'labels', 'category', 'force_category', 'tag', 'tagged', 'nottagged', 'gateway'];
+		'labels', 'category', 'force_category', 'tag', 'tagged', 'nottagged', 'gateway', 'sched'];
 
-	/** Options whose presence alone switches them on. */
-	private const array FLAGS = ['tcpflags_any' => 'matches any TCP flags', 'allowopts' => 'allows IP options',
-		'disablereplyto' => 'disables reply-to', 'nopfsync' => 'does not synchronize its states'];
+	/** Options that advanced() converts, or that 1.2 ignores for the rule they are on. */
+	private const array ADVANCED = ['os', 'tcpflags_any', 'tcpflags1', 'tcpflags2', 'allowopts', 'disablereplyto', 'nopfsync', 'dscp',
+		'vlanprio', 'vlanprioset', 'max', 'max-src-nodes', 'max-src-states', 'statetimeout', 'source-track', 'nat', 'max-src-conn', 'max-src-conn-rate',
+		'max-src-conn-rates', 'statepolicy', 'nosync'];
 
-	/** Options that are on when they hold a value. */
-	private const array VALUES = ['sched' => 'has a schedule (it is never imported as an always active rule)', 'os' => 'matches an operating system fingerprint',
-		'tcpflags1' => 'matches specific TCP flags', 'tcpflags2' => 'matches specific TCP flags', 'dscp' => 'matches a DSCP value',
-		'vlanprio' => 'matches a VLAN priority', 'vlanprioset' => 'sets a VLAN priority', 'defaultqueue' => 'assigns a traffic shaper queue',
-		'ackqueue' => 'assigns a traffic shaper queue', 'dnpipe' => 'assigns a limiter', 'pdnpipe' => 'assigns a limiter', 'max' => 'limits its states',
-		'max-src-nodes' => 'limits its source hosts', 'max-src-states' => 'limits states per source', 'max-src-conn' => 'limits connections per source',
-		'max-src-conn-rate' => 'limits the connection rate', 'max-src-conn-rates' => 'limits the connection rate', 'statetimeout' => 'sets a state timeout',
-		'statepolicy' => 'sets a state policy', 'source-track' => 'tracks sources', 'nat' => 'translates the address family (NAT64)',
-		];
+	/** Options that are on when they hold a value, and the actions 1.2 applies them to. */
+	private const array UNSUPPORTED = [];
+	/** The traffic shaper fields shaping() converts; `iptos` is what the 1.2 wizard wrote and 1.2 ignored. */
+	private const array SHAPING = ['defaultqueue', 'ackqueue', 'dnpipe', 'pdnpipe', 'wizard', 'iptos'];
 
-	private const array PROTOCOLS = ['any', 'tcp', 'udp', 'tcp/udp', 'icmp', 'esp', 'ah', 'gre', 'igmp', 'ospf'];
+	/** The VLAN priority names of 1.2 and their numbers. */
+	private const array PRIORITIES = ['bk' => 0, 'be' => 1, 'ee' => 2, 'ca' => 3, 'vi' => 4, 'vo' => 5, 'ic' => 6, 'nc' => 7];
+
+	private const array PROTOCOLS = ['any', 'tcp', 'udp', 'tcp/udp', 'icmp', 'esp', 'ah', 'gre', 'igmp', 'ospf', 'carp', 'pfsync', 'pim'];
 
 	private const array ICMP = [
 		'inet' => ['echorep' => 0, 'unreach' => 3, 'squench' => 4, 'redir' => 5, 'althost' => 6, 'echoreq' => 8, 'routeradv' => 9,
@@ -49,6 +51,8 @@ final class FirewallConverter implements SectionConverter {
 			'routeradv' => 134, 'neighbrsol' => 135, 'neighbradv' => 136, 'redir' => 137, 'routrrenum' => 138],
 	];
 
+	private const array COLORS = ['bg-info' => 'info', 'bg-warning' => 'warning', 'bg-danger' => 'danger', 'bg-success' => 'success'];
+
 	private int $count = 0;
 	private ?DOMElement $section = null;
 	/** @var list<DOMElement> rules added since the last successful compile */
@@ -57,14 +61,14 @@ final class FirewallConverter implements SectionConverter {
 	private array $origins = [];
 
 	public function sections(): array {
-		return ['filter', 'ifgroups', 'interface_groups', 'firewall'];
+		return ['filter', 'ifgroups', 'interface_groups', 'firewall', 'rule_separators'];
 	}
 
 	public function convert(ImportContext $context): void {
 		$this->count = 0;
 		$this->section = null;
 		$this->pending = [];
-		foreach (['interface_groups', 'firewall'] as $foreign) {
+		foreach (['interface_groups', 'firewall', 'rule_separators'] as $foreign) {
 			if ($context->section($foreign) !== null) {
 				$context->unsupported("The section \"$foreign\" is not part of a 1.2 configuration and is not imported.");
 			}
@@ -73,9 +77,7 @@ final class FirewallConverter implements SectionConverter {
 		foreach ($context->section('filter') === null ? [] : ImportContext::children($context->section('filter')) as $child) {
 			if ($child->tagName === 'bypassstaticroutes') {
 				$context->targetSection('filter')->appendChild($context->target->importNode($child, true));
-			} elseif ($child->tagName === 'separator') {
-				$context->note('Rule separators are not carried over.');
-			} elseif ($child->tagName !== 'rule' && ImportContext::populated($child)) {
+			} elseif ($child->tagName !== 'rule' && $child->tagName !== 'separator' && ImportContext::populated($child)) {
 				$context->unsupported("The firewall setting \"{$child->tagName}\" is not imported.");
 			}
 		}
@@ -85,10 +87,60 @@ final class FirewallConverter implements SectionConverter {
 			$this->rule($context, $rule, $index);
 		}
 		$this->verify($context);
-		// A rule the native owners refused permits nothing any more.
-		$context->associated = array_filter($context->associated,
-			static fn(array $entry): bool => array_all($entry['nodes'], static fn(DOMElement $node): bool => $node->parentNode !== null));
 		$this->unenforced($context);
+		$this->separators($context);
+	}
+
+	/** 1.2 `filter/separator/<tab>/sepN`: `row` is the number of that tab's rules above the separator (as "frN"). */
+	private function separators(ImportContext $context): void {
+		$source = $context->section('filter/separator');
+		if ($source === null) {
+			return;
+		}
+		// The 1.2 rules of each tab in order, with the number of 2.0 rules each became.
+		$tabs = [];
+		$imported = [];
+		foreach (ImportContext::children($this->section, 'rule') as $node) {
+			$imported[$this->origins[$node->getAttribute('id')][0]] = ($imported[$this->origins[$node->getAttribute('id')][0]] ?? 0) + 1;
+		}
+		foreach ($context->entries('filter/rule') as $index => $rule) {
+			$tab = ImportContext::text($rule, 'floating') === 'yes' ? 'floatingrules' : strtolower(ImportContext::text($rule, 'interface'));
+			$tabs[$tab][] = $imported[$index + 1] ?? 0;
+		}
+		$rows = [];
+		foreach (ImportContext::children($source) as $list) {
+			$name = $list->tagName;
+			$group = array_find(array_keys($context->groups), static fn(string|int $key): bool => strtolower((string)$key) === $name);
+			$tab = match (true) {
+				$name === 'floatingrules' => RuleSeparators::FLOATING,
+				$group !== null => $context->groups[$group],
+				default => $name,
+			};
+			foreach (ImportContext::children($list) as $separator) {
+				$text = ImportContext::plain(ImportContext::text($separator, 'text'), 255);
+				if ($text === '') {
+					continue;
+				}
+				if (!RuleSeparators::validTab($tab) || count($rows) >= RuleSeparators::MAX) {
+					$context->note("The separator \"$text\" of the rule tab \"$name\" is not carried over.");
+					continue;
+				}
+				$above = preg_match('/([0-9]+)/', ImportContext::text($separator, 'row'), $match) === 1 ? (int)$match[1] : 0;
+				$rows[] = ['id' => substr(hash('sha256', "freesense-import-1.2\0separator\0$name\0" . count($rows)), 0, 32), 'tab' => $tab,
+					'color' => self::COLORS[ImportContext::text($separator, 'color')] ?? 'info', 'text' => $text,
+					'position' => array_sum(array_slice($tabs[$name] ?? [], 0, $above))];
+			}
+		}
+		if ($rows === []) {
+			return;
+		}
+		$section = $context->targetSection('rule_separators');
+		foreach ($rows as $row) {
+			$node = $context->element($section, 'separator');
+			foreach ($row as $key => $value) {
+				$context->element($node, $key, (string)$value);
+			}
+		}
 	}
 
 	/** A block rule on a list that starts empty stops nothing until the first download: the operator has to accept that. */
@@ -225,9 +277,6 @@ final class FirewallConverter implements SectionConverter {
 				$base += ['traffic' => 'floating', 'direction' => in_array($direction, ['in', 'out'], true) ? $direction : 'any',
 					'quick' => ImportContext::has($rule, 'quick'), 'interfaces' => $interfaces];
 			} else {
-				if ($action === 'match') {
-					throw new InvalidArgumentException('a match rule on an interface tab is not supported');
-				}
 				$base['interface'] = $this->selector($context, $interface);
 			}
 			$reasons = $this->options($rule, $action);
@@ -258,11 +307,7 @@ final class FirewallConverter implements SectionConverter {
 				$added[] = $this->section->lastChild;
 			}
 		}
-		$associated = ImportContext::text($rule, 'associated-rule-id');
 		if ($reasons === []) {
-			if ($associated !== '') {
-				$context->associated[$associated] = ['rule' => $rule, 'enabled' => !$disabled, 'nodes' => $added];
-			}
 			return;
 		}
 		// A rule is imported for both address families or for neither.
@@ -286,22 +331,104 @@ final class FirewallConverter implements SectionConverter {
 		$reasons = [];
 		foreach (ImportContext::children($rule) as $child) {
 			$name = $child->tagName;
-			if (in_array($name, self::KNOWN, true)) {
+			if (in_array($name, self::KNOWN, true) || in_array($name, self::ADVANCED, true) || in_array($name, self::SHAPING, true) || !ImportContext::populated($child)) {
 				continue;
 			}
-			if (isset(self::FLAGS[$name])) {
-				$reasons[] = self::FLAGS[$name];
-			} elseif (!ImportContext::populated($child) || (str_starts_with($name, 'vlanprio') && trim($child->textContent) === 'none')) {
-				continue;
-			} else {
-				$reasons[] = self::VALUES[$name] ?? "has the option \"$name\"";
+			[$reason, $actions] = self::UNSUPPORTED[$name] ?? ["has the option \"$name\"", [$action]];
+			if (in_array($action, $actions, true)) {
+				$reasons[] = $reason;
 			}
-		}
-		$state = ImportContext::text($rule, 'statetype');
-		if ($action === 'pass' && $state !== '' && $state !== 'keep state') {
-			$reasons[] = "has the state type \"$state\"";
 		}
 		return array_values(array_unique($reasons));
+	}
+
+	/** The state options of a pass rule as 1.2 compiles them: what it leaves out of its PF line is not carried over. */
+	private function stateOptions(ImportContext $context, DOMElement $rule, string $protocol): array {
+		$text = static fn(string $name): string => ImportContext::text($rule, $name);
+		$fields = [];
+		// 1.2 writes SYN proxy and modulate state for TCP only; other protocols keep ordinary state.
+		$type = ['sloppy state' => 'sloppy', 'synproxy state' => 'synproxy', 'modulate state' => 'modulate', 'none' => 'none'][$text('statetype')] ?? '';
+		if ($type !== '' && ($protocol === 'tcp' || !in_array($type, ['synproxy', 'modulate'], true))) {
+			$fields['state_type'] = $type;
+		}
+		if ($type === 'none') {
+			// 1.2 writes no state options for a rule without state; its default pass out let the answers return.
+			$context->note('The rule "' . ImportContext::plain($text('descr'), 80) . '" keeps no state: in 2.0 the answers to its traffic need a rule of their own.');
+			return $fields;
+		}
+		if (ImportContext::has($rule, 'nopfsync')) {
+			$fields['no_sync'] = true;
+		}
+		if (in_array($text('statepolicy'), RuleOptions::STATE_POLICIES, true)) {
+			if (($fields['state_type'] ?? '') !== 'synproxy' || $text('statepolicy') !== 'if-bound') {
+				$fields['state_policy'] = $text('statepolicy');
+			}
+		}
+		$number = static function (string $name) use ($text): ?int {
+			$value = $text($name);
+			if ($value === '' || $value === '0') {
+				return null;
+			}
+			return ctype_digit($value) ? (int)$value : throw new InvalidArgumentException("has the option \"$name\"");
+		};
+		$limits = ['max' => 'max_states', 'max-src-nodes' => 'max_src_nodes', 'max-src-states' => 'max_src_states', 'statetimeout' => 'state_timeout'];
+		if (in_array($protocol, ['tcp', 'tcp/udp'], true)) {
+			$limits['max-src-conn'] = 'max_src_conn';
+			if ($number('max-src-conn-rate') !== null && $number('max-src-conn-rates') !== null) {
+				$limits += ['max-src-conn-rate' => 'max_src_conn_rate', 'max-src-conn-rates' => 'max_src_conn_rate_seconds'];
+			}
+		}
+		foreach ($limits as $name => $field) {
+			if (($value = $number($name)) !== null) {
+				$fields[$field] = $value;
+			}
+		}
+		return $fields;
+	}
+
+	/** The advanced options of the rule as 1.2 puts them into its PF line: what it ignores there is not carried over. */
+	private function advanced(ImportContext $context, DOMElement $rule, string $action, string $protocol): array {
+		$fields = ImportContext::has($rule, 'nosync') ? ['no_config_sync' => true] : [];
+		// NAT64: an empty source is the default gateway's interface. Anything the rule cannot express refuses it.
+		if (ImportContext::has($rule, 'nat') && ImportContext::populated(ImportContext::children($rule, 'nat')[0])) {
+			$source = ImportContext::text($rule, 'nat/source');
+			$fields['nat64'] = match (true) {
+				$source === '' => 'auto',
+				preg_match('/\A(wan|lan|opt[0-9]+)ip\z/', $source, $match) === 1 => 'address:' . $match[1],
+				default => (string)preg_replace('~/32\z~', '', $source),
+			};
+		}
+		$text = static fn(string $name): string => ImportContext::text($rule, $name);
+		if ($protocol === 'tcp') {
+			if ($text('os') !== '') {
+				$fields['os'] = $text('os');
+			}
+			if (ImportContext::has($rule, 'tcpflags_any')) {
+				$fields['tcp_flags_any'] = true;
+			} elseif ($text('tcpflags2') !== '') {
+				$letters = static fn(string $list): string => implode('', array_map(static fn(string $flag): string => $flag[0] === 'c' ? 'W' : strtoupper($flag[0]),
+					preg_split('/,/', $list, -1, PREG_SPLIT_NO_EMPTY)));
+				$fields['tcp_flags'] = $letters($text('tcpflags1')) . '/' . $letters($text('tcpflags2'));
+			}
+		}
+		if ($text('dscp') !== '') {
+			$fields['dscp'] = $text('dscp');
+		}
+		foreach (['vlanprio' => 'vlan_prio', 'vlanprioset' => 'vlan_prio_set'] as $name => $field) {
+			if ($text($name) !== '' && $text($name) !== 'none') {
+				$fields[$field] = self::PRIORITIES[$text($name)] ?? throw new InvalidArgumentException("has the option \"$name\"");
+			}
+		}
+		if (ImportContext::has($rule, 'allowopts') && in_array($action, ['pass', 'match'], true)) {
+			$fields['allow_options'] = true;
+		}
+		if ($action !== 'pass') {
+			return $fields;
+		}
+		if (ImportContext::has($rule, 'disablereplyto')) {
+			$fields['disable_reply_to'] = true;
+		}
+		return $fields + $this->stateOptions($context, $rule, $protocol);
 	}
 
 	/** The 2.0 interface of a rule on an interface, group or VPN tab. */
@@ -347,6 +474,34 @@ final class FirewallConverter implements SectionConverter {
 		return array_values(array_unique($result));
 	}
 
+	/**
+	 * Queues and limiters of the rule. A name the shaper conversion did not carry over is left out with a note: the rule keeps
+	 * what it allows, only the shaping is gone.
+	 */
+	private function shaping(ImportContext $context, DOMElement $rule, array $record): array {
+		$fields = ImportContext::text($rule, 'wizard') === 'yes' ? ['wizard' => true] : [];
+		$queues = ShaperReferences::queueNames($context->target);
+		$limiters = ShaperReferences::limiterKinds($context->target);
+		$dropped = [];
+		foreach (['defaultqueue' => $queues, 'ackqueue' => $queues, 'dnpipe' => $limiters, 'pdnpipe' => $limiters] as $field => $known) {
+			$name = ImportContext::text($rule, $field);
+			if ($name === '' || $name === 'none') continue;
+			if (isset($known[$name])) $fields[$field] = $name;
+			else $dropped[$name] = true;
+		}
+		if (isset($fields['ackqueue']) && (!isset($fields['defaultqueue']) || $fields['ackqueue'] === $fields['defaultqueue'])) unset($fields['ackqueue']);
+		if (isset($fields['pdnpipe']) && (!isset($fields['dnpipe']) || $fields['pdnpipe'] === $fields['dnpipe']
+			|| $limiters[$fields['pdnpipe']] !== $limiters[$fields['dnpipe']] || (($record['traffic'] ?? '') === 'floating' && $record['direction'] === 'any'))) {
+			$dropped[$fields['pdnpipe']] = true;
+			unset($fields['pdnpipe']);
+		}
+		if ($dropped !== []) {
+			$context->note('The rule "' . ImportContext::plain(ImportContext::text($rule, 'descr'), 80) . '" no longer uses the queue or limiter '
+				. implode(', ', array_map(strval(...), array_keys($dropped))) . ', which is not part of the imported shaper.');
+		}
+		return $fields;
+	}
+
 	private function record(ImportContext $context, DOMElement $rule, array $base, string $family): array {
 		$source = ImportContext::children($rule, 'source')[0] ?? null;
 		$destination = ImportContext::children($rule, 'destination')[0] ?? null;
@@ -388,8 +543,8 @@ final class FirewallConverter implements SectionConverter {
 		$gateway = ImportContext::text($rule, 'gateway');
 		// 1.2 routes through the gateway of pass rules only.
 		if ($gateway !== '' && $record['action'] === 'pass') {
-			if (isset($record['traffic']) || str_starts_with($record['interface'] ?? '', 'group:')) {
-				throw new InvalidArgumentException('policy routing is only possible on a rule of one interface');
+			if (isset($record['traffic']) && $record['direction'] === 'any') {
+				throw new InvalidArgumentException('policy routing on a floating rule needs the direction in or out');
 			}
 			if (isset($context->gatewayGroups[$gateway])) {
 				$record['gateway_group'] = $context->gatewayGroups[$gateway];
@@ -398,9 +553,19 @@ final class FirewallConverter implements SectionConverter {
 			}
 			$record['gateway_unavailable'] = ImportContext::has($context->section('system'), 'skip_rules_gw_down') ? 'skip' : 'fallback';
 		}
+		$schedule = ImportContext::text($rule, 'sched');
+		if ($schedule !== '') {
+			// 1.2 ran a rule naming a missing schedule all the time; that is not carried over either.
+			if (!isset($context->schedules[$schedule])) {
+				throw new InvalidArgumentException('has a schedule (it is never imported as an always active rule)');
+			}
+			$record['sched'] = $schedule;
+		}
 		if (ImportContext::has($rule, 'log')) {
 			$record['log'] = true;
 		}
+		$record += $this->advanced($context, $rule, $record['action'], $protocol);
+		$record += $this->shaping($context, $rule, $record);
 		foreach (['tag', 'tagged'] as $field) {
 			if (ImportContext::text($rule, $field) !== '') {
 				$record[$field] = ImportContext::text($rule, $field);
@@ -493,6 +658,10 @@ final class FirewallConverter implements SectionConverter {
 			});
 		}
 		$this->origins[$id] = $origin;
+		$association = ImportContext::text($origin[1], 'associated-rule-id');
+		if ($association !== '') {
+			$context->associations[$association] ??= $id;
+		}
 		$this->pending[] = $node;
 		$this->count++;
 		return null;

@@ -1,0 +1,33 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Dns\Forwarder\ForwarderService;
+use FreeSense\System\LocalAdministrator;
+
+/* DNS Forwarder owner: apply the saved settings (start, restart or stop dnsmasq), stop it or report its state. */
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+$verb = $argv[1] ?? '';
+if ($argc !== 2 || !in_array($verb, ['apply', 'stop', 'status'], true)) {
+	fwrite(STDERR, "Usage: freesense-dns-forwarder apply|stop|status\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	$service = ForwarderService::standard();
+	if ($verb === 'stop') {
+		$service->stop();
+		echo "DNS Forwarder stopped.\n";
+	} elseif ($verb === 'status') {
+		echo $service->running() ? "DNS Forwarder running.\n" : "DNS Forwarder stopped.\n";
+	} else {
+		$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+		$state = $store->withLockedDocument($service->apply(...));
+		echo $state === 'running' ? "DNS Forwarder running.\n" : "DNS Forwarder disabled in configuration.\n";
+	}
+} catch (Throwable $failure) {
+	fwrite(STDERR, ($failure::class === RuntimeException::class || $failure instanceof InvalidArgumentException
+		? $failure->getMessage() : 'DNS Forwarder operation failed.') . "\n");
+	exit(1);
+}

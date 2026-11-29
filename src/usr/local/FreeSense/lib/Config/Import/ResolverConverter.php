@@ -5,8 +5,11 @@ namespace FreeSense\Config\Import;
 
 use DOMElement;
 use FreeSense\Config\ConfigurationDocument;
+use FreeSense\Dns\ResolverInterfaces;
+use FreeSense\Dns\ResolverListener;
 use FreeSense\Dns\ResolverOptions;
 use FreeSense\Dns\ResolverSettings;
+use FreeSense\Vpn\OpenVpn\TunnelMath;
 use FreeSense\Validation\InvalidField;
 use InvalidArgumentException;
 use DomainException;
@@ -16,16 +19,12 @@ use DomainException;
  * as a default, or listed. Each element is added only if the resolver still accepts the section with it.
  */
 final class ResolverConverter implements SectionConverter {
-	private const array FLAGS = ['enable', 'dnssec', 'regdhcp', 'regdhcpstatic', 'forward_tls_upstream', 'edns'];
+	private const array FLAGS = ['enable', 'dnssec', 'regdhcp', 'regdhcpstatic', 'regovpnclients', 'forward_tls_upstream', 'edns'];
 
 	/** Values that mean the 2.0 behaviour. */
-	private const array DEFAULTS = ['port' => ['', '53'], 'outgoing_interface' => ['', 'all'], 'system_domain_local_zone_type' => ['', 'transparent'],
-		'sslport' => null, 'sslcertref' => null, 'python_order' => null, 'python_script' => null];
+	private const array DEFAULTS = ['sslport' => null, 'python_order' => null, 'python_script' => null];
 
-	private const array NAMES = ['custom_options' => 'Custom options', 'enablessl' => 'DNS over TLS server for clients',
-		'python' => 'Python module', 'port' => 'Listen port', 'outgoing_interface' => 'Outgoing network interfaces',
-		'system_domain_local_zone_type' => 'System domain local zone type', 'strictout' => 'Strict outgoing interface binding',
-		'regovpnclients' => 'Registration of OpenVPN clients'];
+	private const array NAMES = ['custom_options' => 'Custom options', 'python' => 'Python module'];
 
 	/** The decoded 1.2 custom options of the file being converted. */
 	private string $options = '';
@@ -48,11 +47,13 @@ final class ResolverConverter implements SectionConverter {
 		}
 		$target = $context->targetSection('unbound');
 		$this->listeners($context, $source, $target);
+		$this->outgoing($context, $source, $target);
+		$this->listener($context, $source, $target);
 		$forwarding = false;
 		foreach (ImportContext::children($source) as $node) {
 			$name = $node->tagName;
 			$value = trim($node->textContent);
-			if ($name === 'active_interface' || $name === 'forward_tls_upstream') {
+			if (in_array($name, ['active_interface', 'outgoing_interface', 'strictout', 'forward_tls_upstream', ...ResolverListener::ELEMENTS], true)) {
 				continue;
 			}
 			if ($name === 'forwarding') {
@@ -65,9 +66,8 @@ final class ResolverConverter implements SectionConverter {
 				}
 				continue;
 			}
-			$flag = in_array($name, self::FLAGS, true) || $name === ResolverOptions::MANUAL_ACCESS
-				|| isset((ResolverOptions::DIRECTIVES + ResolverOptions::DNSSEC)[$name]);
-			if (in_array($name, ['enablessl', 'python', 'strictout', 'regovpnclients'], true)) {
+			$flag = in_array($name, self::FLAGS, true) || ResolverOptions::isFlag($name);
+			if ($name === 'python') {
 				$context->unsupported('DNS Resolver: ' . self::NAMES[$name] . ' is not available in 2.0.');
 				continue;
 			}
@@ -77,7 +77,7 @@ final class ResolverConverter implements SectionConverter {
 			if ($name === 'custom_options') {
 				$this->options = (string)base64_decode($value);
 			}
-			$copy = $context->target->importNode($node, true);
+			$copy = $name === 'acls' ? $this->accessList($context, $node) : $context->target->importNode($node, true);
 			if ($flag) {
 				$copy->textContent = '';
 			}
@@ -88,32 +88,111 @@ final class ResolverConverter implements SectionConverter {
 				default => 'setting "' . (self::NAMES[$name] ?? $name) . '"',
 			});
 		}
+		// 1.2 minimised query names only when the element was there; 2.0 does unless told not to.
+		if (!ImportContext::has($source, 'qname-minimisation')) {
+			$context->element($target, ResolverOptions::QNAME_OFF);
+		}
 		if ($forwarding) {
 			$this->forwarding($context, $source, $target);
 		}
 	}
 
+	/** Listen port, SSL/TLS service and local zone type depend on each other, so they are checked together. */
+	private function listener(ImportContext $context, DOMElement $source, DOMElement $target): void {
+		$added = [];
+		foreach (ImportContext::children($source) as $node) {
+			if (in_array($node->tagName, ResolverListener::ELEMENTS, true) && ($node->tagName === 'enablessl' || trim($node->textContent) !== '')) {
+				$added[] = $copy = $target->appendChild($context->target->importNode($node, true));
+				if ($node->tagName === 'enablessl') {
+					$copy->textContent = '';
+				}
+			}
+		}
+		try {
+			$document = ConfigurationDocument::parse((string)$context->target->saveXML());
+			$listener = ResolverSettings::fromDocument($document)->listener;
+			if ($listener->tls) {
+				$listener->material($document);
+			}
+		} catch (InvalidArgumentException | InvalidField | DomainException $error) {
+			foreach ($added as $node) {
+				$node->remove();
+			}
+			$context->unsupported('DNS Resolver: the listen port, SSL/TLS service and zone type settings are not applied: '
+				. rtrim($error->getMessage(), '.') . '.');
+		}
+	}
+
+	/** A pinned access list (aclid, aclname, aclaction, row/acl_network, row/mask) in the 2.0 element names. */
+	private function accessList(ImportContext $context, DOMElement $source): DOMElement {
+		$list = $context->target->createElement('acls');
+		$field = static function (DOMElement $parent, string $name, string $value) use ($context): void {
+			$parent->appendChild($context->target->createElement($name))->appendChild($context->target->createTextNode($value));
+		};
+		$name = ImportContext::text($source, 'aclname');
+		$field($list, 'id', substr(hash('sha256', "freesense-import-1.2\0acl\0" . ImportContext::text($source, 'aclid') . "\0$name"), 0, 32));
+		$field($list, 'name', ImportContext::plain($name, 80));
+		$field($list, 'action', str_replace(' ', '_', str_replace('nonlocal', 'non_local', ImportContext::text($source, 'aclaction'))));
+		$field($list, 'description', ImportContext::plain(ImportContext::text($source, 'description'), 256));
+		foreach (ImportContext::children($source, 'row') as $row) {
+			$address = ImportContext::text($row, 'acl_network');
+			$mask = ImportContext::text($row, 'mask');
+			// Unbound ignores host bits; a network that does not read stays as it is and is refused below.
+			$network = $mask === '' ? $address : "$address/$mask";
+			$entry = $list->appendChild($context->target->createElement('row'));
+			$field($entry, 'network', $mask !== '' && TunnelMath::isSubnet($network) ? TunnelMath::fix($network) : $network);
+			$field($entry, 'description', ImportContext::plain(ImportContext::text($row, 'description'), 128));
+		}
+		return $list;
+	}
+
+	/** The pinned "Network Interfaces": never more of them than 1.2 selected. Nothing selected meant all, as in 1.2. */
 	private function listeners(ImportContext $context, DOMElement $source, DOMElement $target): void {
-		$list = array_values(array_filter(explode(',', ImportContext::text($source, 'active_interface')), static fn(string $item): bool => $item !== ''));
-		$all = $list === [] || in_array('all', $list, true);
-		$lan = $all || in_array('lan', $list, true);
-		$context->element($target, 'active_interface', $lan ? 'lo0,lan' : 'lo0');
-		$other = [];
-		$interfaces = ImportContext::children($context->target->documentElement, 'interfaces')[0] ?? null;
-		foreach ($interfaces === null ? [] : ImportContext::children($interfaces) as $interface) {
-			$role = $interface->tagName;
-			if (preg_match('/\Aopt[0-9]+\z/', $role) === 1 && ImportContext::has($interface, 'enable') && ($all || in_array($role, $list, true))) {
-				$other[] = $context->interfaceName($role);
-			}
+		[$kept, $dropped] = $this->selection($context, $source, 'active_interface');
+		$context->element($target, 'active_interface', implode(',', $kept === [] ? [$dropped === [] ? ResolverInterfaces::ALL : ResolverInterfaces::LOCALHOST] : $kept));
+		if ($dropped !== [] && ImportContext::has($source, 'enable')) {
+			$context->unsupported('DNS Resolver: it does not answer on ' . implode(', ', $dropped) . ', which 2.0 cannot select.');
 		}
+	}
+
+	/** The pinned "Outgoing Network Interfaces" and strict binding. Queries must not start leaving elsewhere. */
+	private function outgoing(ImportContext $context, DOMElement $source, DOMElement $target): void {
+		[$kept, $dropped] = $this->selection($context, $source, 'outgoing_interface');
+		if ($kept !== [] && !in_array(ResolverInterfaces::ALL, $kept, true)) {
+			$context->element($target, 'outgoing_interface', implode(',', $kept));
+		}
+		if (ImportContext::has($source, 'strictout')) {
+			$context->element($target, 'strictout');
+		}
+		if ($dropped === [] || !ImportContext::has($source, 'enable')) {
+			return;
+		}
+		$kept === []
+			? $context->lost(ImportContext::ROUTING, 'DNS Resolver: queries left only through ' . implode(', ', $dropped)
+				. ', which 2.0 cannot select. In 1.2, choose other Outgoing Network Interfaces.')
+			: $context->unsupported('DNS Resolver: queries are no longer sent through ' . implode(', ', $dropped) . ', which 2.0 cannot select.');
+	}
+
+	/** @return array{list<string>,list<string>} the entries 2.0 can select, and the names of the others */
+	private function selection(ImportContext $context, DOMElement $source, string $field): array {
+		$list = array_values(array_unique(array_filter(array_map(trim(...), explode(',', ImportContext::text($source, $field))),
+			static fn(string $item): bool => $item !== '')));
+		if (in_array(ResolverInterfaces::ALL, $list, true)) {
+			return [[ResolverInterfaces::ALL], []];
+		}
+		$offered = ResolverInterfaces::choices(ConfigurationDocument::parse((string)$context->target->saveXML()));
+		$kept = $dropped = [];
 		foreach ($list as $item) {
-			if (!in_array($item, ['all', 'lan', 'lo0'], true) && preg_match('/\Aopt[0-9]+\z/', $item) !== 1) {
-				$other[] = $context->interfaceName($item);
+			$role = str_starts_with($item, '_lloc') ? substr($item, 5) : $item;
+			// A disabled interface stays selected: it contributes no address until it is enabled again, as in 1.2.
+			if (ResolverInterfaces::valid($item) && (isset($offered[$item])
+				|| ImportContext::find($context->target->documentElement, "interfaces/$role") !== null)) {
+				$kept[] = $item;
+			} else {
+				$dropped[] = $context->interfaceName($item);
 			}
 		}
-		if ($other !== [] && ImportContext::has($source, 'enable')) {
-			$context->unsupported('DNS Resolver: it answers on the LAN and the firewall itself only; clients of ' . implode(', ', array_unique($other)) . ' get no answers.');
-		}
+		return [$kept, $dropped];
 	}
 
 	/** 1.2 forwarding mode uses the System DNS servers; 2.0 keeps its forwarders in the resolver section. */
@@ -154,7 +233,7 @@ final class ResolverConverter implements SectionConverter {
 				$this->refusals($context, $message, $label);
 				return false;
 			}
-			$node->tagName === 'acls' && preg_match('/\A(?:deny|refuse)/', ImportContext::text($node, 'aclaction')) === 1
+			$node->tagName === 'acls' && preg_match('/\A(?:deny|refuse)/', ImportContext::text($node, 'action')) === 1
 				? $context->lost(ImportContext::ACCESS, "$message It refuses clients; in 1.2, rewrite or remove it.") : $context->unsupported($message);
 			return false;
 		}

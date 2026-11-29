@@ -51,7 +51,8 @@ $xml = '<freesense format="2.0"><interfaces>'
 $doc = ConfigurationDocument::parse($xml);
 $choices = IngressLinks::choices($doc);
 expectIngress($choices['ingressRoles'] === ['lan','wan','opt1','opt2']
-	&& $choices['ingressPassRoles']['inet'] === ['lan','wan','opt1']
+	// A DHCP optional interface is directly connected, as 1.2 passed on it.
+	&& $choices['ingressPassRoles']['inet'] === ['lan','wan','opt1','opt2']
 	&& $choices['ingressPassRoles']['inet6'] === $choices['ingressRoles'], 'Wrong family-specific ingress choices.');
 $base = ['enabled' => true, 'action' => 'pass', 'source' => 'any', 'destination' => 'any'];
 $lan = ['action' => 'pass', 'source' => 'any', 'destination' => 'any'];

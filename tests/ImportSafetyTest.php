@@ -25,20 +25,21 @@ $compiled = static fn(array $result): string => SavedCandidate::fromDocument(Con
 $items = static fn(array $result, string $kind = 'unsupported'): string => implode("\n", $result['report'][$kind]);
 $all = static fn(array $result): string => implode("\n", array_merge(...array_values(array_filter($result['report'], is_array(...)))));
 
-// A port forward is only enabled when the 1.2 pass rule had no condition beyond what the forward itself matches.
-$forwardOn = static fn(array $result): bool => preg_match('/^pass in quick on em0 .*to 192\.168\.1\.10 port (?:= )?443 tagged FS_WAN_RDR_/m', $compiled($result)) === 1;
-safetyCheck($forwardOn($with('<descr><![CDATA[NAT web]]></descr>', '<descr><![CDATA[NAT web]]></descr><log></log>')), 'A logged associated rule is equivalent.');
+// A forward permits by itself only with the 1.2 association "pass". Otherwise it translates and the converted rules decide,
+// so whatever restricts the associated rule keeps restricting the forwarded traffic.
+$permits = static fn(array $result): bool => str_contains($compiled($result), 'FS_WAN_RDR_');
+$result = ConfigurationImporter12::analyse($full);
+safetyCheck(!$permits($result) && str_contains($compiled($result), 'rdr on em0 inet proto tcp from any to 198.51.100.2 port 8443 -> 192.168.1.10 port 443'),
+	'An associated forward translates and leaves the decision to its rule.');
 $mark = '<associated-rule-id><![CDATA[nat_web]]></associated-rule-id>';
-foreach (['<tagged>trusted</tagged>', '<tagged>trusted</tagged><nottagged></nottagged>', '<tag>web</tag>', '<icmptype>echoreq</icmptype>',
-	'<floating>yes</floating>', '<floating>yes</floating><quick>yes</quick><direction>out</direction>'] as $condition) {
-	$result = $with($mark, $mark . $condition);
-	safetyCheck(!$forwardOn($result) && str_contains($all($result), 'Port forward 1 "Web"') && str_contains($all($result), 'DISABLED'),
-		"The forward is open although its 1.2 rule had $condition:\n" . $all($result));
+foreach (['<tagged>trusted</tagged>', '<tag>web</tag>', '<floating>yes</floating><quick>yes</quick><direction>out</direction>', '<disabled></disabled>'] as $condition) {
+	safetyCheck(!$permits($with($mark, $mark . $condition)), "The forward is open although its 1.2 rule had $condition.");
 }
-$result = $with('<source><any></any></source>
-			<destination><address>192.168.1.10</address><port>443</port></destination>', '<source><any></any><mystery>1</mystery></source>
-			<destination><address>192.168.1.10</address><port>443</port></destination>');
-safetyCheck(!$forwardOn($result), 'An unknown condition in the source keeps the forward off.');
+$passLines = static fn(array $result): array => array_values(preg_grep('/^pass in .*to 192\.168\.1\.10 port (?:= )?443 /m', explode("\n", $compiled($result))));
+safetyCheck($passLines($with($mark, $mark . '<disabled></disabled>')) === [], 'A disabled associated rule passes nothing.');
+$tagged = $passLines($with($mark, $mark . '<tagged>trusted</tagged>'));
+safetyCheck($tagged !== [] && array_all($tagged, static fn(string $line): bool => str_contains($line, 'trusted') || str_contains($line, 'FS_T_')),
+	"The tag condition stays on the rule:\n" . implode("\n", $tagged));
 
 // A policy routed pass rule is never left out, whether its record or the compiled policy refuses it.
 foreach (['<ipprotocol>inet6</ipprotocol><gateway>WANGW</gateway>' => 'compiled', '<gateway>WANGW</gateway><tag>bad tag!</tag>' => 'record'] as $extra => $how) {
@@ -48,13 +49,13 @@ foreach (['<ipprotocol>inet6</ipprotocol><gateway>WANGW</gateway>' => 'compiled'
 }
 
 // A rule that cannot be kept but sets a tag a block tests, or a translation exception, is not left out either.
-$producer = '<rule><type>match</type><floating>yes</floating><interface>wan</interface><os>Linux</os><tag>deny</tag><source><any/></source><destination><any/></destination><descr>Mark</descr></rule>';
+$producer = '<rule><type>match</type><floating>yes</floating><interface>wan</interface><mystery>1</mystery><tag>deny</tag><source><any/></source><destination><any/></destination><descr>Mark</descr></rule>';
 foreach (['<type>block</type><tagged>deny</tagged>' => true, '<type>pass</type><tagged>deny</tagged><nottagged></nottagged>' => true,
 	'<type>pass</type><tagged>deny</tagged>' => false, '<type>block</type><tagged>deny</tagged><disabled></disabled>' => false] as $consumer => $needed) {
 	$result = $with('<filter>', "<filter>$producer<rule>$consumer<interface>lan</interface><source><any/></source><destination><any/></destination></rule>");
 	safetyCheck(str_contains($items($result, 'required'), 'Mark') === $needed, "Tag consumer $consumer:\n" . $all($result));
 }
-$result = $with('<mode>hybrid</mode>', '<mode>hybrid</mode><rule><interface>wan</interface><nonat></nonat><ipprotocol>inet6</ipprotocol>'
+$result = $with('<mode>hybrid</mode>', '<mode>hybrid</mode><rule><interface>wan</interface><nonat></nonat><protocol>etherip</protocol>'
 	. '<source><any></any></source><destination><any></any></destination><descr>Keep addresses</descr></rule>');
 safetyCheck(str_contains($items($result, 'required'), 'Keep addresses'), "A lost no-NAT exception may be skipped:\n" . $items($result));
 
@@ -121,14 +122,27 @@ safetyCheck($locked($lan('block', '<any/>') . $lan('pass', '<any/>')), 'An earli
 // Restrictions of the LAN DHCP server and the resolver are not left out quietly.
 $dhcp = static fn(string $extra): array => $with('<dhcpd>
 		<lan>', "<dhcpd>\n\t\t<lan>$extra");
-foreach (['<mac_deny>00:11:22</mac_deny>', '<mac_allow>00:11:22</mac_allow>'] as $filter) {
+foreach (['<mac_deny>nonsense</mac_deny>', '<mac_allow>00:11:22,zz</mac_allow>'] as $filter) {
 	safetyCheck(str_contains($items($dhcp($filter), 'required'), 'mac_'), "The MAC filter may be skipped:\n" . $all($dhcp($filter)));
 }
 safetyCheck($dhcp('<denyunknown>disabled</denyunknown>')['report']['required'] === [], '"Allow all clients" restricts nothing.');
+$filtered = $dhcp('<mac_deny>00:11:22</mac_deny><denyunknown>class</denyunknown>');
+safetyCheck($filtered['report']['required'] === [] && str_contains($filtered['xml'], '<mac_deny>00:11:22</mac_deny>')
+	&& str_contains($filtered['xml'], '<denyunknown>class</denyunknown>'), 'The restrictions are carried over:
+' . $all($filtered));
 $servers = implode('', array_map(static fn(int $i): string => "<dnsserver>192.0.2.$i</dnsserver>", range(1, 5)));
 safetyCheck(str_contains($items($dhcp($servers)), '192.0.2.5'), "A fifth DNS server is dropped silently:\n" . $all($dhcp($servers)));
 $custom = static fn(string $options): array => $with('<aliases>', '<unbound><enable></enable><custom_options>' . base64_encode($options) . '</custom_options></unbound><aliases>');
-safetyCheck(str_contains($items($custom("server:\naccess-control: 192.168.2.0/24 refuse\n"), 'required'), 'Custom options'), 'Refused clients are not skipped.');
-safetyCheck($custom("server:\nprivate-domain: \"lab.test\"\n")['report']['required'] === [], 'Other custom options can be left out.');
+$kept = $custom("server:
+access-control: 192.168.2.0/24 refuse
+");
+safetyCheck($kept['report']['required'] === [] && str_contains($kept['xml'], '<custom_options>'), 'Accepted custom options are carried over.');
+safetyCheck(str_contains($items($custom("server:
+access-control: 192.168.2.0/24 refuse
+include: /tmp/x
+"), 'required'), 'Custom options'), 'Refused clients are not skipped.');
+safetyCheck($custom("server:
+include: /tmp/x
+")['report']['required'] === [], 'Other custom options can be left out.');
 
 echo "The import never widens what 1.2 allowed.\n";

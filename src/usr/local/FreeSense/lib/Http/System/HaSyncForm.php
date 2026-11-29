@@ -16,6 +16,7 @@ use FreeSense\System\Ha\HaSyncApplier;
 use FreeSense\System\Ha\HaSyncReceiver;
 use FreeSense\System\Ha\HaSyncService;
 use FreeSense\System\Ha\HaSyncSettings;
+use FreeSense\System\Ha\HaStandbyWatch;
 use FreeSense\System\Ha\PfsyncService;
 use FreeSense\System\Ha\SyncSections;
 use FreeSense\Validation\InvalidField;
@@ -24,26 +25,29 @@ use InvalidArgumentException;
 /**
  * System > High Availability Sync commands. Save, Test connection and Sync now are the operator's (grant `page-system-hasync`);
  * Apply is what the other node calls to deliver its configuration (grant `system-xmlrpc-ha-sync`) and works only for the
- * allowlisted sections of SyncSections. The network is used only outside the configuration lock.
+ * allowlisted sections of SyncSections; Confirm is its second call after a new firewall policy, which keeps that policy.
+ * The network is used only outside the configuration lock.
  */
 enum HaSyncForm: string implements SystemCommand {
 	case Save = 'saveHaSyncSettings';
 	case Test = 'testHaSyncConnection';
 	case Sync = 'runHaSync';
 	case Apply = 'applyHaSyncPayload';
+	case Confirm = 'confirmHaSync';
 
 	public const string PAGE = '/system/high-availability';
 	public const string PATH = '/api/v1' . self::PAGE;
 	public const string RECEIVE_PATH = HaSyncService::RECEIVE_PATH;
+	public const string CONFIRM_PATH = HaSyncService::CONFIRM_PATH;
 
 	public function path(): string {
 		return self::PATH . match ($this) {
-			self::Save => '', self::Test => '/test', self::Sync => '/sync', self::Apply => '/apply',
+			self::Save => '', self::Test => '/test', self::Sync => '/sync', self::Apply => '/apply', self::Confirm => '/apply/confirm',
 		};
 	}
 
 	public function permission(): ApiPermission {
-		return $this === self::Apply ? ApiPermission::ApplyHaSync : ApiPermission::EditHaSync;
+		return $this === self::Apply || $this === self::Confirm ? ApiPermission::ApplyHaSync : ApiPermission::EditHaSync;
 	}
 
 	/** The assigned interface roles pfsync may use, in the pinned order; none when the document is not known. */
@@ -57,6 +61,7 @@ enum HaSyncForm: string implements SystemCommand {
 			self::Test, self::Sync => ['revision' => ['type' => 'revision', 'required' => true]],
 			self::Apply => ['payload' => ['type' => 'string', 'required' => true, 'label' => 'Configuration data', 'minBytes' => 2, 'maxBytes' => HaSyncService::PAYLOAD_BYTES],
 				'dryrun' => ['type' => 'boolean', 'required' => true, 'label' => 'Check only']],
+			self::Confirm => ['sha' => ['type' => 'revision', 'required' => true]],
 		};
 		$schema = ['encoding' => 'json', 'method' => 'PUT', 'path' => $this->path(), 'fields' => $fields];
 		if ($this === self::Sync) {
@@ -84,19 +89,20 @@ enum HaSyncForm: string implements SystemCommand {
 			'password' => $text('Remote system password', HaSyncSettings::MAX_PASSWORD) + ['sensitive' => true],
 			'adminsync' => $flag('Synchronize admin'),
 		];
-		foreach (SyncSections::standard()->built() as $name => $section) {
+		foreach (SyncSections::standard()->all() as $name => $section) {
 			$fields[$name] = $flag('Synchronize ' . $section->label);
 		}
 		return $fields;
 	}
 
 	public function execute(ConfigurationStore $store, array $values, callable $authorize, ?HaSyncService $service = null, ?PfsyncService $pfsync = null,
-		?HaSyncApplier $applier = null): array {
+		?HaSyncApplier $applier = null, ?HaStandbyWatch $watch = null): array {
 		try {
 			return match ($this) {
 				self::Save => $this->save($store, $values, $authorize, $pfsync ?? PfsyncService::standard()),
-				self::Test, self::Sync => $this->send($store, $values, $authorize, $service ?? HaSyncService::standard()),
+				self::Test, self::Sync => $this->send($store, $values, $authorize, $service ?? HaSyncService::standard($store)),
 				self::Apply => $this->apply($store, $values, $authorize, $applier),
+				self::Confirm => $this->confirm($store, $values, $authorize, $watch ?? HaStandbyWatch::standard($store)),
 			};
 		} catch (FormError $error) {
 			throw $error;
@@ -144,6 +150,12 @@ enum HaSyncForm: string implements SystemCommand {
 			throw new FormError(409, 'revision_conflict', 'The high availability settings changed. Refresh before sending.');
 		}
 		return $this === self::Test ? $service->test($document) : $service->sync($document);
+	}
+
+	/** @return array<string,mixed> */
+	private function confirm(ConfigurationStore $store, array $values, callable $authorize, HaStandbyWatch $watch): array {
+		$authorize($store->document());
+		return ['confirmed' => $watch->confirm($values['sha'])];
 	}
 
 	/** @return array<string,mixed> */

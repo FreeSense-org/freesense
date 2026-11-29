@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace FreeSense\Firewall;
 
 use DOMDocument;
+use FreeSense\Network\Interfaces\ApplianceTopology;
 use FreeSense\Network\Interfaces\InterfaceBinding;
 use FreeSense\Network\IpLiteral;
 use FreeSense\Network\Interfaces\InterfaceGroups;
@@ -39,11 +40,13 @@ final readonly class IngressLinks {
 			return [];
 		}
 		$result = [];
+		// A single-interface appliance has no second path a reply could take: its rules need neither reply-to nor a lease.
+		$single = ApplianceTopology::of($doc)->single;
 		foreach ($bindings as $role => $binding) {
 			$link = ['device' => $binding->device];
 			foreach (RuleFamily::cases() as $family) {
 				try {
-					$link[$family->value] = self::gateway($role, $binding, $family);
+					$link[$family->value] = $single ? null : self::gateway($role, $binding, $family);
 				} catch (InvalidArgumentException) {
 					$link[$family->value] = false;
 				}
@@ -62,6 +65,9 @@ final readonly class IngressLinks {
 
 	/** The saved, uniquely assigned DHCP uplink. Editing never consults native lease state. */
 	public static function managedDhcpWan(DOMDocument $doc): ?string {
+		if (ApplianceTopology::of($doc)->single) {
+			return null;
+		}
 		try {
 			$settings = WanAddress::validatedSettings($doc);
 			return $settings !== null && $settings[1] === 'dhcp' ? $settings[0] : null;
@@ -76,8 +82,8 @@ final readonly class IngressLinks {
 		$address = $binding->field($v4 ? 'ipaddr' : 'ipaddrv6');
 		$other = $binding->field($v4 ? 'gateway' : 'gatewayv6');
 		$mode = strtolower(trim($address ?? ''));
-		if ($v4 && $role === 'lan' && $mode === 'dhcp' && $gateway === null && $other === null) {
-			// A DHCP-addressed internal LAN delegates the default route to WAN.
+		if ($v4 && $role !== 'wan' && $mode === 'dhcp' && $gateway === null && $other === null) {
+			// A DHCP LAN or optional interface is directly connected; its replies follow the routing table.
 			return null;
 		}
 		if (!$v4 && $role !== 'wan' && $mode === 'track6' && ($gateway ?? '') === '' && ($other ?? '') === '') {

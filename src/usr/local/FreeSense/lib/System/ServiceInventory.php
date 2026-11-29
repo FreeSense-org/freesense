@@ -16,8 +16,16 @@ final readonly class ServiceInventory {
 		'kea6' => ['DHCPv6 Server', 'Kea DHCPv6 service', '/usr/local/sbin/freesense-kea6'],
 		'dhcrelay' => ['DHCP Relay', 'DHCP and DHCPv6 relay (dhcrelay)', '/usr/local/sbin/freesense-dhcp-relay'],
 		'resolver' => ['DNS Resolver', 'Unbound DNS resolver', '/usr/local/sbin/freesense-resolver'],
+		'dns-forwarder' => ['DNS Forwarder', 'dnsmasq DNS forwarder', '/usr/local/sbin/freesense-dns-forwarder'],
+		'upnp' => ['UPnP IGD & PCP', 'UPnP daemon (miniupnpd)', '/usr/local/sbin/freesense-upnp'],
+		'igmpproxy' => ['IGMP Proxy', 'IGMP proxy (igmpproxy)', '/usr/local/sbin/freesense-igmpproxy'],
+		'snmp' => ['SNMP', 'SNMP daemon (bsnmpd)', '/usr/local/sbin/freesense-snmp'],
+		'captiveportal' => ['Captive Portal', 'Captive portal listeners', '/usr/local/sbin/freesense-portal'],
 		'filterlog' => ['Firewall Logs', 'Firewall log collector', '/usr/local/sbin/freesense-filterlog'],
 	];
+
+	/** The word each of these owners names itself by in its status line. */
+	private const array OWNED = ['upnp' => 'UPnP', 'igmpproxy' => 'IGMP proxy', 'snmp' => 'SNMP', 'captiveportal' => 'Captive portal'];
 
 	private ?Closure $read;
 
@@ -75,9 +83,19 @@ final readonly class ServiceInventory {
 				default => 'unavailable',
 			},
 			'dhcrelay' => str_contains($output, 'relay running.') ? 'running' : (str_contains($output, 'relay stopped.') ? 'stopped' : 'unavailable'),
+			'dns-forwarder' => match ([$result->exitCode, $output]) {
+				[0, 'DNS Forwarder running.'] => 'running',
+				[0, 'DNS Forwarder stopped.'] => 'stopped',
+				default => 'unavailable',
+			},
 			'resolver' => match ([$result->exitCode, $output]) {
 				[0, 'Resolver running.'] => 'running',
 				[0, 'Resolver stopped.'] => 'stopped',
+				default => 'unavailable',
+			},
+			'upnp', 'igmpproxy', 'snmp', 'captiveportal' => match ([$result->exitCode, $output]) {
+				[0, self::OWNED[$id] . ' running.'] => 'running',
+				[1, self::OWNED[$id] . ' stopped.'] => 'stopped',
 				default => 'unavailable',
 			},
 			'filterlog' => match ([$result->exitCode, json_decode($output, true, flags: JSON_THROW_ON_ERROR)['state'] ?? null]) {

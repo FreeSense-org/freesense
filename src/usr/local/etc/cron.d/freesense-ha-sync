@@ -1,0 +1,2 @@
+# High availability configuration sync: send changes to the other node and guard a received firewall policy.
+* * * * * root /usr/local/sbin/freesense-ha-sync run >/dev/null

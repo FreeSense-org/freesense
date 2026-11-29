@@ -17,6 +17,8 @@ use FreeSense\Firewall\Nat\OutboundNat;
 use FreeSense\Firewall\Activation\PolicyPreview;
 use FreeSense\Firewall\PolicyRule;
 use FreeSense\Firewall\RuleListJson;
+use FreeSense\Firewall\Schedules\Schedules;
+use FreeSense\Firewall\Shaper\ShaperReferences;
 
 /* Expose draft edits to authorized clients through the same owners as the local administrator CLI. */
 enum FirewallForm: string implements SystemCommand {
@@ -53,6 +55,9 @@ enum FirewallForm: string implements SystemCommand {
 				// Rule writers need the names they can reference. Membership belongs to the aliases page.
 				$fields[$key]['aliasNames'] = AliasCatalog::Addresses->names($document);
 				$fields[$key]['portAliasNames'] = AliasCatalog::Ports->names($document);
+				$fields[$key]['scheduleNames'] = array_map(strval(...), array_keys(Schedules::entries($document)));
+				$fields[$key]['queueNames'] = array_map(strval(...), array_keys(ShaperReferences::queueNames($document)));
+				$fields[$key]['limiterNames'] = (object)ShaperReferences::limiterKinds($document);
 				$fields[$key]['virtualIps'] = array_values(\FreeSense\Network\VirtualIp\VirtualIps::choices($document));
 				$choices = MulticastLinks::choices($document);
 				$fields[$key]['internalRoles'] = $choices['roles'];

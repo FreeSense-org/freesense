@@ -6,7 +6,7 @@ use FreeSense\Config\ConfigurationImporter12;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Config\Import\ImportedConfiguration;
 use FreeSense\Config\Import\ImportRefused;
-use FreeSense\Dhcp\LanSettings;
+use FreeSense\Dhcp\ScopeSettings;
 use FreeSense\Dns\ResolverSettings;
 use FreeSense\Firewall\Activation\ActivationJournal;
 use FreeSense\Firewall\Activation\BootGuard;
@@ -180,19 +180,34 @@ $listed = static function (array $result, string ...$words): void {
 	}
 };
 
-// A scheduled rule is listed and never becomes an always active rule.
+// With its schedule the rule keeps it: it is loaded inside the window only (2026-11-30 is a Monday).
+$timed = $variant('<descr><![CDATA[Default allow LAN to any rule]]></descr>', '<descr><![CDATA[Office hours]]></descr><sched>office</sched>');
+$timed = ConfigurationImporter12::analyse(str_replace('</freesense>', '<schedules><schedule><name>office</name><timerange><position>1</position>'
+	. '<hour>8:00-17:00</hour></timerange></schedule></schedules></freesense>', str_replace('<descr><![CDATA[Default allow LAN to any rule]]></descr>',
+	'<descr><![CDATA[Office hours]]></descr><sched>office</sched>', $full)));
+checkImport($timed['report']['unsupported'] === [] && str_contains($timed['xml'], 'sched="office"') && str_contains($timed['xml'], '<name>office</name>'),
+	'The scheduled rule and its schedule are imported: ' . implode(' ', $timed['report']['unsupported']));
+foreach (['2026-11-30 12:00 UTC' => true, '2026-11-30 22:00 UTC' => false] as $when => $open) {
+	$text = SavedCandidate::fromDocument(ConfigurationDocument::parse($timed['xml']), observe: static fn(DOMDocument $doc): WanLease => WanLease::observation(
+		"lease {\n  interface \"em0\";\n  fixed-address 198.18.0.2;\n  option subnet-mask 255.255.255.0;\n  option routers 198.18.0.1;\n"
+		. "  expire 4 2099/01/01 00:00:00;\n}\n", 'em0', '198.18.0.2', 24, '198.18.0.1', time()),
+		lookup: static fn(array $names): array => array_fill_keys($names, [4 => ['192.0.2.80'], 6 => []]), now: strtotime($when))->text;
+	checkImport(str_contains($text, 'descr=Office hours') === $open, "The imported schedule at $when.");
+}
+
+// A scheduled rule without its schedule is listed and never becomes an always active rule.
 $scheduled = $variant('<descr><![CDATA[Default allow LAN to any rule]]></descr>', '<descr><![CDATA[Office hours]]></descr><sched>office</sched>');
 $listed($scheduled, 'Office hours', 'schedule');
 checkImport(!str_contains(compiled($scheduled['xml']), 'pass in quick on em1 inet from (em1:network) to any'), 'The scheduled rule is not active.');
 // Block rules that cannot be kept are called out.
-$blocked = $variant('<log></log>', '<os>Linux</os>');
-$listed($blocked, 'No SMTP', 'It is a BLOCK rule', 'fingerprint');
+$blocked = $variant('<log></log>', '<mystery>1</mystery>');
+$listed($blocked, 'No SMTP', 'It is a BLOCK rule', 'mystery');
 checkImport(!str_contains(compiled($blocked['xml']), 'port 25'), 'Neither address family of a refused rule is imported.');
-foreach (['<max-src-states>5</max-src-states>' => 'limits states per source', '<statetype><![CDATA[synproxy state]]></statetype>' => 'synproxy',
-	'<allowopts></allowopts>' => 'IP options', '<dnpipe>slow</dnpipe>' => 'limiter',
-	'<mystery>1</mystery>' => 'mystery'] as $element => $word) {
-	$listed($variant('<tracker>0100000101</tracker>', $element), $word);
-}
+$listed($variant('<tracker>0100000101</tracker>', '<mystery>1</mystery>'), 'mystery');
+// A queue or limiter that does not exist leaves the rule as it is, without shaping, and says so.
+$unshaped = $variant('<tracker>0100000101</tracker>', '<defaultqueue>slow</defaultqueue><dnpipe>slow</dnpipe>');
+checkImport($unshaped['report']['unsupported'] === [] && str_contains(implode(' ', $unshaped['report']['notes']), 'no longer uses the queue or limiter slow'),
+	'Missing shaper names: ' . implode(' | ', $unshaped['report']['notes']));
 // Empty option elements, as 1.2 writes them, change nothing.
 checkImport($variant('<tracker>0100000101</tracker>', '<os></os><dscp></dscp><sched></sched><gateway></gateway>')['report']['unsupported'] === [], 'Empty options.');
 // An alias that cannot be converted is listed, and so is every rule that needs one.
@@ -200,12 +215,13 @@ $url = $variant("<type>host</type>
 			<address>192.168.1.10 192.168.1.11</address>", "<type>urltable</type>
 			<url>ftp://example.org/list</url>");
 $listed($url, 'Alias "web_servers"', 'Enter http or https URLs', 'which was not imported');
-// A port forward whose permit is gone is kept disabled: an enabled 2.0 forward always permits its traffic.
+// Only the association "pass" makes a forward permit by itself; any other forward translates and the rules decide, as in 1.2.
 $unpermitted = $variant("<associated-rule-id><![CDATA[nat_web]]></associated-rule-id>\n\t\t\t<descr><![CDATA[Web]]></descr>", '<descr><![CDATA[Web]]></descr>');
-$listed($unpermitted, 'Port forward 1 "Web"', 'DISABLED');
-checkImport(!str_contains(compiled($unpermitted['xml']), 'rdr on'), 'The forward is not active.');
-$narrowed = $variant('<destination><address>192.168.1.10</address><port>443</port></destination>', '<destination><address>192.168.1.11</address><port>443</port></destination>');
-$listed($narrowed, 'DISABLED');
+checkImport($unpermitted['report']['unsupported'] === [] && str_contains(compiled($unpermitted['xml']), 'rdr on em0')
+	&& !str_contains(compiled($unpermitted['xml']), 'FS_WAN_RDR_'), 'The forward translates and permits nothing.');
+$passing = $variant("<associated-rule-id><![CDATA[nat_web]]></associated-rule-id>\n\t\t\t<descr><![CDATA[Web]]></descr>",
+	"<associated-rule-id>pass</associated-rule-id>\n\t\t\t<descr><![CDATA[Web]]></descr>");
+checkImport(str_contains(compiled($passing['xml']), 'FS_WAN_RDR_'), 'A "pass" forward permits what it translates.');
 // Whole sections without a counterpart are listed entry by entry.
 $extra = $variant('<aliases>', '<vlans><vlan><if>em2</if><tag>10</tag><vlanif>em2.10</vlanif></vlan></vlans>'
 	. '<virtualip><vip><mode>carp</mode><subnet>192.168.1.254</subnet></vip></virtualip><schedules><schedule><name>office</name></schedule></schedules>'
@@ -248,15 +264,26 @@ try {
 
 // A block rule can never be left out: the operator has to change it in 1.2.
 try {
-	ConfigurationImporter12::import(str_replace('<log></log>', '<os>Linux</os>', $full), true);
+	ConfigurationImporter12::import(str_replace('<log></log>', '<mystery>1</mystery>', $full), true);
 	throw new RuntimeException('A block rule must not be dropped.');
 } catch (ImportRefused $refused) {
 	checkImport($refused->report['required'] !== [] && str_contains($refused->getMessage(), '1.2 configuration'), 'The refusal says what to change.');
 }
-foreach (['<captiveportal><zone><zone>guests</zone><enable></enable></zone></captiveportal>', '<nat_extra/>'] as $number => $extraSection) {
+// A Captive Portal zone is imported; one that filters an interface the import does not have must be fixed first.
+foreach (['<captiveportal><guests><zoneid>2</zoneid><interface>opt9</interface><enable></enable></guests></captiveportal>', '<nat_extra/>'] as $number => $extraSection) {
 	$candidate = $variant('<aliases>', $extraSection . '<aliases>');
-	checkImport(($candidate['report']['required'] !== []) === ($number === 0), 'Only the enabled portal must be fixed.');
+	checkImport(($candidate['report']['required'] !== []) === ($number === 0), 'Only a portal that would stop filtering must be fixed.');
 }
+$portal = '<captiveportal><guests><zoneid>2</zoneid><interface>lan</interface><enable></enable><auth_method>authserver</auth_method><auth_server>Local Auth - Local Database</auth_server>'
+	. '<page><htmltext>' . base64_encode('<?php echo 1; ?>') . '</htmltext></page><passthrumac><action>block</action><mac>zz</mac></passthrumac>'
+	. '<allowedip><ip>198.51.100.1</ip><sn>32</sn><dir>both</dir><descr></descr></allowedip></guests></captiveportal>'
+	. '<voucher><guests><charset>abcdef</charset><roll><zone>guests</zone><number>1</number><minutes>5</minutes><count>3</count><used>AA==</used></roll></guests></voucher>';
+$candidate = $variant('<aliases>', $portal . '<aliases>');
+checkImport(count($candidate['report']['required']) === 1 && str_contains($candidate['report']['required'][0], 'blocked entry'), 'An unusable block entry must be fixed: '
+	. implode(' | ', $candidate['report']['required']));
+$candidate = $variant('<aliases>', str_replace('<mac>zz</mac>', '<mac>02:00:00:00:00:09</mac>', $portal) . '<aliases>');
+checkImport($candidate['report']['required'] === [] && str_contains($candidate['xml'], '<captiveportal><guests><zoneid>2</zoneid>')
+	&& str_contains($candidate['xml'], '<used>AA==</used>') && str_contains(implode(' ', $candidate['report']['warnings']), 'PHP'), 'The portal is imported.');
 // Installed packages warn and never stop the import.
 $packaged = ConfigurationImporter12::import(str_replace('<aliases>', '<installedpackages><package><name>pfBlockerNG</name></package></installedpackages><aliases>', $full));
 checkImport($packaged['report']['unsupported'] === [] && str_contains(implode(' ', $packaged['report']['warnings']), 'pfBlockerNG'), 'Packages warn.');
@@ -292,7 +319,7 @@ checkImport($seconds < 60, "A large import took $seconds seconds.");
 fwrite(STDOUT, sprintf("600 rules, 200 aliases: import and compile %.2f s, %d KiB of PF.\n", $seconds, strlen($bulkText) >> 10));
 
 // Refused by default with the report; the operator may continue without the listed items.
-$broken = str_replace('<tracker>0100000101</tracker>', '<os>Linux</os>', $full);
+$broken = str_replace('<tracker>0100000101</tracker>', '<mystery>1</mystery>', $full);
 try {
 	ConfigurationImporter12::import($broken);
 	throw new RuntimeException('An import with unsupported settings must be refused by default.');
@@ -303,22 +330,25 @@ checkImport(ConfigurationImporter12::import($broken, true)['report']['unsupporte
 
 // No management access is never accepted, whatever the operator says.
 refuses(fn() => ConfigurationImporter12::forAppliance(preg_replace('~<bcrypt-hash>[^<]*</bcrypt-hash>~', '', $full), true), 'No administrator password.');
-refuses(fn() => ConfigurationImporter12::forAppliance(str_replace('<ipaddr>192.168.1.1</ipaddr>', '<ipaddr>dhcp</ipaddr>', $full), true), 'No static LAN.');
+refuses(fn() => ConfigurationImporter12::forAppliance(str_replace('<ipaddr>192.168.1.1</ipaddr>', '<ipaddr>none</ipaddr>', $full), true), 'No LAN address.');
 checkImport(ConfigurationImporter12::forAppliance($full)['report']['unsupported'] === [], 'The full fixture can replace an appliance.');
 
 // The resolver and the DHCP server refuse a section with one unknown element: convert what they know, list the rest.
 $services = $variant('<aliases>', '<unbound><enable></enable><active_interface>all</active_interface><outgoing_interface>all</outgoing_interface>'
-	. '<port></port><custom_options>c2VydmVyOg==</custom_options><sslcertref>abc</sslcertref><dnssec></dnssec><forwarding></forwarding><python_order>pre_validator</python_order>'
+	. '<port></port><custom_options>' . base64_encode('include: /etc/passwd') . '</custom_options><sslcertref>abc</sslcertref><dnssec></dnssec><forwarding></forwarding><python_order>pre_validator</python_order>'
 	. '<hosts><host>nas</host><domain>lab.test</domain><ip>192.168.1.20</ip><descr></descr><aliases></aliases></hosts></unbound><aliases>');
-$listed($services, 'Custom options', 'forwarding mode has no fixed DNS server', 'GUEST');
+$listed($services, 'Custom options', 'forwarding mode has no fixed DNS server');
 $resolver = ResolverSettings::fromDocument(ConfigurationDocument::parse($services['xml']));
-checkImport($resolver->enabled && $resolver->listen === 'lo0,lan' && $resolver->dnssec && count($resolver->hosts) > 0, 'The resolver reads the converted section.');
+checkImport($resolver->enabled && $resolver->listen === ['all'] && $resolver->outgoing === ['all'] && $resolver->dnssec && count($resolver->hosts) > 0, 'The resolver reads the converted section.');
+// 1.2 ran without query name minimisation unless its element was there; the import keeps either.
+$minimised = static fn(array $result): bool => \FreeSense\Dns\ResolverOptions::snapshot(ConfigurationDocument::parse($result['xml']))['qname-minimisation'];
+checkImport(!$minimised($services), 'A 1.2 resolver without the element stays without minimisation.');
+checkImport($minimised($variant('<aliases>', '<unbound><enable></enable><qname-minimisation></qname-minimisation></unbound><aliases>')), 'A 1.2 choice is kept.');
 $dhcp = $variant("<to>192.168.1.199</to>\n\t\t\t</range>", '<to>192.168.1.199</to></range><ntpserver>192.0.2.5</ntpserver><winsserver></winsserver>'
 	. '<staticmap><mac>00:11:22:33:44:55</mac><ipaddr>192.168.1.50</ipaddr><hostname>printer</hostname><descr>Printer</descr></staticmap>');
-$listed($dhcp, 'ntpserver');
-$lan = LanSettings::fromDocument(ConfigurationDocument::parse($dhcp['xml']));
+$lan = ScopeSettings::fromDocument(ConfigurationDocument::parse($dhcp['xml']), 'lan');
 checkImport($lan->enabled && count($lan->reservations) === 1 && array_values($lan->reservations)[0]->address === '192.168.1.50', 'The static mapping is converted.');
-checkImport(count($dhcp['report']['unsupported']) === 1, 'Only the NTP option is listed: ' . implode(' | ', $dhcp['report']['unsupported']));
+checkImport($dhcp['report']['unsupported'] === [] && ($lan->options['ntp'] ?? null) === ['192.0.2.5'], 'The NTP option is imported: ' . implode(' | ', $dhcp['report']['unsupported']));
 
 // A custom WebUI port is kept.
 checkImport(str_contains($variant('<protocol>https</protocol>', '<protocol>https</protocol><port>8444</port>')['xml'], '<lan_webui><port>8444</port></lan_webui>'), 'WebUI port.');

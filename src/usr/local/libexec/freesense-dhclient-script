@@ -1,0 +1,7 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# dhclient script of a DHCP interface that must not take the default route (Network/Interfaces/DhcpDefaultRoute): the stock
+# script applies the address and static routes, without routers, classless routes, domain or name servers. Named by the
+# `script` statement of that interface's dhclient.conf.
+unset new_routers new_classless_routes old_classless_routes new_domain_name new_domain_name_servers new_domain_search
+exec /sbin/dhclient-script "$@"

@@ -1,0 +1,2 @@
+# Connection rate limits of firewall rules: unblock sources that have been in the virusprot table for an hour (1.2).
+0 * * * * root /sbin/pfctl -t virusprot -T expire 3600 >/dev/null 2>&1

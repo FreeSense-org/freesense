@@ -110,7 +110,8 @@ final readonly class GatewayRuleRoutes {
 				$id = $row['gateway'];
 				if (!$row['enabled'] && ($existing[$row['id']]['gateway'] ?? null) === $id) continue;
 				$individual ??= self::individualChoices($store,$doc);
-				if (($individual[$id]['family'] ?? null) !== ($row['family'] ?? 'inet')) {
+				// A NAT64 rule leaves as IPv4, so its gateway is an IPv4 one (1.2).
+				if (($individual[$id]['family'] ?? null) !== self::egressFamily($row)) {
 					throw new InvalidArgumentException('Select an independently approved gateway of the rule address family.');
 				}
 				continue;
@@ -123,11 +124,15 @@ final readonly class GatewayRuleRoutes {
 				$approval = (new GatewayGroupJournal($store->directory))->read()['approved'];
 				$choices = self::choices($approval);
 			}
-			if (($choices[$id]['family'] ?? null) !== ($row['family'] ?? 'inet')) {
+			if (($choices[$id]['family'] ?? null) !== self::egressFamily($row)) {
 				throw new InvalidArgumentException('Select an approved gateway group from the same address family.');
 			}
 			self::requireSupportedRecovery($approval->groups[$id]->keepFailoverStates);
 		}
+	}
+
+	private static function egressFamily(array $row): string {
+		return isset($row['nat64']) ? 'inet' : ($row['family'] ?? 'inet');
 	}
 
 	public static function observer(ConfigurationStore $store): Closure {

@@ -18,10 +18,10 @@ use FreeSense\Validation\InvalidField;
 use InvalidArgumentException;
 
 /**
- * System > Routing > Gateways: edit the monitor settings of a built-in dynamic gateway (WAN_DHCP6, OPT1_SLAAC, WAN_6RD, ...), as the
- * pinned system_gateways_edit.php did for dynamic gateways (address and interface come from the interface; monitor, thresholds,
- * timing, flags and description are editable). Stored as the 1.2 `gateway_item` (DynamicGatewaySettings). The monitor follows
- * at its next refresh; nothing needs an apply.
+ * System > Routing > Gateways: edit the monitor settings of a built-in gateway (the WAN's own static one, WAN_DHCP6, OPT1_SLAAC,
+ * WAN_6RD, ...), as the pinned system_gateways_edit.php did for these gateways (address and interface come from the interface;
+ * monitor, thresholds, timing, flags and description are editable). Stored as the 1.2 `gateway_item` (DynamicGatewaySettings).
+ * The monitor follows at its next refresh; nothing needs an apply.
  */
 enum DynamicGatewayForm: string implements SystemCommand {
 	case Save = 'saveDynamicGateway';
@@ -55,19 +55,23 @@ enum DynamicGatewayForm: string implements SystemCommand {
 				}
 				$gateway = null;
 				foreach (RoutingLinks::fromDocument($doc)->defaults as $row) {
-					if (($row['dynamic'] ?? false) === true && $row['name'] === $values['name']) {
+					if ($row['name'] === $values['name']) {
 						$gateway = $row;
 					}
 				}
 				if ($gateway === null) {
-					throw new InvalidField('name', 'Choose a dynamic gateway that is present now.');
+					throw new InvalidField('name', 'Choose a built-in gateway that is present now.');
 				}
 				$description = trim((string)($values['description'] ?? ''));
 				if (preg_match('/[\x00-\x1f\x7f]/', $description) === 1) {
 					throw new InvalidField('description', 'Control characters are not allowed.');
 				}
 				$settings = GatewayMonitorSettings::row(array_diff_key($values, ['revision' => 1, 'name' => 1, 'description' => 1]), $gateway['address']);
-				DynamicGatewaySettings::save($doc, $gateway['name'], $gateway['role'], $settings, $description, str_contains($gateway['address'], ':') ? 6 : 4);
+				if (($gateway['dynamic'] ?? false) === true) {
+					DynamicGatewaySettings::save($doc, $gateway['name'], $gateway['role'], $settings, $description, str_contains($gateway['address'], ':') ? 6 : 4);
+				} else {
+					DynamicGatewaySettings::saveWan($doc, $gateway['address'], $settings, $description);
+				}
 				return ['name' => $gateway['name'], 'message' => 'Saved the monitoring of ' . $gateway['name'] . '.'];
 			});
 		} catch (DomainException $error) {

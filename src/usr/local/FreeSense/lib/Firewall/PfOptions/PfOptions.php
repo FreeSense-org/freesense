@@ -20,7 +20,8 @@ final readonly class PfOptions {
 		public SynCookies $syncookies = new SynCookies(), public ?AdaptiveTimeouts $adaptive = null, public ?int $maximumStates = null,
 		public ?int $maximumTableEntries = null, public ?int $maximumFragments = null, public array $timeouts = [], public bool $filterDisabled = false,
 		public StatePolicy $statePolicy = StatePolicy::IfBound, public NatReflection $reflection = new NatReflection(), public bool $replyToDisabled = false,
-		public ?string $hostId = null, public ?VpnScrub $vpnScrub = null) {
+		public ?string $hostId = null, public ?VpnScrub $vpnScrub = null,
+		public ?InterfaceScrub $interfaceScrub = null) {
 		if ($hostId !== null && !self::validHostId($hostId)) {
 			throw new InvalidField('pfhostid', 'Use up to 8 lowercase hexadecimal digits that are not all zero.');
 		}
@@ -96,7 +97,7 @@ final readonly class PfOptions {
 	 */
 	public function renderScrub(): string {
 		$line = $this->scrub->line();
-		return ($this->vpnScrub?->lines() ?? '') . ($line === null ? '' : $line . "\n");
+		return ($this->vpnScrub?->lines() ?? '') . ($this->interfaceScrub?->lines($this->scrub) ?? '') . ($line === null ? '' : $line . "\n");
 	}
 
 	/** The pinned host identifier check: one to eight hexadecimal digits, not all zero (stored lowercase). */
@@ -134,6 +135,7 @@ final readonly class PfOptions {
 		if ($this->replyToDisabled) $input['reply_to_disabled'] = true;
 		if ($this->hostId !== null) $input['host_id'] = $this->hostId;
 		if ($this->vpnScrub !== null) $input['vpn_scrub'] = $this->vpnScrub->input();
+		if ($this->interfaceScrub !== null) $input['interface_mss'] = $this->interfaceScrub->clamps;
 		return $input;
 	}
 
@@ -142,7 +144,7 @@ final readonly class PfOptions {
 		$invalid = new InvalidArgumentException('Invalid saved packet filter options.');
 		$known = ['optimization', 'scrub_nodf', 'scrub_rnid', 'scrub_disabled', 'syncookies', 'syncookies_start', 'syncookies_end', 'adaptive_start',
 			'adaptive_end', 'max_states', 'max_table_entries', 'max_fragments', 'timeouts', 'filter_disabled', 'state_policy', 'nat_reflection',
-				'reply_to_disabled', 'host_id', 'vpn_scrub'];
+				'reply_to_disabled', 'host_id', 'vpn_scrub', 'interface_mss'];
 		if (!is_array($input) || $input === [] || array_diff(array_keys($input), $known) !== []) {
 			throw $invalid;
 		}
@@ -179,6 +181,7 @@ final readonly class PfOptions {
 			array_key_exists('adaptive_start', $input) ? new AdaptiveTimeouts($input['adaptive_start'], $input['adaptive_end']) : null,
 			$input['max_states'] ?? null, $input['max_table_entries'] ?? null, $input['max_fragments'] ?? null, $input['timeouts'] ?? [], isset($input['filter_disabled']), $statePolicy,
 			array_key_exists('nat_reflection', $input) ? NatReflection::fromInput($input['nat_reflection']) : new NatReflection(), isset($input['reply_to_disabled']),
-			$input['host_id'] ?? null, array_key_exists('vpn_scrub', $input) ? VpnScrub::fromInput($input['vpn_scrub']) : null);
+			$input['host_id'] ?? null, array_key_exists('vpn_scrub', $input) ? VpnScrub::fromInput($input['vpn_scrub']) : null,
+			array_key_exists('interface_mss', $input) ? new InterfaceScrub(is_array($input['interface_mss']) ? $input['interface_mss'] : throw $invalid) : null);
 	}
 }

@@ -8,6 +8,8 @@ namespace FreeSense\Console;
 final class BootProgress {
 	private int $milestone = 0;
 	private string $message = 'Starting the system';
+	/* The last ordinary stage, to place a warning that no known source printed. */
+	private string $stage = 'Starting the system';
 	private bool $configurationReady = false;
 	private bool $warning = false;
 	private array $history = ['Starting the system'];
@@ -34,11 +36,11 @@ final class BootProgress {
 		};
 		if ($failure !== null) {
 			$this->warning = true;
-			return $this->advance(3, $failure);
+			return $this->advance(3, $failure, false);
 		}
-		if (preg_match('/^(?:.*: WARNING:|WARNING:|ERROR:|FreeSense configuration failed\.)/', $line)) {
+		if (preg_match('/^(?:.*: (?:WARNING|ERROR):|WARNING:|ERROR:|FreeSense configuration failed\.)/', $line)) {
 			$this->warning = true;
-			return $this->advance($this->milestone, 'A startup service reported a problem');
+			return $this->advance($this->milestone, $this->source($line), false);
 		}
 		if (str_starts_with($line, 'Mounting local filesystems')) {
 			return $this->advance(1, 'Mounting local filesystems');
@@ -92,7 +94,49 @@ final class BootProgress {
 		$this->advance(4, $this->warning ? 'Startup completed with a warning' : 'System startup complete');
 	}
 
-	private function advance(int $step, string $message): bool {
+	/* Name the reporter of a warning from fixed labels. Only service and kernel setting names are copied from the line. */
+	private function source(string $line): string {
+		if (preg_match('/WARNING: \$([a-z0-9_]{1,40})_enable is not set properly/', $line, $matches)) {
+			return "Service {$matches[1]}: enable setting is missing";
+		}
+		if (preg_match('/WARNING: (?:failed precmd routine for|failed to start) ([a-z0-9_-]{1,40})\b/', $line, $matches)
+			|| preg_match("/ERROR: Cannot 'start' ([a-z0-9_-]{1,40})\./", $line, $matches)) {
+			return "Service {$matches[1]} did not start";
+		}
+		if (preg_match('/WARNING: Kernel tunable ([A-Za-z0-9._%-]{1,60}): /', $line, $matches)) {
+			return "Kernel tunable {$matches[1]} was not applied";
+		}
+		if (preg_match('/WARNING: FreeSense (virtual device|LAN|WAN|tunnel|optional interface) startup failed\./', $line, $matches)) {
+			return ucfirst($matches[1]) . ' startup needs attention';
+		}
+		foreach ([
+			'FreeSense configuration failed.' => 'Configuration could not be loaded',
+			'WARNING: could not store hostuuid' => 'Host identifier could not be saved',
+			'WARNING: Accounts: ' => 'User accounts need attention',
+			'WARNING: SSH two-factor: ' => 'SSH two-factor sign-in needs attention',
+			'WARNING: Custom package repositories: ' => 'Custom package repositories need attention',
+			'WARNING: Custom tunables: ' => 'Custom kernel tunables were skipped',
+			'WARNING: The Networking switches ' => 'Networking switches need attention',
+			'WARNING: Performance: ' => 'Performance settings need attention',
+			'WARNING: The Performance settings ' => 'Performance settings need attention',
+			'WARNING: cannot mount ' => 'A boot environment dataset was not mounted',
+			'WARNING: FreeSense owns PF ' => 'Firewall routing needs attention',
+			'WARNING: Static IPv6 routing requires ' => 'IPv6 routing needs attention',
+			'competing dhcpcd or rtsold service' => 'DHCPv6 client needs attention',
+			'competing rtadvd or radvd service' => 'Router advertisements need attention',
+		] as $text => $label) {
+			if (str_contains($line, $text)) {
+				return $label;
+			}
+		}
+		return "Unrecognised warning after: {$this->stage}";
+	}
+
+	/* Warnings and failures are not stages. */
+	private function advance(int $step, string $message, bool $isStage = true): bool {
+		if ($isStage) {
+			$this->stage = $message;
+		}
 		if ($message === $this->message) {
 			return false;
 		}

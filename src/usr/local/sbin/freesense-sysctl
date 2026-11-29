@@ -55,10 +55,10 @@ try {
 			printf("Kernel tunables: %d applied, %d unchanged, %d skipped (absent in this kernel), %d failed.\n",
 				$result['applied'], $result['unchanged'], $result['skipped'], count($result['failures']));
 			foreach ($result['failures'] as $failure) {
-				fwrite(STDERR, "WARNING: {$failure['name']}: {$failure['message']}\n");
+				fwrite(STDERR, "WARNING: Kernel tunable {$failure['name']}: {$failure['message']}\n");
 			}
 			if ($result['customSkipped'] !== null) {
-				fwrite(STDERR, 'WARNING: ' . $result['customSkipped'] . "\n");
+				fwrite(STDERR, 'WARNING: Custom tunables: ' . $result['customSkipped'] . "\n");
 			}
 			try {
 				$changed = NetworkingApplier::standard()->apply(NetworkingSettings::fromDocument($doc));

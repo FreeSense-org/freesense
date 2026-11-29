@@ -6,6 +6,8 @@ namespace FreeSense\Config\Import;
 use DOMElement;
 use FreeSense\Config\ConfigurationDocument;
 use FreeSense\Management\WebUiSettings;
+use FreeSense\Network\Interfaces\ApplianceTopology;
+use FreeSense\Network\Interfaces\Dhcp4ClientSettings;
 use FreeSense\Network\Interfaces\InterfaceBinding;
 use FreeSense\Network\Interfaces\WanAddress;
 use InvalidArgumentException;
@@ -27,7 +29,17 @@ final class InterfaceConverter implements SectionConverter {
 			$items[ImportContext::text($item, 'name')] = $item;
 		}
 		$this->interfaces($context, $items);
+		$this->singleInterface($context);
 		$this->management($context);
+	}
+
+	/** A 1.2 file with the WAN as its only interface is a single-interface appliance; importing it is the operator's choice. */
+	private function singleInterface(ImportContext $context): void {
+		$section = ImportContext::children($context->target->documentElement, 'interfaces')[0] ?? null;
+		$roles = $section === null ? [] : ImportContext::children($section);
+		if (count($roles) === 1 && $roles[0]->tagName === 'wan' && !ImportContext::has($roles[0], ApplianceTopology::MARKER)) {
+			$context->element($roles[0], ApplianceTopology::MARKER, '');
+		}
 	}
 
 	private function interfaces(ImportContext $context, array $items): void {
@@ -38,6 +50,7 @@ final class InterfaceConverter implements SectionConverter {
 				continue;
 			}
 			$name = $context->interfaceName($role);
+			self::dhcpClient($context, $interface, $name);
 			$mode = ImportContext::text($interface, 'ipaddr');
 			foreach (['gateway' => 'upstream4', 'gatewayv6' => 'upstream6'] as $legacy => $field) {
 				$node = ImportContext::children($interface, $legacy)[0] ?? null;
@@ -86,8 +99,26 @@ final class InterfaceConverter implements SectionConverter {
 		}
 	}
 
+	/** The DHCP client settings are carried as they are; as in 1.2 the client leaves out a value that is not usable. */
+	private static function dhcpClient(ImportContext $context, DOMElement $interface, string $name): void {
+		if (ImportContext::text($interface, 'ipaddr') !== 'dhcp') {
+			return;
+		}
+		foreach (Dhcp4ClientSettings::read($interface) as $field => $value) {
+			if (is_string($value) && Dhcp4ClientSettings::error($field, $value) !== null) {
+				$context->warn("$name: the DHCP client setting $field has a value the client cannot use; it is left out until you correct it.");
+			}
+		}
+		if (ImportContext::has($interface, 'adv_dhcp_config_file_override')) {
+			$context->warn("$name: copy the DHCP client override file to the firewall; until it is there the page settings apply.");
+		}
+	}
+
 	private function management(ImportContext $context): void {
 		$webgui = $context->section('system/webgui');
+		if (ApplianceTopology::of($context->target)->single) {
+			$context->note('This appliance has one interface. The anti-lockout rule passes the WebUI and Secure Shell from private networks only (1.2 passed any source); add a WAN rule for other sources.');
+		}
 		if (ImportContext::text($webgui, 'protocol') === 'http') {
 			$context->note('The WebUI is served over HTTPS only; the HTTP setting is not carried over.');
 		}

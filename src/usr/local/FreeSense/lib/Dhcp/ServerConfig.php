@@ -5,71 +5,96 @@ namespace FreeSense\Dhcp;
 
 use DOMDocument;
 use DOMXPath;
-use FreeSense\Config\XmlFields;
-use FreeSense\Dns\ResolverSettings;
 use FreeSense\Network\Interfaces\InterfaceBinding;
 use FreeSense\Network\Interfaces\InterfaceSnapshot;
-use FreeSense\Network\Interfaces\LanAddress;
-use FreeSense\Network\Interfaces\WanAddress;
+use FreeSense\Network\IpLiteral;
 use FreeSense\Validation\InvalidField;
 use FreeSense\Validation\TextFormat;
 use InvalidArgumentException;
 
-/** Kea DHCPv4 configuration for one dynamic pool on the assigned LAN. */
+/** Configuration of the one Kea DHCPv4 instance: one subnet with one dynamic pool per enabled internal interface. */
 final readonly class ServerConfig {
-	// Kea config-get expands all 128 reservations with its native defaults and identifier spelling.
-	public const int READBACK_LIMIT = 524288;
+	// Kea config-get expands every reservation with its native defaults and identifier spelling.
+	public const int READBACK_LIMIT = 8388608;
+	public const int MAX_SCOPES = 64;
 
-	private function __construct(public string $device, public string $address, private string $network,
-		private LanPool $pool, private ?string $gateway, private array $dns, private int $lifetime,
-		private int $maximum, private array $reservations, private ?string $domain = null) {}
+	/** @param list<Scope> $scopes ordered by subnet ID @param list<string> $waiting enabled interfaces that are not up */
+	private function __construct(public array $scopes, private ?string $domain, public array $waiting = [], private ?GlobalSettings $global = null) {}
 
+	/** The scopes that can be served now. An interface that is not up waits; with none up at all the server cannot start. */
 	public static function fromDocument(DOMDocument $document, InterfaceSnapshot $snapshot): ?self {
 		$config = self::fromSaved($document);
-		if ($config !== null) {
-			InterfaceBinding::forRole($document, 'lan')->activeStaticIpv4($snapshot);
-			$live = [];
-			foreach ($snapshot->devices as $device) {
-				foreach ($device['inet'] as $inet) {
-					$config->pool->exclude($inet['address']);
-					$live[] = $inet['address'];
-				}
-			}
-			StaticMappings::checkAddresses($config->reservations, $config->network, $live, null);
-		}
-		return $config;
-	}
-
-	/** Validate a draft against the saved assignment before persisting a management transaction. */
-	public static function fromSaved(DOMDocument $document): ?self {
-		$settings = LanSettings::fromDocument($document);
-		foreach (\FreeSense\Network\VirtualIp\VirtualIps::choices($document, 'lan', 4) as $vip) {
-			$settings->requireFreeAddress($vip['address']);
-		}
-		if (!$settings->enabled) {
+		if ($config === null) {
 			return null;
 		}
-		$binding = InterfaceBinding::forRole($document, 'lan');
-		[$address, $prefix] = $binding->configuredStaticIpv4();
-		$pool = LanPool::between($settings->from, $settings->to, $address, $prefix);
-		$network = LanAddress::network("$address/$prefix");
-		$gateway = $settings->gateway ?? (WanAddress::validatedSettings($document) === null ? 'none' : $address);
-		if ($gateway !== 'none') {
-			if (!LanAddress::isHostOnNetwork($gateway, $network)) {
-				throw new InvalidField('gateway', 'The DHCP router must be a usable address on the LAN.');
+		$live = [];
+		foreach ($snapshot->devices as $device) {
+			foreach ($device['inet'] as $inet) {
+				$live[] = $inet['address'];
 			}
-			$pool->exclude($gateway, 'gateway');
 		}
-		$dns = self::dnsServers($document, $settings, $address);
-		StaticMappings::checkAddresses($settings->reservations, $network, [...StaticMappings::interfaceAddresses($document), $gateway, ...$dns], $pool);
-		foreach ($dns as $server) {
-			$pool->exclude($server, $settings->dns === [] ? 'to' : 'dns');
+		$ready = $waiting = [];
+		$failure = null;
+		foreach ($config->scopes as $scope) {
+			try {
+				InterfaceBinding::requireStaticIpv4($snapshot->devices, $scope->device, $scope->address, $scope->prefix);
+			} catch (InvalidArgumentException $error) {
+				$failure ??= $error;
+				$waiting[] = ServerInterfaces::label($document, $scope->role);
+				continue;
+			}
+			foreach ($live as $address) {
+				foreach ($scope->pools as [$pool]) {
+					$pool->exclude($address);
+				}
+			}
+			StaticMappings::checkAddresses($scope->reservations, $scope->network, $live, null);
+			$ready[] = $scope;
 		}
-		if ($settings->maxLease < $settings->defaultLease) {
-			throw new InvalidField('maxLease', 'The maximum lease time must cover the default lease time.');
+		if ($ready === []) {
+			throw $failure;
 		}
-		return new self($binding->device, $address, $network, $pool, $gateway === 'none' ? null : $gateway,
-			$dns, $settings->defaultLease, $settings->maxLease, $settings->reservations, self::domainName($document));
+		return new self($ready, $config->domain, $waiting, $config->global);
+	}
+
+	/** Validate a draft against the saved assignments before persisting a management transaction. */
+	public static function fromSaved(DOMDocument $document): ?self {
+		$settings = ScopeSettings::all($document);
+		foreach ($settings as $role => $scope) {
+			foreach (\FreeSense\Network\VirtualIp\VirtualIps::choices($document, $role, 4) as $vip) {
+				$scope->requireFreeAddress($vip['address']);
+			}
+		}
+		$enabled = count(array_filter($settings, static fn(ScopeSettings $row): bool => $row->enabled));
+		$scopes = [];
+		// As 1.2, a saved server on an interface that can no longer be served is skipped, not an error.
+		foreach (ServerInterfaces::offered($document) as $role => $facts) {
+			if (!($settings[$role] ?? null)?->enabled) {
+				continue;
+			}
+			try {
+				$scopes[] = Scope::compile($document, $settings[$role], $facts);
+			} catch (InvalidField $error) {
+				throw $enabled > 1 ? new InvalidField($error->field, $facts['label'] . ': ' . $error->getMessage()) : $error;
+			}
+		}
+		if (count($scopes) > self::MAX_SCOPES) {
+			throw new InvalidArgumentException('The DHCP server serves at most ' . self::MAX_SCOPES . ' interfaces.');
+		}
+		foreach ($scopes as $index => $scope) {
+			foreach (array_slice($scopes, $index + 1) as $other) {
+				if (IpLiteral::parse($scope->network)->overlaps(IpLiteral::parse($other->network))) {
+					throw new InvalidField('from', 'The subnets of two interfaces with a DHCP server overlap.');
+				}
+			}
+		}
+		return $scopes === [] ? null : new self($scopes, self::domainName($document), [], GlobalSettings::fromDocument($document));
+	}
+
+	/** @return list<array{interface:string,device:string,address:string,id:int}> what the running server must be bound to */
+	public function listeners(): array {
+		return array_map(static fn(Scope $scope): array => ['interface' => $scope->role, 'device' => $scope->device,
+			'address' => $scope->address, 'id' => $scope->id], $this->scopes);
 	}
 
 	public function render(string $leaseFile): string {
@@ -77,54 +102,54 @@ final readonly class ServerConfig {
 			|| strlen(dirname($leaseFile) . '/control.sock') > 103 || strlen(basename($leaseFile)) > 240) {
 			throw new InvalidArgumentException('Choose an absolute lease CSV path in the managed Kea directory.');
 		}
-		$options = [];
-		if ($this->gateway !== null) {
-			$options[] = ['name' => 'routers', 'data' => $this->gateway];
-		}
-		if ($this->dns !== []) {
-			$options[] = ['name' => 'domain-name-servers', 'data' => implode(', ', $this->dns)];
-		}
-		if ($this->domain !== null) {
-			$options[] = ['name' => 'domain-name', 'data' => $this->domain];
-		}
+		$devices = array_map(static fn(Scope $scope): string => $scope->device, $this->scopes);
+		// Kea reports its interface set sorted.
+		sort($devices, SORT_STRING);
 		$config = [
-			'interfaces-config' => ['interfaces' => [$this->device], 'dhcp-socket-type' => 'raw'],
+			'interfaces-config' => ['interfaces' => $devices, 'dhcp-socket-type' => 'raw'],
 			'hooks-libraries' => [['library' => 'libdhcp_lease_cmds.so'],
 				['library' => 'libdhcp_run_script.so', 'parameters' => ['name' => Dhcp6Server::HOOK_SCRIPT, 'sync' => false]]],
 			'lease-database' => ['type' => 'memfile', 'persist' => true, 'name' => $leaseFile],
 			'control-sockets' => [['socket-type' => 'unix', 'socket-name' => dirname($leaseFile) . '/control.sock']],
-			'valid-lifetime' => $this->lifetime, 'max-valid-lifetime' => $this->maximum,
-			'subnet4' => [['id' => 1, 'interface' => $this->device, 'subnet' => $this->network,
-				'pools' => [['pool' => $this->pool->from . ' - ' . $this->pool->to]], 'option-data' => $options]],
+			'subnet4' => [],
 		];
-		if ($this->reservations) {
+		$classes = $known = [];
+		foreach ($this->scopes as $scope) {
+			[$subnet, $named] = $scope->kea($this->domain);
+			$config['subnet4'][] = $subnet;
+			array_push($classes, ...$named);
+			foreach ($scope->reservations as $row) {
+				$entry = $row->mac !== null ? ['hw-address' => $row->mac] : ['client-id' => $row->clientId];
+				$known[implode('', $entry)] = $entry;
+			}
+		}
+		if ($classes !== []) {
+			$config['client-classes'] = $classes;
+		}
+		if (str_contains(json_encode($config, JSON_THROW_ON_ERROR), '"ldap-server"')) {
+			$config['option-def'] = [['space' => 'dhcp4', 'name' => 'ldap-server', 'code' => 95, 'type' => 'string']];
+		}
+		if ($known !== []) {
 			$config['host-reservation-identifiers'] = ['hw-address', 'client-id'];
-			$config['subnet4'][0]['reservations-out-of-pool'] = true;
-			$config['subnet4'][0]['reservations'] = array_values(array_map(static fn(StaticMapping $row): array => $row->kea(), $this->reservations));
+		}
+		// "Allow known clients from any interface": one global entry per identifier of a static mapping anywhere.
+		if (array_any($this->scopes, static fn(Scope $scope): bool => $scope->knowsEveryInterface())) {
+			$config['reservations'] = array_values($known);
+		}
+		if ($this->global !== null) {
+			$config = $this->global->apply($config);
 		}
 		return json_encode(['Dhcp4' => $config], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
 	}
 
-	/** Clients get the system domain, as 1.2 sent it (the per-LAN `domain` override is not offered yet). */
+	/** @return array<string,string> the TLS files of the high availability link: file name => contents */
+	public function files(): array {
+		return $this->global?->haFiles ?? [];
+	}
+
+	/** Clients get the system domain unless their interface or pool names another. */
 	private static function domainName(DOMDocument $doc): ?string {
 		$value = trim((string)(new DOMXPath($doc))->evaluate('string(/freesense/system/domain)'));
 		return $value !== '' && TextFormat::DnsDomain->accepts($value) ? $value : null;
 	}
-
-	public static function dnsServers(DOMDocument $doc, LanSettings $settings, string $address): array {
-		if ($settings->dns !== []) { return $settings->dns; }
-		$resolver = ResolverSettings::fromDocument($doc);
-		if ($resolver->enabled && $resolver->listen === 'lo0,lan') {
-			return [$address];
-		}
-		$servers = [];
-		foreach ((new DOMXPath($doc))->query('/freesense/system/dnsserver') as $field) {
-			$value = XmlFields::text($field);
-			if (!TextFormat::Ipv6->accepts($value)) {
-				LanSettings::addDns($servers, $value);
-			}
-		}
-		return $servers;
-	}
-
 }

@@ -5,7 +5,7 @@ namespace FreeSense\Config\Import;
 
 use DOMDocument;
 use DomainException;
-use FreeSense\Dhcp\LanSettings;
+use FreeSense\Dhcp\ScopeSettings;
 use FreeSense\Dns\ResolverSettings;
 use FreeSense\Firewall\GatewayRuleRoutes;
 use FreeSense\Firewall\IndividualGatewayRoutes;
@@ -23,7 +23,7 @@ use FreeSense\Firewall\Nat\OutboundMappings;
 use FreeSense\Firewall\Nat\PortForwards;
 use FreeSense\Management\WebUiResolution;
 use FreeSense\Management\WebUiSettings;
-use FreeSense\Network\Interfaces\InterfaceBinding;
+use FreeSense\Network\Interfaces\ApplianceTopology;
 use FreeSense\Network\Interfaces\InterfaceGroups;
 use FreeSense\Network\Interfaces\WanLease;
 use FreeSense\System\Admin\AntiLockoutGuard;
@@ -50,10 +50,11 @@ final class NativeValidation {
 			GatewayGroups::entries($doc);
 			// Both refuse a whole section over one unknown element.
 			ResolverSettings::fromDocument($doc);
-			LanSettings::fromDocument($doc);
-			// A file without a usable LAN has no policy to compile; it cannot replace an appliance's configuration (managementError).
+			ScopeSettings::all($doc);
+			// A file without a usable management interface (the LAN, or the only interface) has no policy to compile; it cannot
+			// replace an appliance's configuration (managementError).
 			try {
-				InterfaceBinding::forRole($doc, 'lan');
+				ApplianceTopology::of($doc)->management($doc);
 			} catch (InvalidArgumentException) {
 				return null;
 			}
@@ -110,7 +111,7 @@ final class NativeValidation {
 			?? throw new InvalidArgumentException('The DHCP WAN interface cannot be used by the firewall.');
 	}
 
-	/** An imported appliance must stay manageable: an administrator password and a LAN the WebUI can listen on. */
+	/** An imported appliance must stay manageable: an administrator password and an interface the WebUI can listen on. */
 	public static function managementError(DOMDocument $doc): ?string {
 		$port = trim((new \DOMXPath($doc))->evaluate('string(/freesense/' . WebUiSettings::SECTION . '/port)'));
 		$state = WebUiSettings::prerequisites($doc, $port === '' ? WebUiSettings::DEFAULT_PORT : (int)$port);
@@ -118,7 +119,7 @@ final class NativeValidation {
 			return (new WebUiResolution($state, null, WebUiSettings::DEFAULT_PORT))->explain();
 		}
 		if ((new \DOMXPath($doc))->query('/freesense/system/webgui/noantilockout')->length > 0 && !(new AntiLockoutGuard())->permitsManagement($doc)) {
-			return 'The anti-lockout rule is disabled and no imported LAN rule permits the WebUI.';
+			return 'The anti-lockout rule is disabled and no imported rule of the management interface permits the WebUI.';
 		}
 		return null;
 	}

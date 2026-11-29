@@ -11,7 +11,8 @@ use RuntimeException;
 
 /** Keep management Unix socket names root-owned, and verify kernel ownership before reuse or removal. */
 final readonly class TransportSockets {
-	public function __construct(private string $directory, private NetworkFacts $facts = new SystemInfo()) {}
+	/** @param string $group the group of the worker's clients: the web server of the management listener, or another listener's account */
+	public function __construct(private string $directory, private NetworkFacts $facts = new SystemInfo(), private string $group = 'www') {}
 
 	public function start(SupervisedDaemon $worker, string $name): void {
 		$path = $this->directory . '/' . $name;
@@ -25,10 +26,10 @@ final readonly class TransportSockets {
 			throw new RuntimeException('The management worker socket is unavailable.');
 		}
 		try {
-			if (!chgrp($path, 'www') || !chmod($path, 0660)) {
+			if (!chgrp($path, $this->group) || !chmod($path, 0660)) {
 				throw new RuntimeException('Could not protect the management worker socket.');
 			}
-			$worker->start(fn (int $pid): bool => $this->ready($name, $pid, 'www'), $listener);
+			$worker->start(fn (int $pid): bool => $this->ready($name, $pid, $this->group), $listener);
 		} finally {
 			fclose($listener);
 		}

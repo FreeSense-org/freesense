@@ -23,6 +23,8 @@ use Throwable;
  * copied over an existing home on every change.
  */
 final readonly class AccountOs {
+	/** The login shell of the UID 0 administrator, shipped by the System: the console menu (Console\ConsoleSession). */
+	public const string CONSOLE_SHELL = '/etc/rc.initial';
 	private const string PW = '/usr/sbin/pw';
 	private const string SKEL = '/etc/skel';
 	private const string NAME = '/\A[A-Za-z0-9._][A-Za-z0-9._-]{0,31}\z/';
@@ -144,7 +146,7 @@ final readonly class AccountOs {
 	 */
 	public static function shellFor(array $privileges, bool $inactive, string $uid): array {
 		if ($uid === '0') {
-			return ['/etc/rc.initial', false];
+			return [self::CONSOLE_SHELL, false];
 		}
 		$has = static fn(string $id): bool => in_array($id, $privileges, true);
 		$locked = false;

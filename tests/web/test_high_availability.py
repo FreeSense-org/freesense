@@ -14,9 +14,12 @@ PAGE = "/system/high-availability"
 API = "/api/v1" + PAGE
 PIN = "ab" * 32
 SECTIONS = [("synchronizeusers", "Users and Groups"), ("synchronizeauthservers", "Authentication servers"), ("synchronizecerts", "Certificates"),
-            ("synchronizerules", "Firewall rules"), ("synchronizealiases", "Firewall aliases"), ("synchronizenat", "NAT"),
-            ("synchronizestaticroutes", "Static routes"), ("synchronizevirtualip", "Virtual IPs"), ("synchronizedhcpd", "DHCP server"),
-            ("synchronizednsforwarder", "DNS")]
+            ("synchronizerules", "Firewall rules"), ("synchronizeschedules", "Firewall schedules"), ("synchronizealiases", "Firewall aliases"),
+            ("synchronizenat", "NAT"), ("synchronizeipsec", "IPsec"), ("synchronizeopenvpn", "OpenVPN"), ("synchronizedhcpd", "DHCP server"),
+            ("synchronizedhcrelay", "DHCP relay"), ("synchronizekea6", "DHCPv6 server"), ("synchronizedhcrelay6", "DHCPv6 relay"),
+            ("synchronizewol", "Wake-on-LAN"), ("synchronizestaticroutes", "Static routes"), ("synchronizevirtualip", "Virtual IPs"),
+            ("synchronizetrafficshaper", "Traffic shaper (queues)"), ("synchronizetrafficshaperlimiter", "Traffic shaper (limiters)"),
+            ("synchronizednsforwarder", "DNS"), ("synchronizecaptiveportal", "Captive portal")]
 SECRET = "synthetic-secret-0001"
 
 
@@ -42,7 +45,7 @@ class Fixture(AdvancedFixture):
         s = self.server.state
         return {"revision": self.revision, "passwordSet": s["password"] != "", **s["values"],
                 "interfaces": [{"role": "lan", "device": "em0"}, {"role": "opt1", "device": "em1"}],
-                "sections": [{"name": name, "label": label, "caption": label} for name, label in SECTIONS], "unavailableSections": 10,
+                "sections": [{"name": name, "label": label, "caption": label} for name, label in SECTIONS], "received": s.get("received", {"at": None, "results": {}, "verify": None}),
                 "status": s["status"], "sending": s["values"]["synchronizetoip"] != ""}
 
     def write(self, command, path, body):
@@ -108,14 +111,14 @@ class HighAvailabilityBrowserTests(AdvancedBrowserCase):
     def save(self):
         self.page.get_by_role("button", name="Save", exact=True).click()
 
-    def test_four_panels_each_within_eight_rows(self):
+    def test_six_panels_each_within_eight_rows(self):
         self.open()
         titles = self.page.locator("details[data-form-panel] > summary").all_text_contents()
-        self.assertEqual(titles, ["State Synchronization (pfsync)", "Configuration Synchronization", "Synchronize Accounts", "Synchronize Firewall and Network"])
+        self.assertEqual(titles, ["State Synchronization (pfsync)", "Configuration Synchronization", "Synchronize Accounts", "Synchronize Firewall and Network",
+                                  "Synchronize VPN", "Synchronize Services"])
         for panel in self.page.locator("details[data-form-panel]").all():
             self.assertLessEqual(panel.locator("[data-field]").count(), 8)
         expect(self.page.locator("details[data-form-panel]").first).to_have_attribute("open", "")
-        expect(self.page.get_by_text("Switches for features this release does not have")).to_be_visible()
         self.shot("empty")
 
     def test_status_card_explains_a_node_that_does_not_send(self):
@@ -150,6 +153,7 @@ class HighAvailabilityBrowserTests(AdvancedBrowserCase):
         configured(self.server.state)
         self.open()
         self.page.get_by_label("Filter host ID").fill("AB12")
+        self.expand("Synchronize Firewall and Network")
         self.page.get_by_label("Synchronize NAT").check()
         self.save()
         expect(self.page.locator(".fs-toast[data-kind=success] [data-text]")).to_have_attribute("data-text", "The high availability settings were saved.")
@@ -200,6 +204,23 @@ class HighAvailabilityBrowserTests(AdvancedBrowserCase):
         expect(self.page.locator("[data-form-panel] [data-error-for=username]")).to_have_text("Enter the user name on the other firewall.")
         self.assertEqual(self.server.puts[-1]["command"], "saveHaSyncSettings")
         expect(self.panel("Configuration Synchronization")).to_have_attribute("open", "")
+
+    def test_sections_that_are_not_in_effect_are_listed_on_both_sides(self):
+        configured(self.server.state)
+        held = {"state": "held", "message": "Not sent: the sending firewall has unapplied changes there. Apply them on the sending firewall."}
+        self.server.state["status"]["sync"] |= {"results": {"synchronizerules": held, "synchronizealiases": held,
+                                                            "synchronizewol": {"state": "applied", "message": "Saved. The devices are used when they are woken."}}}
+        self.server.state["received"] = {"at": 1800000100, "verify": {"sha": "a" * 64}, "results": {"synchronizenat": {
+            "state": "failed", "message": "Saved, not activated: this firewall already had unapplied firewall changes of its own. Review and apply the firewall policy here."}}}
+        self.open()
+        rows = self.page.locator("[data-ha-status] [data-ha-results] li")
+        expect(rows).to_have_count(1)
+        expect(rows).to_contain_text("Firewall rules, Firewall aliases:")
+        received = self.page.locator("[data-ha-received]")
+        expect(received).to_contain_text("NAT:")
+        expect(received).to_contain_text("unapplied firewall changes of its own")
+        expect(received).to_contain_text("waits for the sending firewall to confirm it")
+        self.shot("results")
 
     def test_test_connection_uses_the_saved_settings_and_shows_the_result(self):
         configured(self.server.state)

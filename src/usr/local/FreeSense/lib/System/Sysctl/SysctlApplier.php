@@ -38,11 +38,23 @@ final readonly class SysctlApplier {
 		}
 		$written = $this->kernel->write($name, $wanted);
 		$after = $this->kernel->read($name);
-		if ($written && $after !== null && SysctlKernel::same($after, $wanted)) {
-			return new ApplyOutcome($name, ApplyOutcome::APPLIED);
+		if ($written && $after !== null && $this->kept($name, $after, $wanted)) {
+			return new ApplyOutcome($name, $after === $before ? ApplyOutcome::UNCHANGED : ApplyOutcome::APPLIED);
 		}
 		$restored = $after !== null && SysctlKernel::same($after, $before) ? true : $this->kernel->write($name, $before);
 		return new ApplyOutcome($name, ApplyOutcome::FAILED, ($written ? 'The kernel did not keep the value.' : 'The kernel refused the value.')
 			. ($restored ? ' The previous value was kept.' : ' The previous value could not be confirmed.'));
+	}
+
+	/**
+	 * Whether the kernel took the value. It owns some bits of the entropy harvest mask (the pure hardware sources) and keeps
+	 * them whatever is written, so there every wanted bit has to be present and additional ones are the kernel's.
+	 */
+	private function kept(string $name, string $after, string $wanted): bool {
+		if (SysctlKernel::same($after, $wanted)) {
+			return true;
+		}
+		$after = trim($after);
+		return $name === 'kern.random.harvest.mask' && ctype_digit($after) && ctype_digit($wanted) && ((int)$after & (int)$wanted) === (int)$wanted;
 	}
 }

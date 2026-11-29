@@ -28,8 +28,8 @@ INTERFACES = [
 FLAGS = ["generalSetup", "advancedNetwork", "advancedPerformance", "gatewayLoadBalancing", "advancedFirewall", "systemTunables",
          "advancedNotifications", "adminAccess", "restApi", "updateSettings", "crashReporter", "virtualIps", "assignments", "wan", "resolver",
          "gateways", "staticRoutes", "gatewayGroups", "userManager", "groupManager", "userManagerSettings", "authServers", "ownPassword", "allApiKeys", "ownApiKeys", "packages",
-         "nicSettings", "interfaceGroups", "aliases", "portForwards", "oneToOne", "nat", "firewall", "configurationHistory", "states",
-         "sourceTracking", "resetStates", "firewallLogs", "liveFirewallLogs", "firewallLogSummary", "logDisplay", "gatewayStatus",
+         "nicSettings", "interfaceGroups", "aliases", "portForwards", "oneToOne", "nat", "npt", "firewall", "configurationHistory", "states",
+         "sourceTracking", "resetStates", "backup", "firewallLogs", "liveFirewallLogs", "firewallLogSummary", "logDisplay", "gatewayStatus",
          "gatewayGroupStatus", "dnsAccessLists", "dnsAdvanced", "dhcp", "dhcpSettings", "routerAdvertisement", "packagesInstalled", "packagesAvailable",
          "packageRepositories", "packageInstall", "systemUpdate",
          "vlans", "bridges", "laggs", "qinqs", "ppps", "gres", "gifs", "vxlans"]

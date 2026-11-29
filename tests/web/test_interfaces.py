@@ -25,6 +25,9 @@ DHCP6_TEXT = ["adv_dhcp6_config_file_override_path", "adv_dhcp6_interface_statem
               "adv_dhcp6_authentication_statement_authname", "adv_dhcp6_authentication_statement_protocol", "adv_dhcp6_authentication_statement_algorithm",
               "adv_dhcp6_authentication_statement_rdm", "adv_dhcp6_key_info_statement_keyname", "adv_dhcp6_key_info_statement_realm",
               "adv_dhcp6_key_info_statement_keyid", "adv_dhcp6_key_info_statement_secret", "adv_dhcp6_key_info_statement_expire", "track6-interface"]
+DHCP4_TEXT = ["dhcphostname", "alias-address", "alias-subnet", "dhcprejectfrom", "adv_dhcp_pt_values", "adv_dhcp_pt_timeout", "adv_dhcp_pt_retry",
+              "adv_dhcp_pt_select_timeout", "adv_dhcp_pt_reboot", "adv_dhcp_pt_backoff_cutoff", "adv_dhcp_pt_initial_interval", "adv_dhcp_send_options",
+              "adv_dhcp_request_options", "adv_dhcp_required_options", "adv_dhcp_option_modifiers", "adv_dhcp_config_file_override_path", "dhcpcvpt"]
 RA_NOTE = "dhcpcd starts DHCPv6 at once when it asks for an address or a prefix, so it does not wait for a RA either way."
 
 
@@ -84,6 +87,10 @@ class Fixture(AdvancedFixture):
                 "ipv6Settings": item.get("ipv6", ipv6_settings("none")), "ipv6SecretStored": False, "staticIpv6Owned": False,
                 "ipv6Trackable": [] if role == "wan" else [{"role": "wan", "label": "WAN", "maxPrefixId": 255}],
                 "dhcp6Notes": {"dhcp6withoutra": RA_NOTE} if item.get("ipv6", {}).get("type6") == "dhcp6" and not item["ipv6"]["dhcp6withoutra"] else {},
+                "linkSettings": {"spoofmac": "", "mtu": "", "mss": "", "mediaopt": "", "macEditable": True, "vlan": False, "bridgeMember": False,
+                                 "mediaChoices": ["autoselect", "1000baseT full-duplex"]} | item.get("link_settings", {}),
+                "dhcp4": {"adv_dhcp_config_advanced": False, "adv_dhcp_config_file_override": False, "dhcpvlanenable": False}
+                         | {name: "" for name in DHCP4_TEXT} | item.get("dhcp4", {}),
                 "blockpriv": item.get("blockpriv", False), "blockbogons": item.get("blockbogons", False), "link": {"state": link, "mac": mac, "mtu": 1500, "media": "", "inet": [], "inet6": []},
                 "usage": [{"area": a, "count": c} for a, c in item["usage"]], "revision": self.revision}
 
@@ -277,7 +284,9 @@ class InterfacesBrowserTests(AdvancedBrowserCase):
         expect(self.page.get_by_text("52:54:00:00:00:03")).to_be_hidden()
         link.locator("summary").click()
         expect(self.page.get_by_text("52:54:00:00:00:03")).to_be_visible()
-        expect(self.page.get_by_text("MAC address spoofing, MSS clamping and speed and duplex are not ported yet.")).to_be_visible()
+        for label in ("MAC Address", "MTU", "MSS", "Speed and Duplex"):
+            expect(self.page.get_by_label(label, exact=True)).to_be_visible()
+        self.shot("link-settings")
         expect(link.locator("summary i[aria-hidden=true]")).to_have_count(1)
 
     def test_panels_follow_the_chosen_type(self):
@@ -294,6 +303,34 @@ class InterfacesBrowserTests(AdvancedBrowserCase):
         self.assertEqual(self.page.locator("#content form [data-form-panel]").last.locator("> [data-panel-header]").inner_text().strip(), "Reserved Networks")
         type_.select_option("dhcp")
         self.assertFalse(self.page.locator('details[data-interface-panel="dhcp"]').evaluate("e => e.open"))
+
+    def test_dhcp_client_settings_follow_advanced_and_save(self):
+        self.sign_in(SETTINGS + "?if=wan")
+        panel = self.page.locator('details[data-interface-panel="dhcp"]')
+        panel.locator("summary").click()
+        hostname = self.page.get_by_label("Hostname", exact=True)
+        expect(hostname).to_be_visible()
+        expect(self.page.locator('details[data-interface-panel="lease"]')).to_be_hidden()
+        hostname.fill("fw1")
+        self.page.get_by_label("Reject leases from", exact=True).fill("192.0.2.7")
+        self.page.get_by_label("Advanced Configuration (DHCPv4)", exact=True).check()
+        self.page.locator('details[data-interface-panel="timing"] summary').click()
+        self.page.get_by_label("Presets", exact=True).select_option("FreeSense")
+        expect(self.page.get_by_label("Retry", exact=True)).to_have_value("15")
+        self.page.locator('details[data-interface-panel="lease"] summary').click()
+        self.page.get_by_label("Request options", exact=True).fill("subnet-mask, routers")
+        self.shot("dhcp-advanced")
+        self.page.set_viewport_size({"width": 390, "height": 900})
+        panel.scroll_into_view_if_needed()
+        self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), 390)
+        self.shot("dhcp-advanced-phone")
+        self.page.set_viewport_size({"width": 1280, "height": 1000})
+        self.page.get_by_role("button", name="Save", exact=True).click()
+        self.page.wait_for_function("() => document.querySelector('#feedback')?.textContent.length > 0")
+        body = [put for put in self.server.puts if put["command"] == "saveInterface"][-1]["body"]
+        self.assertEqual((body["dhcphostname"], body["dhcprejectfrom"], body["adv_dhcp_config_advanced"], body["adv_dhcp_pt_retry"],
+                          body["adv_dhcp_request_options"], body["mtu"], body["mediaopt"]),
+                         ("fw1", "192.0.2.7", True, "15", "subnet-mask, routers", "", ""))
 
     def test_dhcp6_panels_follow_the_ipv6_type_and_save(self):
         # D1: the pinned DHCP6 panels on dhcpcd. Groups are one row; a setting dhcpcd cannot express shows its note (saved).

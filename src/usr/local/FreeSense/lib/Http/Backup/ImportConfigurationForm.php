@@ -8,15 +8,14 @@ use DomainException;
 use FreeSense\Auth\Accounts\AccountService;
 use FreeSense\Auth\Accounts\AccountsNotApplied;
 use FreeSense\Auth\Accounts\ConfigurationReplacement;
-use FreeSense\Auth\ApiIdentity;
 use FreeSense\Auth\ApiPermission;
+use FreeSense\Config\Backup\BackupFile;
 use FreeSense\Config\ConfigLineage;
 use FreeSense\Config\ConfigurationDocument;
 use FreeSense\Config\ConfigurationImporter12;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Config\Import\ImportedConfiguration;
 use FreeSense\Config\Import\ImportRefused;
-use FreeSense\Http\Accounts\AccountsView;
 use FreeSense\Http\FormError;
 use FreeSense\Http\FormInput;
 use FreeSense\Http\SystemCommand;
@@ -47,7 +46,8 @@ enum ImportConfigurationForm: string implements SystemCommand {
 
 	public function schema(?DOMDocument $document = null): array {
 		$fields = ['file' => ['type' => 'file', 'required' => true, 'label' => 'FreeSense 1.2 configuration file', 'maxNameBytes' => 255,
-			'maxFiles' => 1, 'maxBytes' => self::MAX_BYTES, 'maxTotalBytes' => self::MAX_BYTES, 'allowEmpty' => false]];
+			'maxFiles' => 1, 'maxBytes' => self::MAX_BYTES, 'maxTotalBytes' => self::MAX_BYTES, 'allowEmpty' => false],
+			'decrypt_password' => ['type' => 'string', 'required' => false, 'maxBytes' => 256, 'label' => 'Password of an encrypted file', 'sensitive' => true]];
 		if ($this === self::Apply) {
 			$fields += ['digest' => ['type' => 'revision', 'required' => true], 'revision' => ['type' => 'revision', 'required' => true],
 				'without_unsupported' => ['type' => 'boolean', 'required' => true, 'label' => 'Continue without the listed settings']];
@@ -64,18 +64,19 @@ enum ImportConfigurationForm: string implements SystemCommand {
 		} finally {
 			fclose($stream);
 		}
+		// Who may import is decided before the file is even decrypted.
+		self::permit($store->document(), $authorize);
+		try {
+			$xml = BackupFile::open($xml, (string)($values['decrypt_password'] ?? ''));
+		} catch (InvalidArgumentException $error) {
+			throw new FormError(422, 'invalid_fields', $error->getMessage(), ['decrypt_password' => $error->getMessage()]);
+		}
 		return $this->run($store, $xml, $values, $authorize);
 	}
 
-	/**
-	 * An import replaces every user, group, password and API key, so whoever may run it can make themselves anything. As the
-	 * pinned restore privilege (root equivalent), it takes an administrator with all pages signing in as themselves.
-	 */
+	/** An import replaces every user, group, password and API key. */
 	private static function permit(DOMDocument $document, callable $authorize): void {
-		$user = $authorize($document);
-		if (!$user instanceof ApiIdentity || !$user->unrestricted() || !AccountsView::holder($document, $user)->superuser()) {
-			throw new FormError(403, 'forbidden', 'An import replaces all users and keys. Only an administrator with all pages may run it.');
-		}
+		FullAdministrator::permit($document, $authorize, 'An import replaces all users and keys. Only an administrator with all pages may run it.');
 	}
 
 	private static function revision(DOMDocument $document): string {

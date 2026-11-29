@@ -63,7 +63,7 @@ relayCheck($after['enabled'] && $after['interfaces'] === ['lan', 'opt1'], 'The s
 relayCheck(ServerRelayExclusion::relayEnabled($saved, 4) && !ServerRelayExclusion::relayEnabled($saved, 6), 'Families are independent.');
 relayRefused('enabled', fn() => ServerRelayExclusion::requireNoRelay($saved, 4));
 // The LAN DHCP form (v4 server) is guarded by the same owner.
-relayRefused('enabled', fn() => FreeSense\Dhcp\LanSettings::replace($saved, ['revision' => FreeSense\Dhcp\LanSettings::draft($saved)['revision'], 'enabled' => true,
+relayRefused('enabled', fn() => FreeSense\Dhcp\ScopeSettings::replace($saved, 'lan', ['revision' => FreeSense\Dhcp\ScopeSettings::draft($saved, 'lan')['revision'], 'enabled' => true,
 	'from' => '192.0.2.10', 'to' => '192.0.2.20', 'routerMode' => 'auto', 'defaultLease' => 7200, 'maxLease' => 86400]));
 $six = ConfigurationDocument::parse($xml());
 RelaySettings::replace($six, 6, ['revision' => RelaySettings::read($six, 6)['revision']] + $values(['servers' => ['2001:db8:9::1']]));

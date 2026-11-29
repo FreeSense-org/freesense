@@ -56,7 +56,12 @@ final readonly class LanAddress {
 		$prefix = self::child($lan, 'subnet')?->textContent;
 		[$address, $prefix] = self::parse($address . ($prefix === null ? '' : '/' . $prefix));
 		WanAddress::validatedSettings($path->document);
-		return (new Ipv4AddressRuntime('LAN', $this->collector, $this->command))->apply($device, $address, $prefix, $observed, $stage);
+		foreach ((new LinkApplier($this->command))->apply($path->document, 'lan', $this->collector->collect()->devices) as $note) {
+			$stage === null ? syslog(LOG_WARNING, 'freesense: ' . $note) : $stage($note);
+		}
+		$client = $prefix === null ? Dhcp4ClientConfig::standard()->write($path->document, 'lan', $device,
+			(string)($this->collector->collect()->devices[$device]['mac'] ?? ''))['arguments'] : [];
+		return (new Ipv4AddressRuntime('LAN', $this->collector, $this->command))->apply($device, $address, $prefix, $observed, $stage, null, $client);
 	}
 
 	private function assigned(DOMXPath $path): array {

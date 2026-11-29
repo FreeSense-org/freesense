@@ -271,6 +271,16 @@ final class FullScreenConsole {
 		}
 	}
 
+	/** One progress line while a long action runs: drawn at once, without waiting for a key. */
+	public function status(string $text, string $title): void {
+		$x = self::SIDE + 3;
+		$canvas = $this->frame('Please wait');
+		$canvas->text($x, 4, $title, $this->theme->text() . ';1');
+		$this->wrap($canvas, $x, 7, $this->cols - $x - 3, $text, $this->theme->text());
+		$this->overviewPlaceholder($canvas);
+		$this->flush($canvas);
+	}
+
 	private function frame(string $hint): Canvas {
 		$canvas = new Canvas($this->cols, $this->rows);
 		Frame::draw($canvas, $this->theme, self::SIDE, 'Appliance overview', '', $hint);

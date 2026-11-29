@@ -5,6 +5,7 @@ namespace FreeSense\Network\Gateways;
 
 use FreeSense\Network\Dhcp6\Dhcp6ClientSettings;
 use FreeSense\Network\Dhcp6\Dhcp6Lease;
+use FreeSense\Network\Interfaces\DhcpDefaultRoute;
 use FreeSense\Network\Interfaces\StfTunnel;
 use FreeSense\Network\Routing\RoutingLinks;
 use DOMDocument;
@@ -97,10 +98,9 @@ final class DefaultGatewaySelection {
 		}
 	}
 
-	/** A DHCP client installs its own IPv4 default route (the WAN lease, or any interface addressed by DHCP). */
+	/** A DHCP client installs the IPv4 default route (the WAN lease, or a DHCP interface without a WAN gateway). */
 	public static function dhcpOwnsIpv4(DOMDocument $doc): bool {
-		return (new DOMXPath($doc))->query('/freesense/interfaces/wan/upstream4[normalize-space(.)="dhcp"]'
-			. ' | /freesense/interfaces/*/ipaddr[translate(normalize-space(.),"DHCP","dhcp")="dhcp"]')->length > 0;
+		return DhcpDefaultRoute::dhcpOwns($doc);
 	}
 
 	/**

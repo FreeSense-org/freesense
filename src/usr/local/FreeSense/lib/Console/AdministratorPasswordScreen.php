@@ -12,15 +12,17 @@ use FreeSense\Validation\InvalidField;
 use Throwable;
 
 /**
- * Console option 18: set the administrator password at first boot, or reset it later. Only the physical console reaches
- * it (the caller checks the terminal). The password is read hidden, twice, checked by the account service's policy and
- * hashed there; it is never part of a message, an exception text or a log.
+ * Console option 18: set the administrator password at first boot, or reset it later. The physical console and the
+ * administrator's own session reach it (ConsoleSession). The password is read hidden, twice, checked by the account
+ * service's policy and hashed there; it is never part of a message, an exception text or a log.
  */
 final readonly class AdministratorPasswordScreen {
 	public const string RESET = 'RESET ADMINISTRATOR PASSWORD';
 	public const int ATTEMPTS = 3;
 
-	public function __construct(private ConfigurationStore $store, private AccountService $accounts, private string $uid = '0') {}
+	/** @param ?Closure(): bool $firstPassword starts what waits for an administrator password (the WebUI); true when it did */
+	public function __construct(private ConfigurationStore $store, private AccountService $accounts, private string $uid = '0',
+		private ?Closure $firstPassword = null) {}
 
 	/** @return string set | locked | disabled | missing | unknown */
 	public function state(): string {
@@ -62,6 +64,7 @@ final readonly class AdministratorPasswordScreen {
 
 	private function collect(Closure $askHidden, string $intro): string {
 		$say = $intro;
+		$first = $this->needsPassword();
 		for ($try = 1; $try <= self::ATTEMPTS; $try++) {
 			$password = $askHidden($say . "\nNew password:");
 			if ($password === null) {
@@ -82,9 +85,21 @@ final readonly class AdministratorPasswordScreen {
 			} catch (Throwable) {
 				return 'The administrator password could not be set. The configuration and the system accounts are unchanged.';
 			}
-			return 'The administrator password is set. Sign in to the WebUI as "' . $this->name() . '".';
+			return 'The administrator password is set. Sign in to the WebUI as "' . $this->name() . '".' . ($first ? $this->start() : '');
 		}
 		return 'Too many attempts. The administrator password is unchanged.';
+	}
+
+	private function start(): string {
+		if ($this->firstPassword === null) {
+			return '';
+		}
+		try {
+			$started = ($this->firstPassword)();
+		} catch (Throwable) {
+			$started = false;
+		}
+		return $started ? '' : ' The WebUI did not start; use Restart WebUI (11).';
 	}
 
 	private function name(): string {

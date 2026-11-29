@@ -121,8 +121,8 @@ function editor(content, gateway, state, group, page, ops, api, signal, permissi
 	if (id) { id.type = 'hidden'; id.closest('[data-field]').hidden = true; }
 }
 
-// D1: the monitor settings of a built-in dynamic gateway (WAN_DHCP6, WAN_6RD, ...) in a modal, as the pinned editor allowed for
-// dynamic gateways: name, interface and address come from the interface; monitoring, thresholds, timing and description are editable.
+// D1: the monitor settings of a built-in gateway (the static WAN one, WAN_DHCP6, WAN_6RD, ...) in a modal, as the pinned editor allowed for
+// these gateways: name, interface and address come from the interface; monitoring, thresholds, timing and description are editable.
 function openDynamic(content, row, state, descriptor, api, signal, navigate, page) {
 	const editor = modal({host: content, signal, className: 'is-wide'});
 	const dialog = editor.dialog;
@@ -170,9 +170,9 @@ export async function staticRoutingPage(content, api, signal, gateway, listing, 
 			row.description ?? ''] :
 			[label,row.gatewayLabel,row.role?.toUpperCase() ?? 'Unavailable',row.description ?? ''];
 		cells.push(builtin?badge(row.dynamic?'From interface settings':'From WAN settings','info'):badge(row.enabled?'Enabled':'Disabled',row.enabled?'pass':'neutral'));
-		if (actions || (row.dynamic && ops.saveDynamicGateway)) {
+		if (actions || (builtin && ops.saveDynamicGateway)) {
 			const box = el('div'); style(box, 'rowActions');
-			if (row.dynamic && ops.saveDynamicGateway) {
+			if (builtin && gateway && ops.saveDynamicGateway) {
 				box.append(iconButton('edit', 'Edit ' + label, () => openDynamic(content, row, state, ops.saveDynamicGateway, api, signal, navigate, page)));
 			}
 			if (!builtin && permissions[group.editor]) {

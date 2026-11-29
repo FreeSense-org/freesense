@@ -5,7 +5,7 @@ declare(strict_types=1);
  * hot-standby hook (peers, roles, URLs, timers) and the TLS files. Synthetic PEM placeholders only. */
 use FreeSense\Config\ConfigurationDocument;
 use FreeSense\Dhcp\Dhcp6GlobalSettings;
-use FreeSense\Dhcp\Dhcp6HighAvailability as Ha;
+use FreeSense\Dhcp\KeaHighAvailability as Ha;
 use FreeSense\Dhcp\Dhcp6Prefix;
 use FreeSense\Dhcp\Dhcp6Server;
 use FreeSense\Validation\InvalidField;

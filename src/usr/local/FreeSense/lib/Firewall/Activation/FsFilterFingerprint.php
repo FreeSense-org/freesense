@@ -39,6 +39,18 @@ final class FsFilterFingerprint {
 		return $tables;
 	}
 
+	/** The kernel names a wildcard anchor call with or without its `/*`. */
+	public static function anchorName(string $call): string {
+		return trim(str_ends_with($call, '/*') ? substr($call, 0, -2) : $call, '/');
+	}
+
+	/** The Ethernet rules of the main ruleset without their counters, in evaluation order. */
+	public static function ethernet(array $rows): string {
+		return hash('sha256', json_encode(array_map(static fn(array $row): array => [$row['action'], $row['direction'], (bool)($row['quick'] ?? false),
+			$row['interface'], (bool)($row['interface_not'] ?? false), $row['protocol'], array_values($row['labels']),
+			self::anchorName($row['anchor'])], array_values($rows)), JSON_THROW_ON_ERROR));
+	}
+
 	public static function same(array $a, array $b): bool {
 		return self::sameRules($a, $b) && ($a['tables'] ?? []) === ($b['tables'] ?? []);
 	}
@@ -46,7 +58,8 @@ final class FsFilterFingerprint {
 	private static function sameRules(array $a, array $b): bool {
 		return $a['enabled'] === $b['enabled'] && $a['empty'] === $b['empty']
 			&& ($a['source_tracking_timeout'] ?? 0) === ($b['source_tracking_timeout'] ?? 0)
-			&& $a['filter_sha256'] === $b['filter_sha256'] && $a['nat_sha256'] === $b['nat_sha256'];
+			&& $a['filter_sha256'] === $b['filter_sha256'] && $a['nat_sha256'] === $b['nat_sha256']
+			&& ($a['ether_sha256'] ?? null) === ($b['ether_sha256'] ?? null);
 	}
 
 	/** PF loads rules before this global option. Zero uses the original native fingerprint shape. */

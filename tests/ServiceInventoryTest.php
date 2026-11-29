@@ -21,13 +21,23 @@ $inventory = new ServiceInventory(static function (array $argv, int $limit) use 
 		'/usr/local/sbin/freesense-kea6' => new CommandOutput(1, "DHCPv6 server stopped.\n"),
 		'/usr/local/sbin/freesense-dhcp-relay' => new CommandOutput(0, "DHCP relay running.\nDHCPv6 relay stopped.\n"),
 		'/usr/local/sbin/freesense-resolver' => new CommandOutput(0, "Resolver stopped.\n"),
+		'/usr/local/sbin/freesense-dns-forwarder' => new CommandOutput(0, "DNS Forwarder stopped.
+"),
+		'/usr/local/sbin/freesense-upnp' => new CommandOutput(0, "UPnP running.
+"),
+		'/usr/local/sbin/freesense-igmpproxy' => new CommandOutput(1, "IGMP proxy stopped.
+"),
+		'/usr/local/sbin/freesense-snmp' => new CommandOutput(0, "SNMP running.
+"),
+		'/usr/local/sbin/freesense-portal' => new CommandOutput(1, 'Captive portal stopped.'),
 		'/usr/local/sbin/freesense-filterlog' => new CommandOutput(1, '{"state":"stopped","path":"/private-fixture"}'),
 		default => throw new LogicException('The probe is not in the inventory.'),
 	};
 });
 $rows = $inventory->snapshot();
-if (array_column($rows, 'state', 'id') !== ['dhcp4' => 'running', 'kea6' => 'stopped', 'dhcrelay' => 'running', 'resolver' => 'stopped', 'filterlog' => 'stopped']
-	|| count(array_unique($called)) !== 5 || str_contains(json_encode($rows), 'private-fixture')) {
+if (array_column($rows, 'state', 'id') !== ['dhcp4' => 'running', 'kea6' => 'stopped', 'dhcrelay' => 'running', 'resolver' => 'stopped', 'dns-forwarder' => 'stopped',
+	'upnp' => 'running', 'igmpproxy' => 'stopped', 'snmp' => 'running', 'captiveportal' => 'stopped', 'filterlog' => 'stopped']
+	|| count(array_unique($called)) !== 10 || str_contains(json_encode($rows), 'private-fixture')) {
 	throw new RuntimeException('Service observations were not normalized.');
 }
 
@@ -36,9 +46,12 @@ $failure = new ServiceInventory(static fn (array $argv): CommandOutput => match 
 	'/usr/local/sbin/freesense-kea6' => new CommandOutput(0, 'unexpected'),
 	'/usr/local/sbin/freesense-dhcp-relay' => new CommandOutput(1, 'malformed'),
 	'/usr/local/sbin/freesense-resolver' => throw new RuntimeException('private native failure'),
+	'/usr/local/sbin/freesense-dns-forwarder' => new CommandOutput(0, 'malformed'),
+	'/usr/local/sbin/freesense-upnp', '/usr/local/sbin/freesense-igmpproxy', '/usr/local/sbin/freesense-snmp' => new CommandOutput(0, 'malformed'),
+	'/usr/local/sbin/freesense-portal' => new CommandOutput(0, 'malformed'),
 	'/usr/local/sbin/freesense-filterlog' => new CommandOutput(0, 'malformed'),
 });
-if (array_column($failure->snapshot(), 'state') !== ['unavailable', 'unavailable', 'unavailable', 'unavailable', 'unavailable']) {
+if (array_column($failure->snapshot(), 'state') !== array_fill(0, 10, 'unavailable')) {
 	throw new RuntimeException('An unverified service was reported as stopped or running.');
 }
 
@@ -57,7 +70,7 @@ try {
 		'HTTP_AUTHORIZATION' => 'Bearer fsk_000000000001_' . $secret];
 	$store->save($configuration('page-status-services', 'status.services:read'));
 	$allowed = $router->dispatch($request)->packet();
-	if ($allowed['status'] !== 200 || count($allowed['body']['data']) !== 5) {
+	if ($allowed['status'] !== 200 || count($allowed['body']['data']) !== 10) {
 		throw new RuntimeException('The authorized read did not return the service inventory.');
 	}
 	$store->save($configuration('page-status-gateways', 'status.services:read'));

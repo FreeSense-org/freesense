@@ -13,19 +13,14 @@ final readonly class DhcpRoutes implements FeatureRoutes {
 	/** Exact public paths. */
 	public function paths(): array {
 		return [
-			'/services/dhcp/lan' => ManagementRoute::Shell,
 			'/assets/services/router-advertisement.js' => ManagementRoute::RouterAdvertisementScript,
 			DhcpLeaseView::PAGE => ManagementRoute::Shell,
 			DhcpLeaseView::PATH => ManagementRoute::DhcpLeases,
 			'/assets/status/dhcp-leases.js' => ManagementRoute::DhcpLeasesScript,
-			'/api/v1/services/dhcp/lan' => ManagementRoute::LanDhcp,
-			StaticMappingForm::PAGE => ManagementRoute::Shell,
-			StaticMappingForm::PAGE . '/edit' => ManagementRoute::Shell,
-			StaticMappingForm::PATH => ManagementRoute::DhcpMappings,
 			DhcpRegistrationForm::PAGE => ManagementRoute::Shell,
 			DhcpRegistrationForm::PATH => ManagementRoute::DhcpRegistration,
-			StaticMappingForm::PATH . '/edit' => ManagementRoute::DhcpMappingEditor,
 			'/assets/services/dhcp-mappings.js' => ManagementRoute::DhcpMappingsScript,
+			'/assets/services/dhcp-server.js' => ManagementRoute::DhcpServerScript,
 			RouterAdvertisementForm::PAGE => ManagementRoute::Shell,
 			RouterAdvertisementForm::PATH => ManagementRoute::RouterAdvertisement,
 		];
@@ -36,8 +31,10 @@ final readonly class DhcpRoutes implements FeatureRoutes {
 		return [
 			'~\A/services/router-advertisement/opt[1-9][0-9]{0,28}\z~' => ManagementRoute::Shell,
 			'~\A/api/v1/services/router-advertisement/opt[1-9][0-9]{0,28}\z~' => ManagementRoute::RouterAdvertisement,
-			'~\A/services/dhcp/lan/mappings/edit/[a-f0-9]{32}\z~' => ManagementRoute::Shell,
-			'~\A/api/v1/services/dhcp/lan/mappings/edit/[a-f0-9]{32}\z~' => ManagementRoute::DhcpMappingEditor,
+			'~\A/services/dhcp/' . DhcpServerForm::ROLE . '(?:/mappings(?:/edit(?:/[a-f0-9]{32})?)?)?\z~' => ManagementRoute::Shell,
+			'~\A/api/v1/services/dhcp/' . DhcpServerForm::ROLE . '\z~' => ManagementRoute::DhcpServer,
+			'~\A/api/v1/services/dhcp/' . DhcpServerForm::ROLE . '/mappings\z~' => ManagementRoute::DhcpMappings,
+			'~\A/api/v1/services/dhcp/' . DhcpServerForm::ROLE . '/mappings/edit(?:/[a-f0-9]{32})?\z~' => ManagementRoute::DhcpMappingEditor,
 		];
 	}
 
@@ -47,6 +44,7 @@ final readonly class DhcpRoutes implements FeatureRoutes {
 			[ManagementRoute::RouterAdvertisementScript, 'www/assets/services/router-advertisement.js', 'text/javascript'],
 			[ManagementRoute::DhcpLeasesScript, 'www/assets/status/dhcp-leases.js', 'text/javascript'],
 			[ManagementRoute::DhcpMappingsScript, 'www/assets/services/dhcp-mappings.js', 'text/javascript'],
+			[ManagementRoute::DhcpServerScript, 'www/assets/services/dhcp-server.js', 'text/javascript'],
 		];
 	}
 
@@ -54,8 +52,9 @@ final readonly class DhcpRoutes implements FeatureRoutes {
 	public function grants(): array {
 		return [
 			[ApiPermission::DhcpLeases, ManagementRoute::DhcpLeases],
-			[null, ManagementRoute::DhcpLeasesScript, ManagementRoute::RouterAdvertisementScript, ManagementRoute::DhcpMappingsScript],
-			[ApiPermission::Dhcp, ManagementRoute::LanDhcp, ManagementRoute::DhcpMappings],
+			[null, ManagementRoute::DhcpLeasesScript, ManagementRoute::RouterAdvertisementScript, ManagementRoute::DhcpMappingsScript,
+				ManagementRoute::DhcpServerScript],
+			[ApiPermission::Dhcp, ManagementRoute::DhcpServer, ManagementRoute::DhcpMappings],
 			[ApiPermission::DhcpMappingEditor, ManagementRoute::DhcpMappingEditor],
 			[ApiPermission::DhcpRegistration, ManagementRoute::DhcpRegistration],
 			[ApiPermission::RouterAdvertisement, ManagementRoute::RouterAdvertisement],
@@ -66,8 +65,9 @@ final readonly class DhcpRoutes implements FeatureRoutes {
 	public function commands(): array {
 		$commands = [
 			'saveDhcpRegistration' => new DhcpRegistrationForm(),
-			'saveLanDhcp' => new LanDhcpForm(),
-			LanDhcpApplyForm::OPERATION => new LanDhcpApplyForm(),
+			'saveDhcpServer' => new DhcpServerForm(),
+			DhcpApplyForm::OPERATION => new DhcpApplyForm(),
+			DhcpSettingsForm::OPERATION => new DhcpSettingsForm(),
 		];
 		foreach ([
 			...RouterAdvertisementForm::cases(),
@@ -77,6 +77,8 @@ final readonly class DhcpRoutes implements FeatureRoutes {
 			...RelayForm::cases(),
 			...Relay6Form::cases(),
 			...StaticMappingForm::cases(),
+			...DhcpPoolForm::cases(),
+			...DhcpLeaseForm::cases(),
 		] as $form) {
 			$commands[$form->value] = $form;
 		}

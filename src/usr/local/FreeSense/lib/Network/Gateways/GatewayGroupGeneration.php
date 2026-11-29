@@ -120,7 +120,7 @@ final readonly class GatewayGroupGeneration {
 		if (array_key_exists('weights',$input) && (!is_array($weights) || !$weights ||
 			array_keys($weights) !== array_keys(array_intersect_key($gateways,$weights)))) throw new RuntimeException('Invalid approved gateway weights.');
 		foreach ($weights as $id=>$weight) {
-			if ((DynamicGateway::builtinId($id) && !DynamicGateway::isDynamic($gateways[$id]['link'])) || RouteGateway::weight($weight) === 1) {
+			if (RouteGateway::weight($weight) === 1) {
 				throw new RuntimeException('Unexpected weight for this gateway.');
 			}
 		}

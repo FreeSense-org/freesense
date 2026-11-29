@@ -242,7 +242,8 @@ class WebShellTests(unittest.TestCase):
         self.server.resolver_reads = 0
         self.server.forwarders = ["192.0.2.53", "198.51.100.53"]
         self.server.dhcp_reads = 0
-        self.server.dhcp = {"revision": REV, "enabled": False, "cidr": None, "device": None, "from": None, "to": None,
+        self.server.dhcp = {"revision": REV, "interface": "lan", "label": "LAN", "offered": True, "interfaces": [], "mappingCount": 0, "checks": [],
+                            "enabled": False, "cidr": None, "device": None, "from": None, "to": None,
                             "routerMode": "auto", "gateway": None, "dns": [], "defaultLease": 7200, "maxLease": 86400}
         self.page = self.browser.new_page()
         self.page.set_default_timeout(6000)

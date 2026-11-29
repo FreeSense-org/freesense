@@ -8,8 +8,9 @@ use RuntimeException;
 
 /**
  * The outcome of the last test and the last synchronization, kept beside the configuration (not in it, so a status
- * update never changes the settings revision). It holds times, section names, sizes, a fixed message and the peer
- * certificate fingerprint; never a password, a session key or text taken from the peer.
+ * update never changes the settings revision). It holds times, section names, sizes, fixed messages, the per-section
+ * receipt, a digest of what was sent and the peer certificate fingerprint; never a password, a session key or text taken
+ * from the peer other than the bounded receipt messages.
  */
 final readonly class HaSyncStatus {
 	public const string DEFAULT_PATH = '/var/db/freesense/ha-sync-status.json';
@@ -31,10 +32,12 @@ final readonly class HaSyncStatus {
 	/**
 	 * @param 'test'|'sync' $kind
 	 * @param list<string> $sections the switches that were sent
+	 * @param array<string,mixed> $details `results` per section, the payload `digest`, `delivered`, the failure `reason`
 	 */
-	public function record(string $kind, int $time, bool $ok, string $message, string $fingerprint = '', array $sections = [], int $bytes = 0, string $trust = ''): void {
+	public function record(string $kind, int $time, bool $ok, string $message, string $fingerprint = '', array $sections = [], int $bytes = 0, string $trust = '',
+		array $details = []): void {
 		$state = $this->read();
-		$state[$kind] = ['at' => $time, 'ok' => $ok, 'message' => substr($message, 0, 300), 'sections' => $sections, 'bytes' => $bytes, 'trust' => $trust];
+		$state[$kind] = ['at' => $time, 'ok' => $ok, 'message' => substr($message, 0, 300), 'sections' => $sections, 'bytes' => $bytes, 'trust' => $trust] + $details;
 		if ($ok && $kind === 'sync') {
 			$state['lastSuccess'] = $time;
 		}

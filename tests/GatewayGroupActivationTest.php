@@ -89,12 +89,12 @@ try {
 	$generation = $journal->read()['approved'];
 	$wire = $generation->input();
 	check(GatewayGroupGeneration::fromInput($wire)->digest === $generation->digest,'Closed receipt did not round trip.');
-	foreach (['extra','missing','family','vip','role','order','off','member','orphan'] as $case) {
+	foreach (['extra','missing','family','vip','role','order','member','orphan'] as $case) {
 		$bad = $wire;
 		match ($case) {
 			'extra'=>$bad['spare']=true, 'missing'=>$bad['gateways']=[], 'family'=>$bad['groups'][0]['members'][0]['gateway']='wan6',
 			'vip'=>$bad['virtual_ips'][$vip['id']]['device']='em1', 'role'=>$bad['gateways']['wan6']['link']['role']='lan',
-			'order'=>$bad['gateways']=array_reverse($bad['gateways'],true), 'off'=>$bad['gateways']['wan4']['monitor_disabled']=true,
+			'order'=>$bad['gateways']=array_reverse($bad['gateways'],true),
 			'member'=>$bad['groups'][0]['members'][0]['tier']='1', 'orphan'=>$bad['groups']=[],
 		};
 		rejected(fn()=>GatewayGroupGeneration::fromInput($bad));

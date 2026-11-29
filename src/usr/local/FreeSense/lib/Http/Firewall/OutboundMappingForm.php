@@ -14,22 +14,25 @@ use FreeSense\Firewall\Nat\OutboundMapping;
 use FreeSense\Firewall\Nat\OutboundMappings;
 use FreeSense\Firewall\Nat\OutboundNat;
 use FreeSense\Firewall\Aliases\PortRange;
-use FreeSense\Network\Interfaces\InterfaceBinding;
-use FreeSense\Network\Gateways\Uplinks;
+use FreeSense\Network\Interfaces\ApplianceTopology;
+use FreeSense\Network\VirtualIp\VirtualIps;
 use InvalidArgumentException;
 
 enum OutboundMappingForm: string implements SystemCommand {
 	case Create = 'createOutboundMapping';
 	case Edit = 'editOutboundMapping';
 	case Manage = 'manageOutboundMapping';
+	case Bulk = 'bulkOutboundMappings';
 	public const string CATALOG = '/api/v1/firewall/nat/outbound';
+	/** Settings a client that does not know them keeps when it edits. */
+	private const array KEPT = ['source_not', 'destination_not', 'target', 'family', 'pool_options', 'source_hash_key', 'endpoint_independent', 'no_sync'];
 
 	public static function listing(DOMDocument $doc): array {
 		$draft = OutboundMappings::draft($doc);
 		$draft['automatic_mapping'] = null;
 		if (in_array($draft['mode'], ['automatic', 'hybrid'], true)) {
 			try {
-				$automatic = OutboundNat::resolve($doc, 'automatic', InterfaceBinding::forRole($doc, 'lan'), []);
+				$automatic = OutboundNat::resolve($doc, 'automatic', ApplianceTopology::of($doc)->lan($doc), []);
 				// null: no uplink and no other internal network to translate (a WAN without IPv4).
 				$draft['automatic_mapping'] = $automatic?->input();
 			} catch (InvalidArgumentException) {
@@ -40,33 +43,38 @@ enum OutboundMappingForm: string implements SystemCommand {
 	}
 
 	public function path(): string {
-		return self::CATALOG . match ($this) { self::Create => '/create', self::Edit => '/edit', self::Manage => '/manage' };
+		return self::CATALOG . match ($this) { self::Create => '/create', self::Edit => '/edit', self::Manage => '/manage', self::Bulk => '/bulk' };
 	}
 
 	public function permission(): ApiPermission {
-		return $this === self::Manage ? ApiPermission::EditNat : ApiPermission::EditOutboundMapping;
+		return $this === self::Manage || $this === self::Bulk ? ApiPermission::EditNat : ApiPermission::EditOutboundMapping;
 	}
 
 	public function schema(?DOMDocument $document = null): array {
 		$fields = ['revision' => ['type' => 'revision', 'required' => true]];
 		$checks = [];
-		if ($this !== self::Create) {
+		$labels = [];
+		if ($this === self::Edit || $this === self::Manage) {
 			$fields['id'] = ['type' => 'string', 'format' => 'identifier128', 'maxBytes' => 32, 'required' => true, 'label' => 'Mapping ID'];
 		}
 		if ($this === self::Manage) {
 			$fields['operation'] = ['type' => 'enum', 'choices' => OrderedMappingRows::ACTIONS, 'required' => true, 'label' => 'Mapping action'];
+		} elseif ($this === self::Bulk) {
+			$fields += OrderedMappingRows::bulkFields(OutboundMappings::MAX);
 		} else {
-			$uplinks = $document === null ? ['wan'] : (array_keys(Uplinks::devices($document)) ?: ['wan']);
+			[$roles, $names] = OrderedMappingRows::interfaces($document);
+			$flag = ['type' => 'boolean', 'required' => false];
+			$port = ['type' => 'integer', 'min' => PortRange::MIN, 'max' => PortRange::MAX, 'required' => false];
 			$fields += [
-				'interface' => ['type' => 'enum', 'choices' => array_values(array_unique(['wan', ...$uplinks])), 'required' => false, 'label' => 'Interface'],
 				'enabled' => ['type' => 'boolean', 'required' => true, 'label' => 'Enable mapping'],
-				'description' => ['type' => 'string', 'format' => 'printableLine', 'maxBytes' => 64, 'required' => false, 'label' => 'Description'],
 				'action' => ['type' => 'enum', 'choices' => OutboundMapping::ACTIONS, 'required' => true, 'label' => 'Translation'],
+				'interface' => ['type' => 'enum', 'choices' => $roles, 'required' => false, 'label' => 'Interface'],
+				'family' => ['type' => 'enum', 'choices' => OutboundMapping::FAMILIES, 'required' => false, 'label' => 'Address Family'],
 				'protocol' => ['type' => 'enum', 'choices' => OutboundMapping::PROTOCOLS, 'required' => true, 'label' => 'Protocol'],
 			];
 			foreach (['source' => 'Source', 'destination' => 'Destination'] as $side => $label) {
-				$fields[$side] = ['type' => 'string', 'format' => 'outboundIpv4Match', 'maxBytes' => 32, 'required' => true, 'label' => "$label address"];
-				$port = ['type' => 'integer', 'min' => PortRange::MIN, 'max' => PortRange::MAX, 'required' => false];
+				$fields[$side] = ['type' => 'string', 'format' => 'natSelectorAny', 'maxBytes' => 49, 'required' => true, 'label' => "$label address"];
+				$fields[$side . '_not'] = $flag + ['label' => "Invert $side"];
 				$start = $side . '_port';
 				$end = $start . '_end';
 				$alias = $start . '_alias';
@@ -82,24 +90,67 @@ enum OutboundMappingForm: string implements SystemCommand {
 					}
 				}
 			}
+			$fields['target'] = ['type' => 'string', 'format' => 'natSelectorAny', 'maxBytes' => 49, 'required' => false, 'label' => 'Translation address'];
+			$fields['pool_options'] = ['type' => 'enum', 'choices' => ['default', ...OutboundMapping::POOL_OPTIONS], 'required' => false, 'label' => 'Pool options'];
+			$fields['source_hash_key'] = ['type' => 'string', 'format' => 'printableLine', 'maxBytes' => 128, 'required' => false, 'label' => 'Source Hash Key'];
+			$fields['nat_port'] = $port + ['label' => 'Translation first port'];
+			$fields['nat_port_end'] = $port + ['label' => 'Translation last port'];
+			$fields['static_port'] = $flag + ['label' => 'Static Port'];
+			$fields['endpoint_independent'] = $flag + ['label' => 'Endpoint-Independent Mapping'];
+			$fields['no_sync'] = $flag + ['label' => 'No XMLRPC Sync'];
+			$fields['description'] = ['type' => 'string', 'format' => 'printableLine', 'maxBytes' => 255, 'required' => false, 'label' => 'Description'];
 			if ($this === self::Edit) {
-				$fields['replace_selectors'] = ['type' => 'boolean', 'required' => false, 'label' => 'Clear omitted port selectors'];
+				$fields['replace_selectors'] = $flag + ['label' => 'Clear omitted port selectors'];
+			} else {
+				$fields['add_top'] = $flag + ['label' => 'Add mapping to the top'];
 			}
-			$fields['static_port'] = ['type' => 'boolean', 'required' => false, 'label' => 'Preserve source port'];
-			$checks[] = ['kind' => 'forbiddenWhen', 'field' => 'static_port', 'other' => 'action', 'equals' => 'no_nat'];
-			$checks[] = ['kind' => 'forbiddenWhen', 'field' => 'static_port', 'other' => 'protocol', 'equals' => 'icmp'];
+			$checks[] = ['kind' => 'requiredWith', 'field' => 'nat_port', 'other' => 'nat_port_end'];
+			$checks[] = ['kind' => 'ordered', 'field' => 'nat_port_end', 'other' => 'nat_port'];
+			$labels = ['interface' => $names, 'family' => ['inet' => 'IPv4', 'inet6' => 'IPv6', 'inet46' => 'IPv4+IPv6'],
+				'action' => ['nat' => 'Translate', 'no_nat' => 'Do not NAT'],
+				'pool_options' => ['default' => 'Default', 'round-robin' => 'Round Robin', 'round-robin sticky-address' => 'Round Robin with Sticky Address',
+					'random' => 'Random', 'random sticky-address' => 'Random with Sticky Address', 'source-hash' => 'Source hash', 'bitmask' => 'Bit mask'],
+				'protocol' => ['any' => 'Any', 'tcp' => 'TCP', 'udp' => 'UDP', 'tcp/udp' => 'TCP/UDP', 'sctp' => 'SCTP', 'icmp' => 'ICMP', 'esp' => 'ESP',
+					'ah' => 'AH', 'gre' => 'GRE', 'ipencap' => 'IPIP', 'ipv6' => 'IPV6', 'igmp' => 'IGMP', 'carp' => 'CARP', 'pfsync' => 'PFSYNC']];
 		}
-		$schema = ['method' => 'PUT', 'encoding' => 'json', 'path' => $this->path(), 'fields' => $fields, 'checks' => $checks];
-		if (isset($fields['interface']) && $document !== null) {
-			foreach ($fields['interface']['choices'] as $role) {
-				$schema['choiceLabels']['interface'][$role] = strtoupper($role);
-			}
-		}
+		$schema = ['method' => 'PUT', 'encoding' => 'json', 'path' => $this->path(), 'fields' => $fields, 'checks' => $checks]
+			+ ($labels ? ['choiceLabels' => $labels] : []);
 		if ($document !== null) {
 			$schema['currentRevision'] = OutboundMappings::draft($document)['revision'];
+			if ($this === self::Create || $this === self::Edit) {
+				foreach (VirtualIps::choices($document) as $vip) {
+					$schema['suggestions']['target'][$vip['address']] = $vip['description'] ?? 'Virtual IP';
+				}
+			}
 		}
 		$schema['maxRequestBytes'] = FormInput::limits($schema)[0];
 		return $schema;
+	}
+
+	/**
+	 * Submitted values that mean "nothing saved", and the 1.2 source hash key rules: other text is hashed to a key and an empty
+	 * key with Source hash gets a random one.
+	 */
+	private static function stored(array $values): array {
+		foreach (['family' => 'inet', 'pool_options' => 'default', 'description' => '', 'target' => '', 'source_hash_key' => '',
+			'source_port_alias' => '', 'destination_port_alias' => ''] as $name => $unset) {
+			if (($values[$name] ?? null) === $unset) {
+				unset($values[$name]);
+			}
+		}
+		foreach (['source_not', 'destination_not', 'static_port', 'endpoint_independent', 'no_sync'] as $name) {
+			if (($values[$name] ?? null) === false) {
+				unset($values[$name]);
+			}
+		}
+		if (($values['pool_options'] ?? null) === 'source-hash') {
+			$key = $values['source_hash_key'] ?? null;
+			$values['source_hash_key'] = $key === null ? '0x' . bin2hex(random_bytes(16))
+				: (str_starts_with($key, '0x') ? $key : '0x' . md5($key));
+		} else {
+			unset($values['source_hash_key']);
+		}
+		return $values;
 	}
 
 	public function execute(ConfigurationStore $store, array $values, callable $authorize): array {
@@ -115,17 +166,25 @@ enum OutboundMappingForm: string implements SystemCommand {
 				$rows = $draft['mappings'];
 				$id = $values['id'] ?? bin2hex(random_bytes(16));
 				if ($this === self::Create) {
-					$rows[] = ['id' => $id] + $values;
+					$top = ($values['add_top'] ?? false) === true;
+					unset($values['add_top']);
+					$row = ['id' => $id] + self::stored($values);
+					$rows = $top ? [$row, ...$rows] : [...$rows, $row];
+				} elseif ($this === self::Bulk) {
+					$id = $values['ids'][0];
+					OrderedMappingRows::bulk($rows, $values['ids'], $values['operation']);
 				} else {
 					$index = OrderedMappingRows::index($rows, $id);
 					if ($this === self::Edit) {
 						$replace = $values['replace_selectors'] ?? false;
 						unset($values['replace_selectors']);
+						// A client that does not know these must not change what the mapping matches or translates to.
+						$values += array_intersect_key($rows[$index], array_flip(self::KEPT));
 						if (!$replace) {
 							$values += array_intersect_key($rows[$index], array_flip(['source_port', 'source_port_end', 'source_port_alias',
-								'destination_port', 'destination_port_end', 'destination_port_alias']));
+								'destination_port', 'destination_port_end', 'destination_port_alias', 'nat_port', 'nat_port_end']));
 						}
-						$rows[$index] = $values;
+						$rows[$index] = self::stored($values);
 					} else {
 						OrderedMappingRows::manage($rows, $index, $values['operation']);
 					}

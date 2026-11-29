@@ -8,12 +8,14 @@ use DOMDocument;
 use DOMElement;
 use FreeSense\Config\ConfigurationDocument;
 use FreeSense\Firewall\Aliases\PortRange;
+use FreeSense\Network\Interfaces\ApplianceTopology;
 use InvalidArgumentException;
 use RuntimeException;
 
 /**
  * What the guided installer collects besides the disks: name, time zone, DNS, the WAN and LAN interfaces and where the
- * WebUI listens. The installer stores it as a private handoff file; the first boot checks the devices and applies it.
+ * WebUI listens. Without a LAN (`lan` null) the appliance has one interface, the 1.2 shape: a WAN whose static address may
+ * have no gateway. The installer stores it as a private handoff file; the first boot checks the devices and applies it.
  */
 final readonly class FirstBootSettings {
 	public const int VERSION = 1;
@@ -26,11 +28,11 @@ final readonly class FirstBootSettings {
 	/**
 	 * @param list<string> $dns
 	 * @param array{device: string, mode: string, address: ?string, prefix: ?int, gateway: ?string, ipv6: string} $wan
-	 * @param array{device: string, address: string, prefix: int, dhcp: bool, from: ?string, to: ?string} $lan
+	 * @param ?array{device: string, address: string, prefix: int, dhcp: bool, from: ?string, to: ?string} $lan
 	 * @param array{mode: string, port: int} $webui
 	 */
 	private function __construct(public string $hostname, public string $domain, public string $timezone, public array $dns,
-		public array $wan, public array $lan, public array $webui) {}
+		public array $wan, public ?array $lan, public array $webui) {}
 
 	/** @param array<string, mixed> $input decoded JSON; missing optional values take the defaults of a home or small-office firewall */
 	public static function fromArray(array $input): self {
@@ -49,17 +51,22 @@ final readonly class FirstBootSettings {
 				throw new InvalidArgumentException('A DNS server is not an address.');
 			}
 		}
+		// Only an explicit `"lan": null` chooses one interface; a forgotten LAN is refused.
+		if (!array_key_exists('lan', $input)) {
+			throw new InvalidArgumentException('LAN settings are required; write "lan": null for a single-interface appliance.');
+		}
 		$w = $input['wan'] ?? null;
 		$l = $input['lan'] ?? null;
-		if (!is_array($w) || !is_array($l) || array_diff(array_keys($w), ['device', 'mode', 'address', 'prefix', 'gateway', 'ipv6']) !== []
-			|| array_diff(array_keys($l), ['device', 'address', 'prefix', 'dhcp', 'from', 'to']) !== []) {
-			throw new InvalidArgumentException('WAN and LAN settings are required.');
+		if (!is_array($w) || ($l !== null && !is_array($l)) || array_diff(array_keys($w), ['device', 'mode', 'address', 'prefix', 'gateway', 'ipv6']) !== []
+			|| ($l !== null && array_diff(array_keys($l), ['device', 'address', 'prefix', 'dhcp', 'from', 'to']) !== [])) {
+			throw new InvalidArgumentException('WAN settings are required, and LAN settings unless the appliance has one interface.');
 		}
+		$single = $l === null;
 		$wan = ['device' => self::text($w['device'] ?? null, self::DEVICE, 'WAN device'), 'mode' => $w['mode'] ?? 'dhcp',
 			'address' => $w['address'] ?? null, 'prefix' => $w['prefix'] ?? null, 'gateway' => $w['gateway'] ?? null, 'ipv6' => $w['ipv6'] ?? 'dhcp6'];
-		$lan = ['device' => self::text($l['device'] ?? null, self::DEVICE, 'LAN device'), 'address' => $l['address'] ?? null,
+		$lan = $single ? null : ['device' => self::text($l['device'] ?? null, self::DEVICE, 'LAN device'), 'address' => $l['address'] ?? null,
 			'prefix' => $l['prefix'] ?? null, 'dhcp' => $l['dhcp'] ?? true, 'from' => $l['from'] ?? null, 'to' => $l['to'] ?? null];
-		if ($wan['device'] === $lan['device']) {
+		if ($wan['device'] === ($lan['device'] ?? null)) {
 			throw new InvalidArgumentException('WAN and LAN need different devices.');
 		}
 		if (!in_array($wan['mode'], ['dhcp', 'static'], true) || !in_array($wan['ipv6'], ['dhcp6', 'none'], true)) {
@@ -68,15 +75,21 @@ final readonly class FirstBootSettings {
 		if ($wan['mode'] === 'static') {
 			$wan['prefix'] = self::prefix($wan['prefix'], 1, 30, 'WAN prefix');
 			$wan['address'] = self::v4($wan['address'], 'WAN address');
-			$wan['gateway'] = self::v4($wan['gateway'], 'WAN gateway');
-			if (self::network($wan['address'], $wan['prefix']) !== self::network($wan['gateway'], $wan['prefix'])) {
-				throw new InvalidArgumentException('The WAN gateway is not on the WAN network.');
-			}
-			if ($wan['gateway'] === $wan['address']) {
-				throw new InvalidArgumentException('The WAN gateway cannot be the WAN address.');
+			// One interface may serve its local network only, without any gateway.
+			if (!$single || $wan['gateway'] !== null) {
+				$wan['gateway'] = self::v4($wan['gateway'], 'WAN gateway');
+				if (self::network($wan['address'], $wan['prefix']) !== self::network($wan['gateway'], $wan['prefix'])) {
+					throw new InvalidArgumentException('The WAN gateway is not on the WAN network.');
+				}
+				if ($wan['gateway'] === $wan['address']) {
+					throw new InvalidArgumentException('The WAN gateway cannot be the WAN address.');
+				}
 			}
 		} elseif ($wan['address'] !== null || $wan['prefix'] !== null || $wan['gateway'] !== null) {
 			throw new InvalidArgumentException('A DHCP WAN takes no address.');
+		}
+		if ($single) {
+			return new self($hostname, $domain, $timezone, $dns, $wan, null, self::webui($input['webui'] ?? null));
 		}
 		$lan['prefix'] = self::prefix($lan['prefix'], 8, 30, 'LAN prefix');
 		$lan['address'] = self::v4($lan['address'], 'LAN address');
@@ -96,7 +109,12 @@ final readonly class FirstBootSettings {
 		} elseif ($lan['from'] !== null || $lan['to'] !== null) {
 			throw new InvalidArgumentException('A disabled LAN DHCP server takes no range.');
 		}
-		$ui = $input['webui'] ?? ['mode' => 'enabled', 'port' => 443];
+		return new self($hostname, $domain, $timezone, $dns, $wan, $lan, self::webui($input['webui'] ?? null));
+	}
+
+	/** @return array{mode: string, port: int} */
+	private static function webui(mixed $ui): array {
+		$ui ??= ['mode' => 'enabled', 'port' => 443];
 		if (!is_array($ui) || array_diff(array_keys($ui), ['mode', 'port']) !== [] || !in_array($ui['mode'] ?? 'enabled', ['enabled', 'disabled'], true)) {
 			throw new InvalidArgumentException('WebUI mode is enabled or disabled.');
 		}
@@ -104,7 +122,7 @@ final readonly class FirstBootSettings {
 		if (!is_int($port) || !PortRange::validPort($port) || in_array($port, [22, 53, 67, 68, 123, 8089], true)) {
 			throw new InvalidArgumentException('Unsupported WebUI port.');
 		}
-		return new self($hostname, $domain, $timezone, $dns, $wan, $lan, ['mode' => $ui['mode'] ?? 'enabled', 'port' => $port]);
+		return ['mode' => $ui['mode'] ?? 'enabled', 'port' => $port];
 	}
 
 	public static function fromJson(string $json): self {
@@ -125,7 +143,7 @@ final readonly class FirstBootSettings {
 
 	/** @param ?callable(string): bool $present answers whether a network device exists on this machine */
 	public function apply(string $xml, ?callable $present = null): string {
-		foreach ([$this->wan['device'], $this->lan['device']] as $device) {
+		foreach (array_filter([$this->wan['device'], $this->lan['device'] ?? null]) as $device) {
 			if ($present !== null && !$present($device)) {
 				throw new RuntimeException("The network device $device is not present.");
 			}
@@ -146,11 +164,16 @@ final readonly class FirstBootSettings {
 		$wan = $interfaces->appendChild($doc->createElement('wan'));
 		$wan->appendChild($doc->createElement('enable'));
 		$wan->appendChild($doc->createElement('if', $this->wan['device']));
+		if ($this->lan === null) {
+			$wan->appendChild($doc->createElement(ApplianceTopology::MARKER));
+		}
 		// The System reads the WAN from ipaddr and upstream4: the word dhcp for both, or an address, prefix and gateway.
 		if ($this->wan['mode'] === 'static') {
 			$wan->appendChild($doc->createElement('ipaddr', (string)$this->wan['address']));
 			$wan->appendChild($doc->createElement('subnet', (string)$this->wan['prefix']));
-			$wan->appendChild($doc->createElement('upstream4', (string)$this->wan['gateway']));
+			if ($this->wan['gateway'] !== null) {
+				$wan->appendChild($doc->createElement('upstream4', (string)$this->wan['gateway']));
+			}
 		} else {
 			$wan->appendChild($doc->createElement('ipaddr', 'dhcp'));
 			$wan->appendChild($doc->createElement('upstream4', 'dhcp'));
@@ -158,9 +181,31 @@ final readonly class FirstBootSettings {
 		if ($this->wan['ipv6'] === 'dhcp6') {
 			$wan->appendChild($doc->createElement('ipaddrv6', 'dhcp6'));
 		}
-		// The pinned setup wizard offers both Reserved Networks options checked for the WAN.
-		$wan->appendChild($doc->createElement('blockpriv'));
+		// The pinned setup wizard offers both Reserved Networks options checked for the WAN. A single interface is on the local
+		// network: as the 1.2 console assignment without a LAN, it does not block private networks.
+		if ($this->lan !== null) {
+			$wan->appendChild($doc->createElement('blockpriv'));
+		}
 		$wan->appendChild($doc->createElement('blockbogons'));
+		if ($this->lan !== null) {
+			$this->addLan($doc, $interfaces);
+		}
+		// The 1.2 factory configuration enables the DNS Resolver: LAN clients get the firewall as their DNS server. A single
+		// interface serves the appliance itself until the operator selects more.
+		$unbound = self::only($doc, $root, 'unbound');
+		if ($unbound->childElementCount === 0) {
+			$unbound->appendChild($doc->createElement('enable'));
+			$unbound->appendChild($doc->createElement('active_interface', $this->lan === null ? 'lo0' : 'lo0,lan'));
+		}
+		$ui = $root->appendChild($doc->createElement('lan_webui'));
+		$ui->appendChild($doc->createElement('mode', $this->webui['mode']));
+		$ui->appendChild($doc->createElement('port', (string)$this->webui['port']));
+		return $doc->saveXML();
+	}
+
+	/** The LAN assignment and, when chosen, its DHCP server. */
+	private function addLan(DOMDocument $doc, DOMElement $interfaces): void {
+		$root = $doc->documentElement;
 		$lan = $interfaces->appendChild($doc->createElement('lan'));
 		$lan->appendChild($doc->createElement('enable'));
 		$lan->appendChild($doc->createElement('if', $this->lan['device']));
@@ -174,16 +219,6 @@ final readonly class FirstBootSettings {
 			$range->appendChild($doc->createElement('from', (string)$this->lan['from']));
 			$range->appendChild($doc->createElement('to', (string)$this->lan['to']));
 		}
-		// The 1.2 factory configuration enables the DNS Resolver: LAN clients get the firewall as their DNS server.
-		$unbound = self::only($doc, $root, 'unbound');
-		if ($unbound->childElementCount === 0) {
-			$unbound->appendChild($doc->createElement('enable'));
-			$unbound->appendChild($doc->createElement('active_interface', 'lo0,lan'));
-		}
-		$ui = $root->appendChild($doc->createElement('lan_webui'));
-		$ui->appendChild($doc->createElement('mode', $this->webui['mode']));
-		$ui->appendChild($doc->createElement('port', (string)$this->webui['port']));
-		return $doc->saveXML();
 	}
 
 	/** @param mixed $value */

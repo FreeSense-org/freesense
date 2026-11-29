@@ -1,5 +1,6 @@
 {
 	"deviations": [
-		{"diff": "item-missing System/Setup Wizard", "reason": "The XML setup wizard is retired: the guided installer and first-boot settings cover its steps (planning/inventory/decisions.tsv)."}
+		{"diff": "item-missing System/Setup Wizard", "reason": "Replaced by System > Setup Guide, the 2.0 step by step guide with the same questions (planning/setup-guide.md)."},
+		{"diff": "item-extra System/Setup Guide", "reason": "The 1.2 Setup Wizard under its 2.0 name."}
 	]
 }

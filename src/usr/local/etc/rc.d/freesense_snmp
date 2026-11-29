@@ -1,0 +1,24 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# Starts the SNMP daemon (bsnmpd) from the saved settings; it stays stopped while the service is disabled.
+# PROVIDE: freesense_snmp
+# REQUIRE: freesense_config netif freesense_routing
+# BEFORE: LOGIN
+# KEYWORD: nojail shutdown
+
+# shellcheck source=/dev/null
+. /etc/rc.subr
+name=freesense_snmp
+# shellcheck disable=SC2034
+rcvar=freesense_snmp_enable
+# shellcheck disable=SC2034
+freesense_snmp_svcj=NO
+# shellcheck disable=SC2034
+start_cmd='/usr/local/sbin/freesense-snmp apply'
+# shellcheck disable=SC2034
+stop_cmd='/usr/local/sbin/freesense-snmp stop'
+# shellcheck disable=SC2034
+status_cmd='/usr/local/sbin/freesense-snmp status'
+load_rc_config "$name"
+: "${freesense_snmp_enable:=YES}"
+run_rc_command "$1"

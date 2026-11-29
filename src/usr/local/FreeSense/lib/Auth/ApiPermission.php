@@ -43,6 +43,8 @@ enum ApiPermission: string {
 	case EditCertificateRenewal = 'system.certmanager-renew:write';
 	case CrashReporter = 'diagnostics.crash-reporter';
 	case EditCrashReporter = 'diagnostics.crash-reporter:write';
+	case SetupGuide = 'system.setup-guide';
+	case EditSetupGuide = 'system.setup-guide:write';
 	case GeneralSetup = 'system.general';
 	case EditGeneralSetup = 'system.general:write';
 	case AdvancedMisc = 'system.advanced-misc';
@@ -112,6 +114,18 @@ enum ApiPermission: string {
 	case FirewallRules = 'firewall.rules';
 	case OutboundNat = 'firewall.nat';
 	case EditRules = 'firewall.rules:write';
+	case Schedules = 'firewall.schedules';
+	case EditSchedules = 'firewall.schedules.edit:write';
+	case RemoveSchedule = 'firewall.schedules.remove:write';
+	case Shaper = 'firewall.shaper';
+	case ShaperQueues = 'firewall.shaper.queues';
+	case EditShaper = 'firewall.shaper:write';
+	case Limiters = 'firewall.shaper.limiters';
+	case EditLimiters = 'firewall.shaper.limiters:write';
+	case ShaperWizard = 'firewall.shaper.wizard';
+	case RunShaperWizard = 'firewall.shaper.wizard:write';
+	case QueueStatus = 'firewall.shaper.status';
+	case LimiterInfo = 'diagnostics.limiter-info';
 	case Aliases = 'firewall.aliases';
 	case EditAliases = 'firewall.aliases:write';
 	case RemoveAlias = 'firewall.aliases.remove:write';
@@ -119,6 +133,9 @@ enum ApiPermission: string {
 	case OneToOne = 'firewall.nat.one-to-one';
 	case ManageOneToOne = 'firewall.nat.one-to-one.manage:write';
 	case EditOneToOne = 'firewall.nat.one-to-one.edit:write';
+	case Npt = 'firewall.nat.npt';
+	case ManageNpt = 'firewall.nat.npt.manage:write';
+	case EditNpt = 'firewall.nat.npt.edit:write';
 	case EditOutboundMapping = 'firewall.nat.outbound.edit:write';
 	case PortForwards = 'firewall.nat.forwards';
 	case EditPortForward = 'firewall.nat.forwards.edit:write';
@@ -159,11 +176,18 @@ enum ApiPermission: string {
 	case EditDnsHost = 'services.dns.host.edit:write';
 	case ConfigurationHistory = 'config';
 	case RestoreConfigurationHistory = 'config:write';
+	case Backup = 'diagnostics.backup';
+	case RunBackup = 'diagnostics.backup:write';
+	case RemoteBackup = 'diagnostics.backup.remote';
+	case EditRemoteBackup = 'diagnostics.backup.remote:write';
 	case GatewayStatus = 'status.gateways';
 	case ServiceInventory = 'status.services';
 	case ControlService = 'status.services:write';
 	case GatewayGroupStatus = 'status.gatewaygroups';
 	case DhcpLeases = 'status.dhcp-leases';
+	case DeleteDhcpLease = 'status.dhcp-leases:write';
+	case EditDhcpCustom = 'services.dhcp.custom:write';
+	case EditResolverCustom = 'services.dns.custom:write';
 	case Dhcp = 'services.dhcp';
 	case EditDhcp = 'services.dhcp:write';
 	case DhcpMappingEditor = 'services.dhcp.mappings';
@@ -205,6 +229,37 @@ enum ApiPermission: string {
 	case NtpPps = 'services.ntpd.pps';
 	case EditNtpPps = 'services.ntpd.pps:write';
 	case NtpStatus = 'status.ntp';
+	// Services > Dynamic DNS (clients, RFC 2136, Check IP), DNS Forwarder and Wake-on-LAN: the list grant and the 1.2 editor grants.
+	case DynamicDns = 'services.dyndns';
+	case ManageDynamicDns = 'services.dyndns:write';
+	case EditDynamicDns = 'services.dyndns.edit:write';
+	case Rfc2136 = 'services.rfc2136';
+	case ManageRfc2136 = 'services.rfc2136:write';
+	case EditRfc2136 = 'services.rfc2136.edit:write';
+	case CheckIp = 'services.checkip';
+	case ManageCheckIp = 'services.checkip:write';
+	case EditCheckIp = 'services.checkip.edit:write';
+	case DnsForwarder = 'services.dnsforwarder';
+	case EditDnsForwarder = 'services.dnsforwarder:write';
+	case EditForwarderHost = 'services.dnsforwarder.host:write';
+	case EditForwarderDomain = 'services.dnsforwarder.domain:write';
+	case EditForwarderCustom = 'services.dnsforwarder.custom:write';
+	case WakeOnLan = 'services.wol';
+	case ManageWakeOnLan = 'services.wol:write';
+	case EditWakeOnLan = 'services.wol.edit:write';
+	// Services > IGMP Proxy, SNMP and UPnP IGD & PCP, Status > UPnP IGD & PCP and Diagnostics > Packet Capture.
+	case IgmpProxy = 'services.igmpproxy';
+	case EditIgmpProxy = 'services.igmpproxy:write';
+	case IgmpProxyEntry = 'services.igmpproxy.edit';
+	case EditIgmpProxyEntry = 'services.igmpproxy.edit:write';
+	case Snmp = 'services.snmp';
+	case EditSnmp = 'services.snmp:write';
+	case Upnp = 'services.upnp';
+	case EditUpnp = 'services.upnp:write';
+	case UpnpStatus = 'status.upnp';
+	case DeleteUpnpMappings = 'status.upnp:write';
+	case PacketCapture = 'diagnostics.packet-capture';
+	case RunPacketCapture = 'diagnostics.packet-capture:write';
 	case ResolverStatus = 'status.dns-resolver';
 	// D4 PPP (agent ppp): Interfaces > PPPs, Services > PPPoE Server, VPN > L2TP, Status > System Logs > PPPoE/L2TP Server.
 	case Ppps = 'interfaces.ppps';
@@ -221,6 +276,7 @@ enum ApiPermission: string {
 	case L2tpUserEditor = 'vpn.l2tp.users.edit';
 	case EditL2tpUser = 'vpn.l2tp.users.edit:write';
 	case PppLogs = 'status.logs.vpn';
+	case ResolverLog = 'status.logs.resolver';
 	case Laggs = 'interfaces.laggs';
 	case ManageLaggs = 'interfaces.laggs:write';
 	case LaggEditor = 'interfaces.laggs.edit';
@@ -272,6 +328,34 @@ enum ApiPermission: string {
 	case ControlIpsec = 'status.ipsec:write';
 	case IpsecLeases = 'status.ipsec.leases';
 	case IpsecSad = 'status.ipsec.sad';
+	// Captive Portal: Services > Captive Portal and Status > Captive Portal.
+	case CaptivePortalZones = 'services.captiveportal.zones';
+	case ManageCaptivePortalZones = 'services.captiveportal.zones:write';
+	case CaptivePortalZoneEditor = 'services.captiveportal.zones.edit';
+	case EditCaptivePortalZone = 'services.captiveportal.zones.edit:write';
+	case CaptivePortal = 'services.captiveportal';
+	case EditCaptivePortal = 'services.captiveportal:write';
+	case CaptivePortalMacs = 'services.captiveportal.macs';
+	case EditCaptivePortalMacs = 'services.captiveportal.macs:write';
+	case CaptivePortalAllowedIps = 'services.captiveportal.allowedips';
+	case EditCaptivePortalAllowedIps = 'services.captiveportal.allowedips:write';
+	case CaptivePortalAllowedHostnames = 'services.captiveportal.allowedhostnames';
+	case EditCaptivePortalAllowedHostnames = 'services.captiveportal.allowedhostnames:write';
+	case CaptivePortalVouchers = 'services.captiveportal.vouchers';
+	case EditCaptivePortalVouchers = 'services.captiveportal.vouchers:write';
+	case EditCaptivePortalRoll = 'services.captiveportal.vouchers.roll:write';
+	case CaptivePortalHa = 'services.captiveportal.hasync';
+	case EditCaptivePortalHa = 'services.captiveportal.hasync:write';
+	case CaptivePortalFiles = 'services.captiveportal.files';
+	case EditCaptivePortalFiles = 'services.captiveportal.files:write';
+	case CaptivePortalStatus = 'status.captiveportal';
+	case DisconnectCaptivePortal = 'status.captiveportal:write';
+	case CaptivePortalVoucherStatus = 'status.captiveportal.vouchers';
+	case CaptivePortalRollStatus = 'status.captiveportal.rolls';
+	case CaptivePortalVoucherTest = 'status.captiveportal.test';
+	case TestCaptivePortalVouchers = 'status.captiveportal.test:write';
+	case CaptivePortalVoucherExpiry = 'status.captiveportal.expire';
+	case ExpireCaptivePortalVouchers = 'status.captiveportal.expire:write';
 	case DeleteIpsecSa = 'status.ipsec.sad:write';
 	case IpsecSpd = 'status.ipsec.spd';
 
@@ -329,6 +413,8 @@ enum ApiPermission: string {
 			self::UpdateSettings, self::EditUpdateSettings => 'page-system-update-settings',
 			self::BootEnvironments, self::EditBootEnvironments => 'page-system-boot-environments',
 			self::HaSync, self::EditHaSync => 'page-system-hasync',
+			// Every setting the guide asks for: an administrator with all pages only, as the commands check again.
+			self::SetupGuide, self::EditSetupGuide => 'page-all',
 			self::ApplyHaSync => 'system-xmlrpc-ha-sync',
 			self::PackagesInstalled => 'page-system-packagemanager-installed',
 			self::PackagesAvailable => 'page-system-packagemanager',
@@ -372,11 +458,21 @@ enum ApiPermission: string {
 			self::FirewallLogs => 'page-diagnostics-logs-firewall',
 			self::FirewallRules => 'page-firewall-rules',
 			self::EditRules => 'page-firewall-rules-edit',
+			self::Schedules, self::RemoveSchedule => 'page-firewall-schedules',
+			self::EditSchedules => 'page-firewall-schedules-edit',
+			self::Shaper, self::EditShaper => 'page-firewall-trafficshaper',
+			self::ShaperQueues => 'page-firewall-trafficshaper-queues',
+			self::Limiters, self::EditLimiters => 'page-firewall-trafficshaper-limiter',
+			self::ShaperWizard, self::RunShaperWizard => 'page-firewall-trafficshaper-wizard',
+			self::QueueStatus => 'page-status-trafficshaper-queues',
+			self::LimiterInfo => 'page-diagnostics-limiter-info',
 			self::Aliases, self::RemoveAlias => 'page-firewall-aliases',
 			self::EditAliases => 'page-firewall-alias-edit',
 			self::OutboundNat, self::EditNat => 'page-firewall-nat-outbound',
 			self::OneToOne, self::ManageOneToOne => 'page-firewall-nat-1-1',
 			self::EditOneToOne => 'page-firewall-nat-1-1-edit',
+			self::Npt, self::ManageNpt => 'page-firewall-nat-npt',
+			self::EditNpt => 'page-firewall-nat-npt-edit',
 			self::EditOutboundMapping => 'page-firewall-nat-outbound-edit',
 			self::PortForwards, self::ManagePortForwards => 'page-firewall-nat-portforward',
 			self::EditPortForward => 'page-firewall-nat-portforward-edit',
@@ -397,10 +493,15 @@ enum ApiPermission: string {
 			self::DnsDomainEditor, self::EditDnsDomain => 'page-services-dnsresolver-editdomainoverride',
 			self::DnsHostEditor, self::EditDnsHost => 'page-services-dnsresolver-edithost',
 			self::ConfigurationHistory, self::RestoreConfigurationHistory => 'page-diagnostics-configurationhistory',
+			self::Backup, self::RunBackup => 'page-diagnostics-backup-restore',
+			self::RemoteBackup, self::EditRemoteBackup => 'page-diagnostics-backup-restore-remote',
 			self::GatewayStatus => 'page-status-gateways',
 			self::ServiceInventory, self::ControlService => 'page-status-services',
 			self::GatewayGroupStatus => 'page-status-gatewaygroups',
-			self::DhcpLeases => 'page-status-dhcpleases',
+			self::DhcpLeases, self::DeleteDhcpLease => 'page-status-dhcpleases',
+			// Root-equivalent free-form daemon configuration has its own privileges, as in 1.2.
+			self::EditDhcpCustom => 'page-services-dhcpserver-kea-custom',
+			self::EditResolverCustom => 'page-services-dnsresolver-custom',
 			self::Dhcp, self::EditDhcp => 'page-services-dhcpserver',
 			self::DhcpMappingEditor, self::EditDhcpMapping => 'page-services-dhcpserver-editstaticmapping',
 			self::DhcpRegistration, self::EditDhcpRegistration => 'page-services-dhcpserver-settings',
@@ -423,6 +524,25 @@ enum ApiPermission: string {
 			self::NtpGps, self::EditNtpGps => 'page-services-ntpd-gps',
 			self::NtpPps, self::EditNtpPps => 'page-services-ntpd-pps',
 			self::NtpStatus => 'page-status-ntp',
+			self::DynamicDns, self::ManageDynamicDns => 'page-services-dynamicdnsclients',
+			self::EditDynamicDns => 'page-services-dynamicdnsclient',
+			self::Rfc2136, self::ManageRfc2136 => 'page-services-rfc2136clients',
+			self::EditRfc2136 => 'page-services-rfc2136edit',
+			self::CheckIp, self::ManageCheckIp => 'page-services-checkipservices',
+			self::EditCheckIp => 'page-services-checkipedit',
+			self::DnsForwarder, self::EditDnsForwarder => 'page-services-dnsforwarder',
+			self::EditForwarderHost => 'page-services-dnsforwarder-edithost',
+			self::EditForwarderDomain => 'page-services-dnsforwarder-editdomainoverride',
+			self::EditForwarderCustom => 'page-services-dnsforwarder-custom',
+			self::WakeOnLan, self::ManageWakeOnLan => 'page-services-wakeonlan',
+			self::EditWakeOnLan => 'page-services-wakeonlan-edit',
+			self::IgmpProxy, self::EditIgmpProxy => 'page-services-igmpproxy',
+			self::IgmpProxyEntry, self::EditIgmpProxyEntry => 'page-services-igmpproxy-edit',
+			self::Snmp, self::EditSnmp => 'page-services-snmp',
+			// The pinned settings page is the package form pkg_edit.php, so its privilege opens it too.
+			self::Upnp, self::EditUpnp => ['page-services-upnp', 'page-package-edit'],
+			self::UpnpStatus, self::DeleteUpnpMappings => 'page-status-upnpstatus',
+			self::PacketCapture, self::RunPacketCapture => 'page-diagnostics-packetcapture',
 			self::ResolverStatus => 'page-status-dns-resolver',
 			self::Ppps, self::ManagePpps => 'page-interfaces-ppps',
 			self::PppEditor, self::EditPpp => 'page-interfaces-ppps-edit',
@@ -432,6 +552,25 @@ enum ApiPermission: string {
 			self::L2tpUsers => 'page-vpn-vpnl2tp-users',
 			self::L2tpUserEditor, self::EditL2tpUser => 'page-vpn-vpnl2tp-users-edit',
 			self::PppLogs => 'page-diagnostics-logs-pptpvpn',
+			self::CaptivePortalZones, self::ManageCaptivePortalZones => 'page-services-captiveportal-zones',
+			self::CaptivePortalZoneEditor, self::EditCaptivePortalZone => 'page-services-captiveportal-editzones',
+			self::CaptivePortal, self::EditCaptivePortal => 'page-services-captiveportal',
+			self::CaptivePortalMacs => ['page-services-captiveportal-macaddresses', 'page-services-captiveportal-editmacaddresses'],
+			self::EditCaptivePortalMacs => 'page-services-captiveportal-editmacaddresses',
+			self::CaptivePortalAllowedIps => ['page-services-captiveportal-allowedips', 'page-services-captiveportal-editallowedips'],
+			self::EditCaptivePortalAllowedIps => 'page-services-captiveportal-editallowedips',
+			self::CaptivePortalAllowedHostnames => ['page-services-captiveportal-allowedhostnames', 'page-services-captiveportal-editallowedhostnames'],
+			self::EditCaptivePortalAllowedHostnames => 'page-services-captiveportal-editallowedhostnames',
+			self::CaptivePortalVouchers, self::EditCaptivePortalVouchers => 'page-services-captiveportal-vouchers',
+			self::EditCaptivePortalRoll => 'page-services-captiveportal-voucher-edit',
+			self::CaptivePortalHa, self::EditCaptivePortalHa => 'page-services-captiveportal-hasync',
+			self::CaptivePortalFiles, self::EditCaptivePortalFiles => 'page-services-captiveportal-filemanager',
+			self::CaptivePortalStatus, self::DisconnectCaptivePortal => 'page-status-captiveportal',
+			self::CaptivePortalVoucherStatus => 'page-status-captiveportal-vouchers',
+			self::CaptivePortalRollStatus => 'page-status-captiveportal-voucher-rolls',
+			self::CaptivePortalVoucherTest, self::TestCaptivePortalVouchers => 'page-status-captiveportal-test',
+			self::CaptivePortalVoucherExpiry, self::ExpireCaptivePortalVouchers => 'page-status-captiveportal-expire',
+			self::ResolverLog => 'page-diagnostics-logs-resolver',
 			self::CarpStatus, self::ControlCarp => 'page-status-carp',
 			self::Vxlans, self::ManageVxlans => 'page-interfaces-vxlan',
 			self::VxlanEditor, self::EditVxlan => 'page-interfaces-vxlan-edit',
@@ -467,11 +606,11 @@ enum ApiPermission: string {
 	public function scopeArea(): string {
 		return match ($this) {
 			self::AllApiKeys, self::RevokeApiKey, self::CreateOwnApiKey, self::CreateAdminApiKey => 'users',
-			self::GatewayStatus, self::GatewayGroupStatus, self::DhcpLeases => self::Interfaces->value,
+			self::GatewayStatus, self::GatewayGroupStatus, self::DhcpLeases, self::DeleteDhcpLease => self::Interfaces->value,
 			self::ControlService => self::ServiceInventory->value,
 			self::AdvancedFirewall, self::EditAdvancedFirewall, self::AdvancedNetwork, self::EditAdvancedNetwork, self::SystemTunables,
 				self::EditSystemTunables, self::AdvancedPerformance, self::EditAdvancedPerformance => self::AdminAccess->value,
-			self::GeneralSetup, self::EditGeneralSetup => self::AdminAccess->value,
+			self::GeneralSetup, self::EditGeneralSetup, self::SetupGuide, self::EditSetupGuide => self::AdminAccess->value,
 			self::AdvancedMisc, self::EditAdvancedMisc => self::AdminAccess->value,
 			self::RestApiSettings, self::EditRestApiSettings, self::RestApiStatus, self::RestApiExplorer => self::AdminAccess->value,
 			self::AdvancedNotifications, self::EditAdvancedNotifications => self::AdminAccess->value,
@@ -482,9 +621,16 @@ enum ApiPermission: string {
 				self::EditPackageInstall => self::AdminAccess->value,
 			self::Notices, self::EditNotices => self::SystemStatus->value,
 			self::CrashReporter, self::EditCrashReporter => self::DiagnosticStates->value,
+			self::IgmpProxyEntry, self::EditIgmpProxyEntry => self::IgmpProxy->value,
+			self::UpnpStatus, self::DeleteUpnpMappings => self::Upnp->value,
 			self::DnsAccessLists, self::EditDnsAccessLists => self::Resolver->value,
 			self::NtpAcls, self::EditNtpAcls, self::NtpGps, self::EditNtpGps, self::NtpPps, self::EditNtpPps => self::Ntp->value,
 			self::ResolverStatus => self::Resolver->value,
+			// The pinned REST scope areas of these services.
+			self::DynamicDns, self::ManageDynamicDns, self::EditDynamicDns, self::Rfc2136, self::ManageRfc2136, self::EditRfc2136,
+			self::CheckIp, self::ManageCheckIp, self::EditCheckIp => 'services.ddns',
+			self::DnsForwarder, self::EditDnsForwarder, self::EditForwarderHost, self::EditForwarderDomain, self::EditForwarderCustom => self::Resolver->value,
+			self::WakeOnLan, self::ManageWakeOnLan, self::EditWakeOnLan => 'services.misc',
 			self::LiveFirewallLogs, self::FirewallLogSummary, self::LogDisplay, self::EditLogDisplay => self::FirewallLogs->value,
 			self::DnsHostEditor, self::EditDnsHost, self::DnsAdvanced, self::EditDnsAdvanced, self::DnsDomainEditor, self::EditDnsDomain => self::Resolver->value,
 			self::GatewayGroups, self::ManageGatewayGroups, self::GatewayGroupEditor, self::WriteGatewayGroup,
@@ -501,13 +647,24 @@ enum ApiPermission: string {
 			self::QinqEditor, self::EditQinq, self::ManageQinqs => self::Qinqs->value,
 			self::PppoeServerEditor, self::EditPppoeServer, self::ManagePppoeServers => self::PppoeServer->value,
 			self::EditL2tp, self::L2tpUsers, self::L2tpUserEditor, self::EditL2tpUser => self::L2tp->value,
+			self::CaptivePortalZones, self::ManageCaptivePortalZones, self::CaptivePortalZoneEditor, self::EditCaptivePortalZone,
+				self::CaptivePortalMacs, self::EditCaptivePortalMacs, self::CaptivePortalAllowedIps, self::EditCaptivePortalAllowedIps,
+				self::CaptivePortalAllowedHostnames, self::EditCaptivePortalAllowedHostnames, self::CaptivePortalVouchers, self::EditCaptivePortalVouchers,
+				self::EditCaptivePortalRoll, self::CaptivePortalHa, self::EditCaptivePortalHa, self::CaptivePortalFiles, self::EditCaptivePortalFiles
+				=> self::CaptivePortal->value,
+			self::CaptivePortalVoucherStatus, self::CaptivePortalRollStatus, self::CaptivePortalVoucherTest, self::TestCaptivePortalVouchers,
+				self::CaptivePortalVoucherExpiry, self::ExpireCaptivePortalVouchers
+				=> self::CaptivePortalStatus->value,
 			self::RemoveAlias => self::Aliases->value,
+			self::EditSchedules, self::RemoveSchedule => self::Schedules->value,
+			self::ShaperQueues, self::Limiters, self::EditLimiters, self::ShaperWizard, self::RunShaperWizard, self::QueueStatus => self::Shaper->value,
+			self::LimiterInfo => self::DiagnosticStates->value,
 			self::DhcpMappingEditor, self::EditDhcpMapping, self::DhcpRegistration, self::EditDhcpRegistration => self::Dhcp->value,
 			self::Dhcp6MappingEditor, self::EditDhcp6Mapping, self::Dhcp6Settings, self::EditDhcp6Settings => self::Dhcp6->value,
 			self::Dhcp6Leases, self::DeleteDhcp6Lease => self::Interfaces->value,
 			self::RemoveInterfaceGroup, self::InterfaceGroupEditor, self::EditInterfaceGroup => self::InterfaceGroups->value,
 			self::PortForwards, self::EditPortForward, self::ManagePortForwards, self::EditOutboundMapping, self::OneToOne, self::ManageOneToOne,
-				self::EditOneToOne => self::OutboundNat->value,
+				self::EditOneToOne, self::Npt, self::ManageNpt, self::EditNpt => self::OutboundNat->value,
 			self::DiagnosticRoutes => self::DiagnosticStates->value,
 			self::SystemActivity, self::Smart, self::RunSmartTest, self::Tables, self::ChangeTables => self::DiagnosticStates->value,
 			self::ArpTable, self::EditArpTable, self::NdpTable, self::EditNdpTable, self::SocketTable => self::DiagnosticStates->value,

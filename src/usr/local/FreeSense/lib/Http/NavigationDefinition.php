@@ -170,7 +170,9 @@ final readonly class NavigationDefinition {
 		foreach ($facts->interfaces() as $interface) {
 			$keep = match ($group['generated']) {
 				'rules' => true,
-				'static' => ($interface['ipv4'] ?? '') === 'static' && ($interface['prefix4'] ?? 0) < 31,
+				// The DHCP server: enabled static internal interfaces, never the WAN or another uplink.
+				'static' => ($interface['ipv4'] ?? '') === 'static' && ($interface['prefix4'] ?? 0) < 31
+					&& $interface['id'] !== 'wan' && ($interface['unserved'] ?? false) !== true,
 				'ipv6-dhcp' => in_array($interface['ipv6'] ?? '', ['static', 'track6'], true),
 				'ipv6-ra' => in_array($interface['ipv6'] ?? '', ['static', 'track6', 'none'], true),
 				'wireless' => ($interface['wireless'] ?? false) === true,
@@ -183,9 +185,14 @@ final readonly class NavigationDefinition {
 			if (isset($group['template']) && isset($group['grant']) && !$held($group['grant']) && ($group['portedFor'] ?? null) === null) {
 				continue;
 			}
-			$items[] = $ported
-				? ['label' => $interface['label'], 'path' => str_replace('{id}', rawurlencode($interface['id']), $group['template']), 'ported' => true]
-				: ['label' => $interface['label'], 'path' => null, 'ported' => false, 'hint' => MenuCatalog::NOT_PORTED];
+			if (!$ported) {
+				$items[] = ['label' => $interface['label'], 'path' => null, 'ported' => false, 'hint' => MenuCatalog::NOT_PORTED];
+				continue;
+			}
+			$path = str_replace('{id}', rawurlencode($interface['id']), $group['template']);
+			// Sub pages of one interface keep its tab current.
+			$related = array_map(static fn(string $page): string => $path . $page, $group['subPages'] ?? []);
+			$items[] = ['label' => $interface['label'], 'path' => $path, 'ported' => true] + ($related === [] ? [] : ['related' => $related]);
 		}
 		return $items;
 	}

@@ -1,0 +1,15 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# The login shell of the UID 0 administrator (Auth\Accounts\AccountOs::CONSOLE_SHELL), as in 1.2: signing in opens the
+# console menu, and a command (ssh admin@host command, scp, sftp, su -m) runs in /bin/sh without it. The command path
+# uses neither PHP nor the configuration, so files can still be copied when one of them is broken.
+while [ $# -gt 0 ]; do
+	case $1 in
+		-c)
+			shift
+			exec /bin/sh -c "$@"
+			;;
+	esac
+	shift
+done
+exec /usr/local/sbin/freesense-console session

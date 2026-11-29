@@ -8,6 +8,7 @@ use FreeSense\Http\Pages\DiagnosticsPages;
 use FreeSense\Http\Pages\FirewallPages;
 use FreeSense\Http\Pages\InterfacesPages;
 use FreeSense\Http\Pages\IpsecPages;
+use FreeSense\Http\Pages\CaptivePortalPages;
 use FreeSense\Http\Pages\PackagesPages;
 use FreeSense\Http\Pages\OpenVpnPages;
 use FreeSense\Http\Pages\PppPages;
@@ -19,7 +20,7 @@ use FreeSense\Http\Pages\SystemPages;
 final class CorePages {
 	/** The registries, in menu order. */
 	public const array REGISTRIES = [SystemPages::class, CertificatePages::class, FirewallPages::class, InterfacesPages::class, ServicesPages::class,
-		StatusPages::class, DiagnosticsPages::class, PackagesPages::class, PppPages::class, OpenVpnPages::class, IpsecPages::class];
+		StatusPages::class, DiagnosticsPages::class, PackagesPages::class, PppPages::class, OpenVpnPages::class, IpsecPages::class, CaptivePortalPages::class];
 
 	/** @return list<PageDefinition> */
 	public static function definitions(): array {

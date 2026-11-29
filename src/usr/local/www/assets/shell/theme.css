@@ -112,6 +112,8 @@ a { color: var(--bs-link-color); }
 	--bs-btn-active-bg: color-mix(in srgb, var(--action) 76%, #000);
 	--bs-btn-active-border-color: color-mix(in srgb, var(--action) 76%, #000);
 }
+/* A link that looks like the primary button keeps the button text colour, not the link colour. */
+a.btn-solid, a.btn-solid:hover { color: var(--bs-btn-color); }
 .btn:disabled, .btn.disabled, .btn-solid:disabled, .btn-outline:disabled { opacity: .65; cursor: wait; }
 
 .form-label { font-weight: 600; font-size: .92rem; margin-bottom: .3rem; }
@@ -279,7 +281,9 @@ h1[tabindex="-1"]:focus { outline: 0; }
 [data-status-dot="warn"] { background: var(--fs-warn); }
 [data-status-dot="down"], [data-status-dot="block"] { background: var(--fs-block); }
 [data-stat-tile] { display: flex; align-items: center; gap: .75rem; padding: .8rem 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--fs-r-lg); }
-[data-stat-tile] strong { display: block; font-size: 1.6rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+[data-stat-tile] > div { min-width: 0; }
+[data-stat-tile] strong { overflow-wrap: break-word; hyphens: auto;
+	display: block; font-size: 1.6rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
 [data-stat-tile] span:not([data-icon-chip]) { color: var(--muted); font-size: .85rem; }
 [data-stat-tile] [data-icon-chip] { width: 2.4rem; height: 2.4rem; border-radius: var(--fs-r-md); }
 [data-stat-tile="info"] [data-icon-chip] { color: var(--fs-info); background: color-mix(in srgb, var(--fs-info) 14%, var(--surface)); }
@@ -294,7 +298,8 @@ h1[tabindex="-1"]:focus { outline: 0; }
 [data-breadcrumb] a { color: var(--muted); text-decoration: none; }
 [data-breadcrumb] a:hover { color: var(--accent); }
 [data-banner] { display: flex; align-items: center; gap: 1rem; padding: .7rem 1rem; margin: 1rem 0; background: color-mix(in srgb, var(--fs-info) 9%, var(--surface)); border: 1px solid color-mix(in srgb, var(--fs-info) 40%, var(--line)); border-radius: var(--fs-r-md); }
-[data-banner] p { margin: 0; flex: 1; }
+[data-banner] p { margin: 0; flex: 1 1 15rem; }
+[data-banner] { flex-wrap: wrap; }
 .nav-tabs { --bs-nav-tabs-link-active-border-color: var(--line) var(--line) var(--surface); }
 .nav-tabs .nav-link[aria-current] { border-bottom: 2px solid var(--accent); }
 .table > thead > tr > th { text-transform: uppercase; letter-spacing: .04em; font-size: .75rem; }

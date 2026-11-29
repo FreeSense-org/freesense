@@ -134,23 +134,40 @@ enum Dhcp6Form: string implements SystemCommand {
 				return self::apply($store, $authorize);
 			}
 			return $store->editDocument(function (DOMDocument $doc) use ($authorize, $values): array {
-				$authorize($doc);
+				$may = DhcpServerForm::mayEditCustom($authorize($doc));
+				$before = self::customTexts($doc);
 				$values = self::decode($values);
 				$role = $values['interface'];
 				$id = $values['id'] ?? null;
-				return match ($this) {
+				$result = match ($this) {
 					self::SaveInterface => Dhcp6Settings::saveInterface($doc, $role, $values['revision'], $values),
 					self::CreatePool, self::EditPool => Dhcp6Settings::changePool($doc, $role, $values['revision'], $id, $values),
 					self::RemovePool => Dhcp6Settings::changePool($doc, $role, $values['revision'], $id, null),
 					self::CreateMapping, self::EditMapping => Dhcp6Settings::changeMapping($doc, $role, $values['revision'], $id, $values),
 					self::RemoveMapping => Dhcp6Settings::changeMapping($doc, $role, $values['revision'], $id, null),
 				};
+				// Removing an entry may drop its configuration; adding or changing one needs the privilege.
+				if (!$may && array_diff(self::customTexts($doc), $before) !== []) {
+					throw new InvalidField('customKeaConfig', 'Changing the custom Kea configuration requires the DHCP custom configuration privilege.');
+				}
+				return $result;
 			});
 		} catch (DomainException $error) {
 			throw new FormError(409, 'revision_conflict', $error->getMessage());
 		} catch (InvalidArgumentException $error) {
 			throw FormError::validation($error, $this->schema()['fields'], 'Check the DHCPv6 settings.');
 		}
+	}
+
+	/** @return list<string> every stored custom configuration of the DHCPv6 interfaces, with its place */
+	private static function customTexts(DOMDocument $doc): array {
+		$result = [];
+		foreach ((new \DOMXPath($doc))->query('/freesense/dhcpdv6//custom_kea_config') as $node) {
+			if (trim($node->textContent) !== '') {
+				$result[] = $node->parentNode->nodeName . ':' . trim($node->textContent);
+			}
+		}
+		return $result;
 	}
 
 	/** Start, reconcile or stop the server for the saved settings (the pinned Apply Changes). */

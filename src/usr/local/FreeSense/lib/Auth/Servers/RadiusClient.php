@@ -71,6 +71,11 @@ final readonly class RadiusClient {
 		if (isset($nas['port']) && preg_match('/\A[0-9]{1,5}\z/', $nas['port']) === 1) $attributes .= self::attribute(5, pack('N', (int)$nas['port']));
 		if (isset($nas['port_type']) && preg_match('/\A[0-9]{1,3}\z/', $nas['port_type']) === 1) $attributes .= self::attribute(61, pack('N', (int)$nas['port_type']));
 		if (isset($nas['calling_station']) && $nas['calling_station'] !== '') $attributes .= self::attribute(31, substr($nas['calling_station'], 0, 253));
+		// The captive portal also names the client address and the firewall's own station (Framed-IP-Address, Called-Station-Id).
+		if (isset($nas['called_station']) && $nas['called_station'] !== '') $attributes .= self::attribute(30, substr($nas['called_station'], 0, 253));
+		if (isset($nas['framed_ip']) && filter_var($nas['framed_ip'], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
+			$attributes .= self::attribute(8, (string)inet_pton($nas['framed_ip']));
+		}
 		$sign = !$server->flag('disable_radius_msg_auth');
 		if ($sign) $attributes .= self::attribute(80, str_repeat("\0", 16));
 		$packet = pack('CCn', self::ACCESS_REQUEST, $id, 20 + strlen($attributes)) . $authenticator . $attributes;
@@ -90,12 +95,14 @@ final readonly class RadiusClient {
 		if (!hash_equals($expected, substr($answer, 4, 16))) throw new RadiusFailure('The RADIUS answer was not signed with this shared secret.');
 		$classes = [];
 		$reply = [];
+		$raw = [];
 		$offset = 20;
 		while ($offset + 2 <= $length) {
 			$type = ord($answer[$offset]);
 			$size = ord($answer[$offset + 1]);
 			if ($size < 2 || $offset + $size > $length) throw new RadiusFailure('The RADIUS answer is malformed.');
 			$value = substr($answer, $offset + 2, $size - 2);
+			$raw[] = [$type, $value];
 			if ($type === 25) $classes[] = $value;
 			if (($type === 8 || $type === 9) && strlen($value) === 4) $reply[$type === 8 ? 'framed_ip' : 'framed_mask'] = (string)inet_ntop($value);
 			// Cisco-AVPair: Vendor-Specific (26), vendor 9, vendor type 1, one "name=value" string.
@@ -110,8 +117,8 @@ final readonly class RadiusClient {
 			$offset += $size;
 		}
 		return match ($header['code']) {
-			self::ACCESS_ACCEPT => new RadiusReply(true, $classes, $reply),
-			self::ACCESS_REJECT => new RadiusReply(false, []),
+			self::ACCESS_ACCEPT => new RadiusReply(true, $classes, $reply, $raw),
+			self::ACCESS_REJECT => new RadiusReply(false, [], [], $raw),
 			self::ACCESS_CHALLENGE => throw new RadiusFailure('The server asked for a second factor (Access-Challenge), which is not supported.'),
 			default => throw new RadiusFailure('The RADIUS answer has an unexpected type.'),
 		};

@@ -35,12 +35,18 @@ final class GuidedInstaller {
 			$this->t->say('No installable disk was found. Disks that hold the installer medium or a mounted file system are hidden.');
 			return null;
 		}
-		if ($this->restoreXml === null && count($this->probe->nics()) < 2) {
-			$this->t->say('The installer needs two network devices, one for the WAN and one for the LAN.');
+		if ($this->restoreXml === null && $this->probe->nics() === []) {
+			$this->t->say('The installer needs at least one network device.');
 			return null;
 		}
 		$this->t->say('Press Enter to accept a default. Esc or back returns to the previous question.');
 		$titles = $this->restoreXml === null ? self::STEPS : array_diff_key(self::STEPS, array_flip(self::SAVED));
+		if ($this->restoreXml === null && $this->oneDevice()) {
+			// One network device: the LAN step asks whether this really is a single-interface appliance.
+			$titles['wan'] = 'Network';
+			$titles['lan'] = 'Appliance type';
+			$this->t->say('Only one network device was found.');
+		}
 		$steps = array_keys($titles);
 		$this->t->begin(array_values($titles), ['Firmware' => strtoupper($this->probe->firmware()), 'Disks' => (string)count($disks),
 			'Network ports' => (string)count($this->probe->nics())]);
@@ -162,25 +168,27 @@ final class GuidedInstaller {
 	private function wan(): string {
 		$nics = $this->probe->nics();
 		while (true) {
-			$device = $this->t->choose('WAN network device (towards the internet)', array_combine($nics, $nics), $nics[0]);
+			$one = $this->oneDevice();
+			$device = $this->t->choose($one ? 'Network device' : 'WAN network device (towards the internet)', array_combine($nics, $nics), $nics[0]);
 			if ($device === null) {
 				return 'back';
 			}
-			$mode = $this->t->choose('WAN addressing', ['dhcp' => 'DHCP from your provider', 'static' => 'A fixed address'], 'dhcp');
+			$mode = $this->t->choose($one ? 'Addressing' : 'WAN addressing',
+				['dhcp' => $one ? 'DHCP from your network' : 'DHCP from your provider', 'static' => 'A fixed address'], 'dhcp');
 			if ($mode === null) {
 				continue;
 			}
 			$wan = ['device' => $device, 'mode' => $mode];
 			if ($mode === 'static') {
-				$address = $this->t->ask('WAN IPv4 address');
-				$prefix = $this->t->ask('WAN prefix length', '24');
-				$gateway = $this->t->ask('WAN gateway');
+				$address = $this->t->ask($one ? 'IPv4 address' : 'WAN IPv4 address');
+				$prefix = $this->t->ask($one ? 'Prefix length' : 'WAN prefix length', '24');
+				$gateway = $one ? $this->t->ask('Gateway, empty for none', '') : $this->t->ask('WAN gateway');
 				if ($address === null || $prefix === null || $gateway === null) {
 					continue;
 				}
-				$wan += ['address' => $address, 'prefix' => ctype_digit($prefix) ? (int)$prefix : -1, 'gateway' => $gateway];
+				$wan += ['address' => $address, 'prefix' => ctype_digit($prefix) ? (int)$prefix : -1] + ($gateway === '' ? [] : ['gateway' => $gateway]);
 			}
-			$ipv6 = $this->t->choose('WAN IPv6', ['dhcp6' => 'Get an IPv6 address by DHCPv6', 'none' => 'No IPv6 on the WAN'], 'dhcp6');
+			$ipv6 = $this->t->choose($one ? 'IPv6' : 'WAN IPv6', ['dhcp6' => 'Get an IPv6 address by DHCPv6', 'none' => $one ? 'No IPv6' : 'No IPv6 on the WAN'], 'dhcp6');
 			if ($ipv6 === null) {
 				continue;
 			}
@@ -193,11 +201,22 @@ final class GuidedInstaller {
 	}
 
 	private function lan(): string {
+		if ($this->oneDevice()) {
+			return $this->oneInterface();
+		}
 		$nics = array_values(array_diff($this->probe->nics(), [$this->a['wan']['device']]));
 		while (true) {
-			$device = $this->t->choose('LAN network device (your network)', array_combine($nics, $nics), $nics[0]);
+			$device = $this->t->choose('LAN network device (your network)', array_combine($nics, $nics)
+				+ ['none' => 'No LAN: a single-interface appliance on the first device'], $nics[0]);
 			if ($device === null) {
 				return 'back';
+			}
+			if ($device === 'none') {
+				$this->a['lan'] = null;
+				if ($this->validSettings()) {
+					return 'next';
+				}
+				continue;
 			}
 			$address = $this->t->ask('LAN IPv4 address of this firewall', '192.168.1.1');
 			$prefix = $this->t->ask('LAN prefix length', '24');
@@ -226,9 +245,31 @@ final class GuidedInstaller {
 		}
 	}
 
+	/** Never chosen by default: a firewall whose second card is not detected must not become a single appliance unnoticed. */
+	private function oneInterface(): string {
+		while (true) {
+			$choice = $this->t->choose('Only one network device was found. A router needs two', [
+				'stop' => 'Stop: this machine should have two network devices',
+				'single' => 'Install a single-interface appliance (a server or proxy on the local network)']);
+			if ($choice === null) {
+				return 'back';
+			}
+			if ($choice === 'stop') {
+				$this->t->say('Check the second network card and its driver, then start the installer again. Nothing was changed.');
+				return 'cancel';
+			}
+			$this->a['lan'] = null;
+			if ($this->validSettings()) {
+				return 'next';
+			}
+			return 'back';
+		}
+	}
+
 	private function webui(): string {
 		while (true) {
-			$mode = $this->t->choose('Where the web interface listens', ['enabled' => 'On the LAN address, over HTTPS', 'disabled' => 'Nowhere, manage from the console only'], 'enabled');
+			$where = $this->single() ? 'On its address, from private networks, over HTTPS' : 'On the LAN address, over HTTPS';
+			$mode = $this->t->choose('Where the web interface listens', ['enabled' => $where, 'disabled' => 'Nowhere, manage from the console only'], 'enabled');
 			if ($mode === null) {
 				return 'back';
 			}
@@ -293,10 +334,17 @@ final class GuidedInstaller {
 			return $answer === self::CONFIRM ? 'next' : 'back';
 		}
 		$this->t->say("  Name        {$s['hostname']}.{$s['domain']}, time zone {$s['timezone']}");
-		$this->t->say("  WAN         {$s['wan']['device']} " . ($s['wan']['mode'] === 'dhcp' ? 'DHCP' : "{$s['wan']['address']}/{$s['wan']['prefix']} via {$s['wan']['gateway']}"));
-		$this->t->say("  LAN         {$s['lan']['device']} {$s['lan']['address']}/{$s['lan']['prefix']}"
-			. ($s['lan']['dhcp'] ? ", DHCP {$s['lan']['from']} to {$s['lan']['to']}" : ', no DHCP'));
-		$this->t->say('  Web UI      ' . ($s['webui']['mode'] === 'enabled' ? "https://{$s['lan']['address']}:{$s['webui']['port']}/" : 'off'));
+		$single = $s['lan'] === null;
+		$uplink = $s['wan']['mode'] === 'dhcp' ? 'DHCP' : "{$s['wan']['address']}/{$s['wan']['prefix']}"
+			. ($s['wan']['gateway'] === null ? ', no gateway' : " via {$s['wan']['gateway']}");
+		$this->t->say(($single ? '  Interface   ' : '  WAN         ') . "{$s['wan']['device']} $uplink");
+		if (!$single) {
+			$this->t->say("  LAN         {$s['lan']['device']} {$s['lan']['address']}/{$s['lan']['prefix']}"
+				. ($s['lan']['dhcp'] ? ", DHCP {$s['lan']['from']} to {$s['lan']['to']}" : ', no DHCP'));
+		}
+		$address = $single ? $s['wan']['address'] : $s['lan']['address'];
+		$this->t->say('  Web UI      ' . ($s['webui']['mode'] !== 'enabled' ? 'off'
+			: 'https://' . ($address ?? 'the DHCP address') . ":{$s['webui']['port']}/"));
 		$this->t->say('  Console     ' . $this->a['console']);
 		$this->t->say("\nEverything on the chosen disks will be erased.");
 		$answer = $this->t->ask('Type ' . self::CONFIRM . ' to install, or back to change something');
@@ -311,11 +359,21 @@ final class GuidedInstaller {
 		$nics = $this->probe->nics();
 		$settings = ['version' => FirstBootSettings::VERSION] + ($this->a['identity'] ?? ['hostname' => 'FreeSense', 'domain' => 'home.arpa', 'timezone' => 'Etc/UTC', 'dns' => []]);
 		$settings['wan'] = $this->a['wan'] ?? ['device' => $nics[0]];
-		$settings['lan'] = $this->a['lan'] ?? ['device' => $nics[1], 'address' => '192.168.1.1', 'prefix' => 24];
+		// With one device the earlier answers are checked as a single appliance; the LAN step still has to choose it.
+		$settings['lan'] = array_key_exists('lan', $this->a) ? $this->a['lan']
+			: ($this->oneDevice() ? null : ['device' => $nics[1], 'address' => '192.168.1.1', 'prefix' => 24]);
 		$settings['webui'] = $this->a['webui'] ?? ['mode' => 'enabled', 'port' => 443];
 		// The summary and the file carry the pool the DHCP range resolved to, so show the defaults the installer will use.
 		$full = FirstBootSettings::fromArray($settings);
 		return json_decode($full->toJson(), true, 8, JSON_THROW_ON_ERROR);
+	}
+
+	private function oneDevice(): bool {
+		return count($this->probe->nics()) === 1;
+	}
+
+	private function single(): bool {
+		return $this->oneDevice() || (array_key_exists('lan', $this->a) && $this->a['lan'] === null);
 	}
 
 	private function validSettings(): bool {

@@ -1,0 +1,31 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+/* Remote configuration backups: the minute job (cron) and an immediate run (run). */
+
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\System\RemoteBackup\RemoteBackupService;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+
+$action = $argv[1] ?? '';
+if ($argc !== 2 || !in_array($action, ['cron', 'run'], true)) {
+	fwrite(STDERR, "Usage: freesense-remote-backup cron|run\n");
+	exit(64);
+}
+openlog('freesense-remote-backup', LOG_PID, LOG_USER);
+try {
+	$directory = getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense';
+	$service = RemoteBackupService::standard(new ConfigurationStore($directory));
+	$results = $action === 'cron' ? $service->due(time()) : $service->run(force: true);
+	$failed = 0;
+	foreach ($results as $result) {
+		echo $result['name'], ': ', $result['status'], ' ', $result['message'], "\n";
+		$failed += (int)($result['status'] === 'failed');
+	}
+	exit($failed === 0 ? 0 : 1);
+} catch (Throwable $error) {
+	fwrite(STDERR, 'Remote backup failed: ' . $error->getMessage() . "\n");
+	exit(1);
+}

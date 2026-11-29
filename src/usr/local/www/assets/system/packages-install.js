@@ -66,8 +66,9 @@ function progress(ctx, first) {
 		const job = data.status.job;
 		heading.textContent = job.package ? operationLabel(job.operation) + ' ' + job.package : operationLabel(job.operation);
 		const state = data.status.state;
-		const tone = {running: 'info', succeeded: 'pass', failed: 'block', interrupted: 'warn'}[state];
-		const text = {running: message('Running'), succeeded: message('Finished'), failed: message('Failed'), interrupted: message('Interrupted')}[state];
+		const tone = {running: 'info', succeeded: 'pass', service_failed: 'warn', failed: 'block', interrupted: 'warn'}[state];
+		const text = {running: message('Running'), succeeded: message('Finished'), service_failed: message('Service not started'), failed: message('Failed'),
+			interrupted: message('Interrupted')}[state];
 		statusLine.replaceChildren(badge(text, tone), ' ', hint(job.repository ? message('Repository: {name}', {name: job.repository}) : ''));
 		if (data.log.text) {
 			const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
@@ -78,6 +79,9 @@ function progress(ctx, first) {
 		if (state === 'running') return false;
 		result.replaceChildren();
 		if (state === 'succeeded') result.append(banner(message('The package operation finished.'), undefined, 'success'));
+		else if (state === 'service_failed') result.append(banner(message(
+			'The package is installed, but these services did not start: {services}. The log above says why.', {
+				services: data.status.services.join(', ')}), undefined, 'warn'));
 		else if (state === 'failed') result.append(banner(message('The package operation failed with status {code}. The log above says why.', {
 			code: data.status.exitCode}), undefined, 'error'));
 		else result.append(banner(message('The package operation did not finish. Check the installed packages before trying again.'), undefined, 'warn'));

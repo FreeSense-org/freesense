@@ -173,6 +173,23 @@ $out = (new SysctlApplier($flakyKernel))->apply(['net.inet.tcp.blackhole' => '1'
 tunCheck($out[0]->failed() && $flaky->oids['net.inet.tcp.blackhole']['value'] === '2' && str_contains($out[0]->message, 'previous value was kept'),
 	'A changed read-back restores the previous value.');
 tunCheck((new SysctlApplier($kernel))->apply(['absent.required' => '1'])[0]->failed(), 'A required name the kernel lacks fails.');
+// The kernel keeps its own bits of the entropy harvest mask (pure hardware sources): that is not a failed write.
+$harvest = new SysctlFakeHost();
+$harvest->oids['kern.random.harvest.mask'] = ['value' => '8389119', 'writable' => true];
+$harvestKernel = new SysctlKernel(static function (array $argv) use ($harvest): \FreeSense\System\CommandOutput {
+	$result = $harvest($argv);
+	if (count($argv) === 2 && str_starts_with($argv[1], 'kern.random.harvest.mask=')) {
+		$harvest->oids['kern.random.harvest.mask']['value'] = (string)((int)$harvest->oids['kern.random.harvest.mask']['value'] | 8388608);
+	}
+	return $result;
+});
+$harvestApplier = new SysctlApplier($harvestKernel);
+tunCheck($harvestApplier->apply(['kern.random.harvest.mask' => '351'])[0]->status === 'applied' && $harvest->oids['kern.random.harvest.mask']['value'] === '8388959',
+	'The kernel-owned harvest bits do not fail the apply.');
+tunCheck($harvestApplier->apply(['kern.random.harvest.mask' => '351'])[0]->status === 'unchanged', 'Applying the same harvest mask again changes nothing.');
+$harvest->ignoreWrites = ['kern.random.harvest.mask'];
+$harvest->oids['kern.random.harvest.mask']['value'] = '8388608';
+tunCheck($harvestApplier->apply(['kern.random.harvest.mask' => '351'])[0]->failed(), 'A harvest mask without the wanted bits still fails.');
 tunCheck(SysctlKernel::same('01', '1') && SysctlKernel::same('1', '1') && !SysctlKernel::same('2', '1') && !SysctlKernel::same('a', 'b'), 'Numbers compare as numbers.');
 $unavailable = new SysctlKernel(static fn(array $argv) => throw new RuntimeException('no sysctl'));
 tunCheck($unavailable->read('a.b') === null && $unavailable->state('a.b') === null && $unavailable->readMany(['a.b']) === []

@@ -19,7 +19,7 @@ final readonly class HaSyncSettings {
 	public const int MAX_USER = 64;
 	public const int MAX_PASSWORD = 128;
 
-	/** @param list<string> $sections the enabled `synchronize*` flags of sections that exist in this release */
+	/** @param list<string> $sections the enabled `synchronize*` flags */
 	public function __construct(public bool $pfsyncEnabled, public string $pfsyncInterface, public string $pfHostId, public string $pfsyncPeerIp,
 		public string $syncToIp, public bool $tlsInsecure, public string $peerPin, public string $username, public string $password,
 		public bool $adminSync, public array $sections) {}
@@ -28,7 +28,7 @@ final readonly class HaSyncSettings {
 		$catalogue ??= SyncSections::standard();
 		$section = ConfigSection::find($document, 'hasync');
 		$enabled = [];
-		foreach ($catalogue->built() as $flag => $unused) {
+		foreach ($catalogue->all() as $flag => $unused) {
 			if ($section->flag($flag)) {
 				$enabled[] = $flag;
 			}
@@ -53,7 +53,7 @@ final readonly class HaSyncSettings {
 		$view = ['pfsyncenabled' => $this->pfsyncEnabled, 'pfsyncinterface' => $this->pfsyncInterface, 'pfhostid' => $this->pfHostId, 'pfsyncpeerip' => $this->pfsyncPeerIp,
 			'synchronizetoip' => $this->syncToIp, 'synctlsinsecure' => $this->tlsInsecure, 'syncpeerpin' => $this->peerPin, 'username' => $this->username,
 			'passwordSet' => $this->password !== '', 'adminsync' => $this->adminSync];
-		foreach (SyncSections::standard()->built() as $flag => $unused) {
+		foreach (SyncSections::standard()->all() as $flag => $unused) {
 			$view[$flag] = in_array($flag, $this->sections, true);
 		}
 		return $view;
@@ -90,11 +90,13 @@ final readonly class HaSyncSettings {
 		$section->setOrRemove('username', $fields['username']);
 		if ($fields['synchronizetoip'] === '') {
 			$section->remove('password');
+			$section->remove('new_password');
 		} elseif ($fields['password'] !== '') {
 			$section->set('password', $fields['password']);
+			$section->remove('new_password');
 		}
 		$section->setFlag('adminsync', $fields['adminsync'] === true);
-		foreach (SyncSections::standard()->built() as $flag => $unused) {
+		foreach (SyncSections::standard()->all() as $flag => $unused) {
 			$section->setFlag($flag, ($fields[$flag] ?? false) === true);
 		}
 		return self::draft($document);

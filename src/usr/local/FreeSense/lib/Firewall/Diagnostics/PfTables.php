@@ -11,9 +11,15 @@ use FreeSense\System\Native\PfFacts;
 use FreeSense\System\Native\SystemInfo;
 use RuntimeException;
 
-/** The packet filter boundary for FreeSense-owned tables: typed facts for reads, pfctl for changes. Other tables are counted but never named or touched. */
+/**
+ * The packet filter boundary for FreeSense tables: typed facts for reads, pfctl for changes. Besides its own tables the two
+ * the operator unblocks hosts from are listed: login protection and the connection rate limits of rules (1.2 Diagnostics >
+ * Tables). Other tables are counted but never named or touched.
+ */
 final readonly class PfTables {
 	private const int MAX_LISTING = 16384;
+	/** Tables FreeSense rules fill at run time. */
+	public const array RUNTIME_TABLES = ['sshguard', 'virusprot'];
 	/** The status letters pfctl prints, in its order, and the helper's flag name for each. */
 	private const array FLAGS = ['c' => 'const', 'p' => 'persist', 'a' => 'active', 'i' => 'inactive', 'r' => 'referenced', 'h' => 'anchored', 'C' => 'counters'];
 	private Closure $command;
@@ -56,7 +62,7 @@ final readonly class PfTables {
 			if (!is_string($name) || $name === '' || ($row['anchor'] ?? '') !== '') {
 				throw new RuntimeException('Unrecognized table record.');
 			}
-			if (FsFilterFingerprint::nativeName($name)) $tables[$name] = self::flagText($row);
+			if (self::visible($name)) $tables[$name] = self::flagText($row);
 			else ++$ignored;
 		}
 		ksort($tables, SORT_STRING);
@@ -87,10 +93,14 @@ final readonly class PfTables {
 	}
 
 	private function owned(string $table): string {
-		if (!FsFilterFingerprint::nativeName($table)) {
+		if (!self::visible($table)) {
 			throw new RuntimeException('Not a FreeSense table.');
 		}
 		return $table;
+	}
+
+	private static function visible(string $table): bool {
+		return FsFilterFingerprint::nativeName($table) || in_array($table, self::RUNTIME_TABLES, true);
 	}
 
 	/** pfctl reports counts only on stderr, so each change is confirmed by reading the table back. */

@@ -210,10 +210,15 @@ async function openSession(token, fromPassword) {
 			}
 			navigation.sync(accountAvailable);
 			notices?.start(permissions);
+			const signedInAtRoot = location.pathname === '/' && !location.search && !location.hash;
 			if (location.pathname === '/' && !location.search && !location.hash && startPage !== '/'
 				&& [...$('nav').querySelectorAll('a[data-page]:not([hidden])')].some(link => link.pathname === startPage)) {
 				history.replaceState(null, '', startPage);
 			}
+			// An unconfigured system opens the Setup Guide after sign-in (1.2 setup wizard), until it is finished or skipped. A changed
+			// management address waiting for confirmation opens it from any page.
+			const guide = session.setupGuide;
+			if (guide && (guide.confirm || (guide.pending && signedInAtRoot))) history.replaceState(null, '', '/system/setup-guide');
 			await showPage(true);
 		} catch (error) {
 			api.authorize('');
@@ -297,6 +302,7 @@ async function showPage(focus, notice = '', selected = '', refresh = false, alia
 	tabHost.replaceChildren(...(groupId ? [pageTabs(groupId, location.pathname + location.search)] : []).filter(Boolean));
 	$('#measurements').replaceChildren();
 	$('#live').hidden = true;
+	$('#refresh').hidden = false;
 	content.lang = name === 'Account' ? document.documentElement.lang : 'en';
 	$('#page-title').textContent = translated(name ?? 'Page unavailable');
 	setPageTitle(translated(name ?? 'Unavailable'));
@@ -323,6 +329,8 @@ async function showPage(focus, notice = '', selected = '', refresh = false, alia
 			},
 			reload: (message, choice = '') => showPage(false, message, choice),
 			setTitle,
+			// A page whose unsaved entries a redraw would discard takes the Refresh button away.
+			hideRefresh() { if (!signal.aborted) $('#refresh').hidden = true; },
 			message(text) { if (!signal.aborted) { $('#feedback').textContent = translated(text); notify(text); } },
 			progress: {start: startProgress, end: endProgress},
 			setBrowserTitle(info) {

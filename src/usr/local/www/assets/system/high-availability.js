@@ -1,12 +1,13 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 // System > High Availability Sync. State synchronization (pfsync) and configuration synchronization to the other firewall: the
 // address, user and password of the peer, how its certificate is trusted, and which sections are sent. Test connection and Sync now
-// work on the saved settings; the last result and the certificate fingerprint the peer presented are shown in the status card.
+// work on the saved settings; the status card shows the last result, what is not in effect on the other node and the certificate
+// fingerprint it presented. A node that receives shows what it last received and what is not in effect there.
 import {registerForm} from '../shared/commands.js';
 import {message} from '../shared/language.js';
 import {settingsForm} from '../shared/settings-form.js';
 import {icon} from '../shared/icons.js';
-import {badge, button, card, el, errorOutput, fieldHelp, hint} from '../shared/ui.js';
+import {badge, banner, button, card, el, errorOutput, fieldHelp, hint} from '../shared/ui.js';
 
 const operation = 'saveHaSyncSettings';
 const field = (root, name) => root.querySelector('[name="' + name + '"], [data-computed="' + name + '"]');
@@ -17,12 +18,16 @@ function sections(values) {
 		{title: 'State Synchronization (pfsync)', fields: ['pfsyncenabled', 'pfsyncinterface', 'pfsyncpeerip', 'pfhostid'], disclosure: true, open: true,
 			help: 'Copies the firewall state table to the other node so connections survive a failover.'},
 		{title: 'Configuration Synchronization', fields: ['synchronizetoip', 'username', 'password', 'syncpeerpin', 'synctlsinsecure', 'adminsync'],
-			disclosure: true, open: sending, help: 'Sends the selected configuration to the other node over HTTPS. Set this on the primary node only.'},
-		{title: 'Synchronize Accounts', fields: ['synchronizeusers', 'synchronizeauthservers', 'synchronizecerts'], disclosure: true, open: sending,
+			disclosure: true, open: sending, help: 'Sends changes to the other node over HTTPS within a minute. Set this on the primary node only.'},
+		{title: 'Synchronize Accounts', fields: ['synchronizeusers', 'synchronizeauthservers', 'synchronizecerts'], disclosure: true, open: false,
 			help: 'Users, authentication servers and certificates that the other node receives.'},
-		{title: 'Synchronize Firewall and Network', fields: ['synchronizerules', 'synchronizealiases', 'synchronizenat', 'synchronizestaticroutes',
-			'synchronizevirtualip', 'synchronizedhcpd', 'synchronizednsforwarder'], disclosure: true, open: sending,
-			help: 'Rules, aliases, NAT, routes, virtual IPs, DHCP server and DNS settings that the other node receives.'},
+		{title: 'Synchronize Firewall and Network', fields: ['synchronizerules', 'synchronizeschedules', 'synchronizealiases', 'synchronizenat',
+			'synchronizetrafficshaper', 'synchronizetrafficshaperlimiter', 'synchronizestaticroutes', 'synchronizevirtualip'], disclosure: true, open: false,
+			help: 'Only what this firewall has applied is sent; the other node activates it.'},
+		{title: 'Synchronize VPN', fields: ['synchronizeipsec', 'synchronizeopenvpn'], disclosure: true, open: false,
+			help: 'VPN settings that the other node receives and applies.'},
+		{title: 'Synchronize Services', fields: ['synchronizedhcpd', 'synchronizedhcrelay', 'synchronizekea6', 'synchronizedhcrelay6', 'synchronizewol',
+			'synchronizednsforwarder', 'synchronizecaptiveportal'], disclosure: true, open: false, help: 'Service settings that the other node receives and applies.'},
 	];
 }
 
@@ -38,7 +43,14 @@ function annotate(form, state) {
 		password: state.passwordSet ? 'A password is saved. Leave this empty to keep it.' : 'The password of that user. It is stored in the configuration and never shown again.',
 		syncpeerpin: 'SHA-256 fingerprint of the other firewall\'s web certificate. When set, exactly that certificate is trusted, also a self-signed one. Run Test connection to see it.',
 		synctlsinsecure: 'Turns certificate checking off. Unsafe: use a fingerprint or import the issuing authority instead.',
-		adminsync: 'Also send the admin account. By default each node keeps its own admin and password.',
+		adminsync: 'Also send the admin account. By default each node keeps its own admin and password. A changed password of the synchronization user also updates the password saved here.',
+		synchronizerules: 'Rules, rule separators, interface groups and schedules. Entries marked No XMLRPC Sync stay on their own firewall.',
+		synchronizenat: 'Port forwards, outbound, 1:1 and NPt. Entries marked No XMLRPC Sync stay on their own firewall.',
+		synchronizedhcpd: 'DHCP server and Kea settings. The Kea high availability settings stay on each firewall.',
+		synchronizekea6: 'DHCPv6 server and router advertisement settings. The Kea high availability settings stay on each firewall.',
+		synchronizednsforwarder: 'DNS Resolver and DNS Forwarder, with the certificate the resolver uses.',
+		synchronizecaptiveportal: 'Zones, settings and voucher rolls. Connected users and voucher use stay on each firewall.',
+		synchronizeopenvpn: 'OpenVPN servers, clients and overrides. Certificates are sent too.',
 	};
 	for (const [name, text] of Object.entries(help)) {
 		const row = field(form, name)?.closest('[data-field]');
@@ -59,6 +71,39 @@ function when(seconds) {
 function outcome(record) {
 	if (!record) return message('Not run yet.');
 	return when(record.at) + ' - ' + message(record.message);
+}
+
+// What is not in effect: sections with the same outcome share one line. Applied sections are not listed.
+function problems(results, labels) {
+	const groups = new Map();
+	for (const [name, result] of Object.entries(results ?? {})) {
+		if (result.state === 'applied') continue;
+		const key = result.state + '\n' + result.message;
+		if (!groups.has(key)) groups.set(key, {...result, names: []});
+		groups.get(key).names.push(message(labels[name] ?? name));
+	}
+	if (!groups.size) return null;
+	const list = el('ul');
+	list.dataset.haResults = '';
+	for (const group of groups.values()) {
+		const item = el('li');
+		const [label, tone] = {failed: ['Failed', 'block'], held: ['Held back', 'warn'], saved: ['Saved only', 'neutral']}[group.state] ?? ['Saved only', 'neutral'];
+		item.append(badge(message(label), tone), document.createTextNode(' '), el('strong', group.names.join(', ') + ': '), document.createTextNode(message(group.message)));
+		list.append(item);
+	}
+	return list;
+}
+
+function receivedCard(state, labels) {
+	const received = state.received;
+	if (!received?.at) return null;
+	const failed = Object.values(received.results).some(result => result.state === 'failed');
+	const panel = card(message('Received configuration'), {icon: icon('sync'), status: failed ? 'block' : 'pass'});
+	panel.dataset.haReceived = '';
+	panel.append(line('Last received', when(received.at)));
+	if (received.verify) panel.append(banner(message('A new firewall policy is active and waits for the sending firewall to confirm it. Without that it is rolled back.'), undefined, 'warn'));
+	panel.append(problems(received.results, labels) ?? hint(message('Everything received is in effect.')));
+	return panel;
 }
 
 function trustLabel(trust) {
@@ -84,7 +129,7 @@ function action(label, command, registry, state, api, signal, done, confirmation
 	return form;
 }
 
-function statusCard(state, registry, api, signal, ctx) {
+function statusCard(state, registry, api, signal, ctx, labels) {
 	const status = state.status;
 	const last = status.sync;
 	const panel = card(message('Status'), {icon: icon('status'), status: last ? (last.ok ? 'pass' : 'block') : undefined});
@@ -94,6 +139,8 @@ function statusCard(state, registry, api, signal, ctx) {
 		return panel;
 	}
 	panel.append(line('Last synchronization', outcome(last)));
+	const open = problems(last?.results, labels);
+	if (open) panel.append(open);
 	panel.append(line('Last connection test', outcome(status.test)));
 	if (status.lastSuccess) panel.append(line('Last successful synchronization', when(status.lastSuccess)));
 	if (last?.sections?.length) panel.append(line('Sections sent', last.sections.length + ', ' + Math.round(last.bytes / 1024) + ' KiB'));
@@ -106,6 +153,8 @@ function statusCard(state, registry, api, signal, ctx) {
 	if (status.fingerprint) {
 		const row = line('Certificate fingerprint of the other firewall', status.fingerprint);
 		row.dataset.haFingerprint = '';
+		// 64 characters without a space: let it wrap inside the card.
+		row.className = 'text-break';
 		panel.append(row);
 	}
 	const bar = el('div');
@@ -133,16 +182,13 @@ export async function render(ctx) {
 	const shown = {...descriptor, choiceLabels: {...descriptor.choiceLabels, pfsyncinterface: {'': message('None'), ...devices}}};
 	// The password is never sent back: the field starts empty and an empty value keeps the saved one.
 	const {passwordSet, ...values} = state;
-	target.append(statusCard(state, registry, api, signal, ctx));
+	const labels = Object.fromEntries(state.sections.map(item => [item.name, item.label]));
+	target.append(statusCard(state, registry, api, signal, ctx, labels));
+	const received = receivedCard(state, labels);
+	if (received) target.append(received);
 	settingsForm(target, {operation, descriptor: shown, values: {...values, password: ''}, title: message('Settings'), submit: 'Save', api, signal, sections: sections(values),
 		saved: receipt => ctx.reload(receipt.message), alwaysSubmit: Object.keys(descriptor.fields), accordion: 'system-high-availability'});
 	const form = target.querySelector('form:not([data-ha-action])');
 	annotate(form, state);
-	if (state.unavailableSections > 0) {
-		form.append(
-			hint(
-			message(
-			'Switches for features this release does not have (schedules, IPsec, OpenVPN, DHCP and DHCPv6 relay, DHCPv6 server, Wake-on-LAN, traffic shaper, captive portal) are kept in the configuration and have no effect.')));
-	}
 	form.append(button(message('Reset'), () => ctx.reload()));
 }

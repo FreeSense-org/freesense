@@ -1,14 +1,15 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 // Interfaces: the overview of assigned interfaces (no query) and the per-interface page (`?if=<role>`, like the old
 // interfaces.php?if=<id>). The per-interface page is one page of panels with no tab strip (1.2 had none): General Configuration,
-// IPv4 Configuration (static), Link Settings (collapsed), DHCP and DHCPv6 client (collapsed, shown for those types) and Reserved
-// Networks last. IPv4 types and options the engine cannot run yet are shown as not ported, never stored.
+// Link Settings (collapsed), IPv4 Configuration (static), the DHCP and DHCPv6 client panels (collapsed, shown for those types)
+// and Reserved Networks last.
 import {applyChanges} from '../shared/apply-changes.js';
 import {settingsForm} from '../shared/settings-form.js';
 import {icon} from '../shared/icons.js';
 import {el, hint, labeled, panel} from '../shared/ui.js';
 import {facts, table} from '../shared/page-parts.js';
 import {ipv6Panels, ipv6Sections, ipv6Values} from './interface-ipv6.js';
+import {dhcpSections, linkEditors, linkNames, linkPanels, linkSection, linkValues} from './interface-link.js';
 
 const page = '/interfaces/settings';
 const stateLabels = {up: 'Link up', down: 'No link', admin_down: 'Down', missing: 'Port not present'};
@@ -78,13 +79,6 @@ function decorate(box, key, lead) {
 	description.dataset.panelDescription = '';
 	bar.after(description);
 	box.dataset.interfacePanel = key;
-	return box;
-}
-
-function notPorted(key, title, lead, note, shown) {
-	const box = decorate(panel(title, true), key, lead);
-	box.hidden = !shown;
-	box.append(hint(note));
 	return box;
 }
 
@@ -160,11 +154,11 @@ function settings(target, state, descriptor, ctx, role, operations = {}) {
 		values: {revision: state.revision, role: state.role, enable: state.enabled, descr: state.description || state.label, type: state.type,
 			cidr: state.cidr, gateway: state.gateway, blockpriv: state.blockpriv, blockbogons: state.blockbogons, ppp: state.ppp,
 			pppReset: {type: pppValues.resetType ?? '', hour: pppValues.resetHour ?? '0', minute: pppValues.resetMinute ?? '0',
-				date: pppValues.resetDate ?? '', preset: pppValues.resetPreset ?? ''}, ...ipv6Values(state)},
+				date: pppValues.resetDate ?? '', preset: pppValues.resetPreset ?? ''}, ...ipv6Values(state), ...linkValues(state)},
 		title: 'Interface settings', submit: 'Save', api: ctx.api, signal: ctx.signal,
-		fieldEditors: {byName: {ppp: pppEditor(state), pppReset: resetEditor}}, alwaysSubmit: ['ppp', 'pppReset'],
+		fieldEditors: {byName: {ppp: pppEditor(state), pppReset: resetEditor, ...linkEditors(state)}}, alwaysSubmit: ['ppp', 'pppReset', ...linkNames],
 		sections: [{title: 'General Configuration', fields: ['role', 'enable', 'descr', 'type', 'type6']},
-			{title: 'IPv4 Configuration', fields: ['cidr', 'gateway']}, ...ipv6Sections(),
+			{title: 'IPv4 Configuration', fields: ['cidr', 'gateway']}, linkSection(state), ...dhcpSections(), ...ipv6Sections(),
 			{title: 'PPP Configuration', icon: 'ppp', description: 'Credentials and link options of the PPP connection.', fields: ['ppp', 'pppReset']},
 			{title: 'Reserved Networks', fields: ['blockpriv', 'blockbogons']}],
 		saved: async receipt => {
@@ -199,14 +193,10 @@ function settings(target, state, descriptor, ctx, role, operations = {}) {
 	for (const name of ['blockpriv', 'blockbogons']) {
 		input(name).closest('[data-field]').append(hint(reservedHelp[name][0]), ...(engineLimit[name] ?? []), more(reservedHelp[name][1]));
 	}
-	// Link Settings (collapsed): what the port reports now, and the offload page. Spoofing, MSS and media are not ported.
-	const linkBox = decorate(panel('Link Settings', true), 'link', 'The port as it reports itself now.');
-	linkBox.append(statusFacts(state));
-	if (ctx.permissions?.nicSettings) linkBox.append(link('MTU and offload settings (NIC Settings)', '/interfaces/nic-settings'));
-	linkBox.append(hint('MAC address spoofing, MSS clamping and speed and duplex are not ported yet.'));
-	const dhcp = notPorted('dhcp', 'DHCP Client Configuration', 'Options of the DHCP client on this interface.',
-		'Hostname, lease timing and VLAN priority are not ported yet. The client runs with its defaults.', state.type === 'dhcp');
-	staticBox.after(linkBox, dhcp);
+	// The pinned order: Link Settings and the DHCPv4 panels follow the static address (the form appends by field order).
+	staticBox.after(...['Link Settings', 'DHCP Client Configuration', 'Protocol timing', 'Lease Requirements and Requests'].map(title => boxes[title]));
+	const dhcpType = linkPanels(form, state, boxes, statusFacts(state),
+		ctx.permissions?.nicSettings ? link('Offload settings (NIC Settings)', '/interfaces/nic-settings') : null);
 	const pppBox = boxes['PPP Configuration'];
 	const sync = () => {
 		if (pppBox) {
@@ -216,7 +206,7 @@ function settings(target, state, descriptor, ctx, role, operations = {}) {
 			if (reset) reset.hidden = type.value !== 'pppoe';
 		}
 		staticBox.hidden = type.value !== 'static';
-		dhcp.hidden = type.value !== 'dhcp';
+		dhcpType(type.value);
 		input('gateway').closest('[data-field]').hidden = !(type.value === 'static' && state.gatewayEditable);
 	};
 	type.addEventListener('change', sync);

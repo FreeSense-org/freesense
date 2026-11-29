@@ -8,14 +8,16 @@ use DOMXPath;
 use FreeSense\Config\XmlFields;
 use FreeSense\Network\Interfaces\InterfaceBinding;
 use FreeSense\Network\Interfaces\InterfaceSnapshot;
-use FreeSense\Network\Interfaces\LanAddress;
 use FreeSense\Network\Interfaces\Ipv6Runtime;
 use FreeSense\Network\Interfaces\StaticIpv6;
 use FreeSense\System\Networking\NetworkingSettings;
 use InvalidArgumentException;
 
 /*
- * Compile the explicitly supported part of the fresh resolver configuration. System > Advanced > Networking applies here:
+ * Compile the explicitly supported part of the resolver configuration. The resolver always answers on the firewall itself
+ * and on the selected "Network Interfaces" (ResolverInterfaces); `all` listens on every address and relies on the access
+ * control, which refuses everything but the internal networks (ResolverClientNetworks). A WAN is never answered unless an
+ * access list says so. "Outgoing Network Interfaces" selects the source addresses of upstream queries. System > Advanced > Networking applies here:
  * with "Allow IPv6" off the resolver neither listens, answers nor forwards over IPv6 (`do-ip6: no`, the pinned unbound.inc),
  * and the firewall's own name (`system/hostname`.`system/domain`, the pinned local host entry) resolves to its LAN addresses,
  * the IPv6 one only without "IPv6 DNS entry" (`ipv6dontcreatelocaldns`).
@@ -29,19 +31,23 @@ final readonly class ResolverConfig {
 	private const array PRIVATE_ADDRESSES = ['127.0.0.0/8', '10.0.0.0/8', '::ffff:a00:0/104', '172.16.0.0/12', '::ffff:ac10:0/108',
 		'169.254.0.0/16', '::ffff:a9fe:0/112', '192.168.0.0/16', '::ffff:c0a8:0/112', 'fd00::/8', 'fe80::/10'];
 
-	private function __construct(public ?string $lanAddress, private ?string $network,
-		private bool $loopback6, private ?string $lan6, private array $hosts, private array $forwarders, private array $zones, private bool $tls,
+	/** Parts of the well-known NAT64 prefix that stand for non-global IPv4 networks (the pinned `_nat64reserved_` table). */
+	private const array NAT64_NON_GLOBAL = ['0/104', 'a00:0/104', '6440:0/106', '7f00:0/104', 'a9fe:0/112', 'ac10:0/108', 'c000:0/120',
+		'c000:200/120', 'c058:6300/120', 'c0a8:0/112', 'c612:0/111', 'c633:6400/120', 'cb00:7100/120', 'e000:0/100', 'f000:0/100', 'ffff:ffff/128'];
+
+	/** @param list<string> $listeners addresses besides the loopback @param ?list<string> $outgoing source addresses, null for any */
+	private function __construct(public array $listeners, private bool $automatic, private array $networks, private ?array $outgoing,
+		private bool $refuseRecursion, private bool $loopback6, private array $hosts, private array $forwarders, private array $zones, private bool $tls,
 			private array $options, private array $accessRules, public bool $dnssec, private bool $ipv6 = true, private bool $leases = false,
-			private bool $openvpnClients = false, private bool $rebindingProtection = true) {}
+			private bool $openvpnClients = false, private bool $rebindingProtection = true,
+			private ResolverListener $listener = new ResolverListener(), public array $tlsFiles = [], private ?array $zone = null,
+			private array $dns64 = [], private array $custom = []) {}
 
 	public static function fromDocument(DOMDocument $doc, InterfaceSnapshot $interfaces): ?self {
 		$settings = ResolverSettings::fromDocument($doc);
 		if (!$settings->enabled) {
 			return null;
 		}
-		$lan = null;
-		$network = null;
-		$lan6 = null;
 		$loopback = $interfaces->devices['lo0'] ?? [];
 		$networking = NetworkingSettings::fromDocument($doc);
 		$ipv6 = $networking->flag('ipv6allow');
@@ -49,25 +55,90 @@ final readonly class ResolverConfig {
 			&& !in_array('IFDISABLED', $interfaces->nd6Options['lo0'] ?? [], true)
 			&& array_any($loopback['inet6'], static fn(array $entry): bool => $entry['address'] === '::1'
 				&& $entry['prefix'] === 128 && $entry['flags'] === []);
-		if ($settings->listen === 'lo0,lan') {
+		$automatic = in_array(ResolverInterfaces::ALL, $settings->listen, true);
+		if (!$automatic && in_array('lan', $settings->listen, true)) {
+			// The selected LAN must be there: a resolver that silently leaves its clients out is a failed start.
 			$binding = InterfaceBinding::forRole($doc, 'lan');
-			[$lan, $prefix] = $binding->activeStaticIpv4($interfaces);
-			$network = LanAddress::network("$lan/$prefix");
+			$binding->activeStaticIpv4($interfaces);
 			$static = StaticIpv6::fromDocument($doc);
 			if ($static !== null && $ipv6) {
 				Ipv6Runtime::requireReadyAddress($interfaces, $binding->device, $static->lan);
-				$lan6 = $static->lan;
 			}
+		}
+		$selected = $automatic ? array_keys(InterfaceBinding::selectableBindings($doc)) : $settings->listen;
+		$listeners = $lan = [];
+		foreach ($selected as $entry) {
+			foreach (ResolverInterfaces::addresses($doc, $entry, $interfaces, $ipv6) as $row) {
+				$listeners[$row['address']] = true;
+				if ($row['role'] === 'lan') {
+					$lan[str_contains($row['address'], ':') ? 6 : 4] = $row['address'];
+				}
+			}
+		}
+		$listeners = array_keys($listeners);
+		$outgoing = null;
+		$refuse = false;
+		if (!in_array(ResolverInterfaces::ALL, $settings->outgoing, true)) {
+			$sources = [];
+			foreach ($settings->outgoing as $entry) {
+				if ($entry === ResolverInterfaces::LOCALHOST) {
+					$sources['127.0.0.1'] = true;
+					continue;
+				}
+				foreach (ResolverInterfaces::addresses($doc, $entry, $interfaces, $ipv6) as $row) {
+					// A link-local source cannot reach an upstream.
+					if (!str_contains($row['address'], '%')) $sources[$row['address']] = true;
+				}
+			}
+			// As 1.2: with none of them available any interface is used, unless strict binding refuses recursion instead.
+			$outgoing = $sources === [] ? null : array_keys($sources);
+			$refuse = $sources === [] && $settings->strictOutgoing;
 		}
 		foreach ($interfaces->devices as $device) {
 			$local = array_column([...$device['inet'], ...$device['inet6']], 'address');
 			$settings->checkUpstreams(array_map(static fn(string $ip): string => inet_ntop(inet_pton(explode('%', $ip, 2)[0])), $local));
 		}
-		$own = self::ownHost($doc, $lan, $networking->flag('ipv6dontcreatelocaldns') ? null : $lan6);
-		return new self($lan, $network, $loopback6, $lan6, [...$own, ...DhcpRegistration::records($doc, $settings->hosts)], $settings->forwarders,
+		$answers = $automatic || $listeners !== [];
+		$own = isset($settings->options[ResolverOptions::NO_HOST_ENTRIES]) ? []
+			: self::ownHost($doc, $lan[4] ?? null, $networking->flag('ipv6dontcreatelocaldns') ? null : ($lan[6] ?? null));
+		// The pinned System Domain Local Zone Type; "transparent" is Unbound's own behaviour.
+		$zone = null;
+		$domain = strtolower(trim((new DOMXPath($doc))->evaluate('string(/freesense/system/domain)')));
+		if ($settings->listener->zoneType !== 'transparent' && !isset($settings->options[ResolverOptions::NO_HOST_ENTRIES])
+			&& \FreeSense\Validation\TextFormat::DnsDomain->accepts($domain)) {
+			$zone = [$domain, $settings->listener->zoneType];
+		}
+		return new self($listeners, $automatic, $answers ? ResolverClientNetworks::allowed($doc, $settings->listen, $interfaces, $ipv6) : [],
+			$outgoing, $refuse, $loopback6, [...$own, ...DhcpRegistration::records($doc, $settings->hosts)], $settings->forwarders,
 			$settings->zones, $settings->tls, $settings->options, $settings->accessRules, $settings->dnssec, $ipv6,
 			\FreeSense\Dhcp\LeaseRegistration::wanted($doc), \FreeSense\Vpn\OpenVpn\ClientRegistration::wanted($doc),
-			!(new DOMXPath($doc))->evaluate('boolean(/freesense/system/webgui/nodnsrebindcheck)'));
+			!(new DOMXPath($doc))->evaluate('boolean(/freesense/system/webgui/nodnsrebindcheck)'), $settings->listener,
+			$settings->listener->tls ? $settings->listener->material($doc) : [], $zone, self::dns64($doc, $settings, $interfaces, $ipv6),
+			ResolverCustomOptions::lines($settings->customOptions));
+	}
+
+	/**
+	 * The pinned DNS64 setup: the prefix, and unless "DNS64 for Localhost" the firewall's own addresses get no synthesized
+	 * answers (response-ip tags). With the well-known prefix, addresses that stand for non-global IPv4 networks are dropped.
+	 * @return array{prefix?:string,excluded?:list<string>,reserved?:bool}
+	 */
+	private static function dns64(DOMDocument $doc, ResolverSettings $settings, InterfaceSnapshot $interfaces, bool $ipv6): array {
+		if (!($settings->dns64['enable'] ?? false)) {
+			return [];
+		}
+		$override = (new DOMXPath($doc))->evaluate('boolean(/freesense/system/allow_nat64_prefix_override)');
+		$prefix = $override && $settings->dns64['prefix'] !== '' ? $settings->dns64['prefix'] : ResolverOptions::NAT64_PREFIX;
+		$excluded = [];
+		if (!$settings->dns64['localhost']) {
+			foreach ($interfaces->devices as $device) {
+				foreach ([...$device['inet'], ...($ipv6 ? $device['inet6'] : [])] as $row) {
+					if (!str_contains($row['address'], '%') && !str_starts_with(strtolower($row['address']), 'fe80:')) {
+						$excluded[$row['address'] . (str_contains($row['address'], ':') ? '/128' : '/32')] = true;
+					}
+				}
+			}
+		}
+		return ['prefix' => $prefix, 'excluded' => array_keys($excluded), 'reserved' => !$override];
 	}
 
 	/**
@@ -102,23 +173,70 @@ final readonly class ResolverConfig {
 		foreach ($this->zones as $zone) {
 			array_push($upstreams, ...$zone['servers']);
 		}
-		$useIpv6 = $this->ipv6 && ($this->loopback6 || $this->lan6 !== null || array_any($upstreams, static fn(string $upstream): bool => str_contains($upstream, ':')));
-		$lines = ['server:', '  interface: 127.0.0.1', '  do-ip6: ' . ($useIpv6 ? 'yes' : 'no'), '  so-reuseport: no', '  chroot: ""',
+		$useIpv6 = $this->ipv6 && ($this->loopback6 || array_any([...$upstreams, ...$this->listeners, ...($this->outgoing ?? [])],
+			static fn(string $address): bool => str_contains($address, ':')));
+		$tls = $this->listener->tls;
+		$module = ($this->dnssec ? 'validator ' : '') . 'iterator';
+		if (isset($this->dns64['prefix'])) {
+			$module = 'dns64 ' . $module;
+			if ($this->dns64['excluded'] !== [] || $this->dns64['reserved']) $module = "respip $module";
+		}
+		$lines = ['server:', $this->automatic ? '  interface-automatic: yes' : '  interface: 127.0.0.1',
+			'  do-ip6: ' . ($useIpv6 ? 'yes' : 'no'), '  so-reuseport: no', '  chroot: ""',
 			'  directory: "/"', '  username: "unbound"', '  use-syslog: yes', '  log-identity: "unbound"',
-			'  pidfile: ""', '  module-config: "' . ($this->dnssec ? 'validator iterator' : 'iterator') . '"'];
+			'  pidfile: ""', '  module-config: "' . $module . '"'];
+		if ($this->listener->port !== 53) $lines[] = '  port: ' . $this->listener->port;
+		if ($tls) {
+			// The fingerprint makes a renewed certificate a new configuration.
+			array_push($lines, '  # fs-resolver-tls ' . hash('sha256', implode("\0", $this->tlsFiles)), '  tls-port: ' . $this->listener->tlsPort,
+				'  tls-service-pem: "' . $directory . '/tls.pem"', '  tls-service-key: "' . $directory . '/tls.key"');
+			if ($this->automatic) {
+				$lines[] = '  interface-automatic-ports: "' . $this->listener->port . ' ' . $this->listener->tlsPort . '"';
+			}
+		}
 		if ($this->dnssec) $lines[] = '  auto-trust-anchor-file: "' . DnssecTrust::file() . '"';
 		array_push($lines, ...ResolverOptions::lines($this->options, $this->dnssec));
-		if ($this->loopback6) {
-			$lines[] = '  interface: ::1';
+		if (!$this->automatic) {
+			if ($this->loopback6) {
+				$lines[] = '  interface: ::1';
+			}
+			foreach ($this->listeners as $address) {
+				$lines[] = '  interface: ' . $address;
+				if ($tls) {
+					$lines[] = '  interface: ' . $address . '@' . $this->listener->tlsPort;
+				}
+			}
 		}
-		if ($this->lan6 !== null) {
-			$lines[] = '  interface: ' . $this->lan6;
+		foreach ($this->outgoing ?? [] as $address) {
+			$lines[] = '  outgoing-interface: ' . $address;
 		}
-		if ($this->lanAddress !== null) {
-			$lines[] = '  interface: ' . $this->lanAddress;
+		if ($this->refuseRecursion) {
+			$lines[] = '  local-zone: "." refuse';
 		}
-		ResolverAccessPolicy::append($lines, $this->accessRules, isset($this->options[ResolverOptions::MANUAL_ACCESS]), $this->network,
-			$this->lan6 === null ? null : StaticIpv6::network($this->lan6), $useIpv6, $this->loopback6);
+		ResolverAccessPolicy::append($lines, $this->accessRules, isset($this->options[ResolverOptions::MANUAL_ACCESS]), $this->networks,
+			$useIpv6, $this->loopback6);
+		if (isset($this->dns64['prefix'])) {
+			$prefix = $this->dns64['prefix'];
+			$lines[] = "  dns64-prefix: $prefix";
+			if ($this->dns64['reserved']) {
+				foreach (self::NAT64_NON_GLOBAL as $range) {
+					$lines[] = "  response-ip: 64:ff9b::$range redirect";
+				}
+			}
+			if ($this->dns64['excluded'] !== []) {
+				array_push($lines, '  define-tag: "dns64"', "  response-ip-tag: $prefix \"dns64\"");
+				foreach ($this->dns64['excluded'] as $own) {
+					// A tag entry needs an access entry of its own, or Unbound refuses the address.
+					if (!array_any($lines, static fn(string $line): bool => str_starts_with($line, "  access-control: $own "))) {
+						$lines[] = "  access-control: $own allow";
+					}
+					array_push($lines, "  access-control-tag: $own \"dns64\"", "  access-control-tag-action: $own \"dns64\" redirect");
+				}
+			}
+		}
+		if ($this->zone !== null) {
+			$lines[] = '  local-zone: "' . $this->zone[0] . '." ' . $this->zone[1];
+		}
 		if ($this->rebindingProtection) {
 			foreach (self::PRIVATE_ADDRESSES as $range) {
 				$lines[] = '  private-address: ' . $range;
@@ -169,6 +287,7 @@ final readonly class ResolverConfig {
 				$lines[] = '  forward-addr: ' . $address;
 			}
 		}
+		array_push($lines, ...$this->custom);
 		array_push($lines, 'remote-control:', '  control-enable: yes', '  control-use-cert: no',
 			'  control-interface: "' . $directory . '/control.sock"');
 		return implode("\n", $lines) . "\n";

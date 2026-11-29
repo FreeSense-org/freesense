@@ -31,7 +31,9 @@ function orderDecides(string $text, string $block): void {
 $full = (string)file_get_contents(__DIR__ . '/fixtures/legacy-1.2/firewall-config.xml');
 $float = static fn(string $interface, string $to): string => "<rule><type>block</type><floating>yes</floating><interface>$interface</interface>"
 	. "<direction>out</direction><ipprotocol>inet</ipprotocol><source><any></any></source><destination><address>$to</address></destination></rule>";
-$source = str_replace('<filter>', '<filter>' . $float('wan', '203.0.113.9') . $float('lan', '203.0.113.10'), $full);
+// The forward permits its own traffic (association "pass"), so it has passes of its own to order.
+$source = str_replace(['<filter>', "<associated-rule-id><![CDATA[nat_web]]></associated-rule-id>\n\t\t\t<descr><![CDATA[Web]]></descr>"],
+	['<filter>' . $float('wan', '203.0.113.9') . $float('lan', '203.0.113.10'), '<associated-rule-id>pass</associated-rule-id><descr><![CDATA[Web]]></descr>'], $full);
 $result = ConfigurationImporter12::import($source);
 orderCheck($result['report']['unsupported'] === [], 'Converts: ' . implode(' | ', $result['report']['unsupported']));
 
@@ -52,6 +54,6 @@ orderDecides($text, 'block drop out on em0 inet from any to 203.0.113.9');
 
 // Without floating rules the order of the user rules is unchanged and the own passes precede them.
 $text = orderCompile(ConfigurationImporter12::import((string)preg_replace('~<rule>\s*<type>block</type>\s*<floating>yes</floating>.*?</rule>~s', '', $full))['xml']);
-orderCheck(strpos($text, 'label "fs:self-out"') < strpos($text, 'pass in quick on em1 '), "Own passes before the user rules:\n$text");
+orderCheck(strpos($text, 'label "fs:self-out"') < strpos($text, 'Default allow LAN to any rule'), "Own passes before the user rules:\n$text");
 
 echo "The automatic passes precede the user rules.\n";

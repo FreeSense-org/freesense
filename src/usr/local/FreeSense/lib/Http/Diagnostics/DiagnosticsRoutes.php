@@ -119,6 +119,9 @@ final readonly class DiagnosticsRoutes implements FeatureRoutes {
 			TableChangeForm::REMOVE => new TableChangeForm(),
 			TableChangeForm::EMPTY => new TableChangeForm(true),
 		];
+		foreach (PacketCaptureForm::cases() as $form) {
+			$commands[$form->value] = $form;
+		}
 		$commands += NeighborCommand::all();
 		return $commands;
 	}

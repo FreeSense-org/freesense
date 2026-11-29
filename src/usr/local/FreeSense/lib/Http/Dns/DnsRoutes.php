@@ -67,6 +67,7 @@ final readonly class DnsRoutes implements FeatureRoutes {
 		$commands = [
 			'saveResolverOptions' => new ResolverOptionsForm(),
 			'saveResolverService' => new ResolverServiceForm(),
+			ResolverCustomForm::OPERATION => new ResolverCustomForm(),
 			'saveDnsForwarders' => new DnsForwarderForm(),
 			ResolverApplyForm::OPERATION => new ResolverApplyForm(),
 		];

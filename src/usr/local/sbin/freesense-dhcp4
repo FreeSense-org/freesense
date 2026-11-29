@@ -5,6 +5,7 @@ declare(strict_types=1);
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Dhcp\ServerConfig;
 use FreeSense\Dhcp\ServerService;
+use FreeSense\Dhcp\StaticArp;
 use FreeSense\Network\Diagnostics\SnapshotCollector;
 use FreeSense\System\LocalAdministrator;
 use FreeSense\System\PrivateServiceState;
@@ -31,11 +32,17 @@ try {
 		}
 		if ($argv[1] === 'status') {
 			$running = $server->running();
-			echo $running ? "DHCPv4 running with verified LAN binding.\n" : "DHCPv4 stopped.\n";
+			echo $running ? "DHCPv4 running with verified interface bindings.\n" : "DHCPv4 stopped.\n";
 			return $running ? 0 : 1;
 		}
 		$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
-		$store->withLockedDocument(static function (DOMDocument $doc) use ($argv, $server): void {
+		$store->withLockedDocument(static function (DOMDocument $doc) use ($argv, $server, $directory): void {
+			if ($argv[1] === 'apply') {
+				// Static ARP is in force with or without the server.
+				foreach ((new StaticArp("$directory/static-arp.json"))->apply($doc) as $failed) {
+					fwrite(STDERR, "DHCPv4: could not set $failed.\n");
+				}
+			}
 			$settings = ServerConfig::fromDocument($doc, (new SnapshotCollector())->collect());
 			if ($settings === null) {
 				if ($argv[1] === 'apply') {
@@ -47,7 +54,10 @@ try {
 				echo "Native DHCPv4 configuration check passed.\n";
 			} else {
 				$server->apply($settings);
-				echo "DHCPv4 running with verified LAN binding.\n";
+				foreach ($settings->waiting as $label) {
+					echo "DHCPv4 waits for $label: the interface is not up with its address.\n";
+				}
+				echo "DHCPv4 running with verified interface bindings.\n";
 			}
 		});
 		return 0;

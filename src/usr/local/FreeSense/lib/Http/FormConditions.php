@@ -3,7 +3,7 @@ declare(strict_types=1);
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 namespace FreeSense\Http;
 
-use FreeSense\Dhcp\LanPool;
+use FreeSense\Dhcp\AddressPool;
 use FreeSense\Firewall\Nat\PortForward;
 use FreeSense\Network\IpLiteral;
 use FreeSense\Network\Interfaces\LanAddress;
@@ -133,7 +133,7 @@ final class FormConditions {
 						throw new InvalidArgumentException('A fixed address requires the reviewed LAN revision and pool boundaries.');
 					}
 					[$ip, $prefix] = LanAddress::parse($check['cidr']);
-					if ($check['first'] !== null || $check['last'] !== null) { LanPool::between($check['first'], $check['last'], $ip, $prefix); }
+					if ($check['first'] !== null || $check['last'] !== null) { AddressPool::between($check['first'], $check['last'], $ip, $prefix); }
 					break;
 				case 'ipv4PoolOn':
 					$keys[] = 'cidr';
@@ -295,7 +295,7 @@ final class FormConditions {
 				case 'ipv4ReservationOn':
 					if ($value !== null) {
 						[$ip, $prefix] = LanAddress::parse($check['cidr']);
-						$pool = $check['first'] === null ? null : LanPool::between($check['first'], $check['last'], $ip, $prefix);
+						$pool = $check['first'] === null ? null : AddressPool::between($check['first'], $check['last'], $ip, $prefix);
 						try {
 							\FreeSense\Dhcp\StaticMappings::checkAddress($value, LanAddress::network($check['cidr']), [$ip, ...$check['occupied']], $pool);
 						} catch (InvalidArgumentException $error) { $errors[$name] = $error->getMessage(); }
@@ -310,7 +310,7 @@ final class FormConditions {
 					if ($value !== null) {
 						[$address, $prefix] = explode('/', $check['cidr']);
 						try {
-							LanPool::between($other, $value, $address, $prefix);
+							AddressPool::between($other, $value, $address, $prefix);
 						} catch (InvalidArgumentException $error) {
 							$errors[$name] = $error->getMessage();
 						}

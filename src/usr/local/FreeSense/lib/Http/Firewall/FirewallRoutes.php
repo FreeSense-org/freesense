@@ -20,6 +20,11 @@ final readonly class FirewallRoutes implements FeatureRoutes {
 			'/firewall/nat/port-forwards' => ManagementRoute::Shell,
 			'/firewall/nat/one-to-one' => ManagementRoute::Shell,
 			'/firewall/nat/outbound' => ManagementRoute::Shell,
+			'/firewall/nat/npt' => ManagementRoute::Shell,
+			'/assets/firewall/npt.js' => ManagementRoute::NptScript,
+			'/assets/firewall/nat-list.js' => ManagementRoute::NatListScript,
+			'/assets/firewall/shaper-common.js' => ManagementRoute::ShaperCommonScript,
+			NptForm::CATALOG => ManagementRoute::NptMappings,
 			'/assets/firewall/aliases.js' => ManagementRoute::AliasScript,
 			'/assets/firewall/url-aliases.js' => ManagementRoute::UrlAliasScript,
 			'/assets/firewall/rules.js' => ManagementRoute::FirewallScript,
@@ -49,6 +54,9 @@ final readonly class FirewallRoutes implements FeatureRoutes {
 			[ManagementRoute::UrlAliasScript, 'www/assets/firewall/url-aliases.js', 'text/javascript'],
 			[ManagementRoute::FirewallScript, 'www/assets/firewall/rules.js', 'text/javascript'],
 			[ManagementRoute::OneToOneScript, 'www/assets/firewall/one-to-one.js', 'text/javascript'],
+			[ManagementRoute::NptScript, 'www/assets/firewall/npt.js', 'text/javascript'],
+			[ManagementRoute::NatListScript, 'www/assets/firewall/nat-list.js', 'text/javascript'],
+			[ManagementRoute::ShaperCommonScript, 'www/assets/firewall/shaper-common.js', 'text/javascript'],
 			[ManagementRoute::OutboundMappingScript, 'www/assets/firewall/outbound.js', 'text/javascript'],
 			[ManagementRoute::PortForwardScript, 'www/assets/firewall/port-forwards.js', 'text/javascript'],
 		];
@@ -62,10 +70,11 @@ final readonly class FirewallRoutes implements FeatureRoutes {
 				ManagementRoute::FirewallUrlAliases],
 			[ApiPermission::PortForwards, ManagementRoute::PortForwards],
 			[ApiPermission::OneToOne, ManagementRoute::OneToOneMappings],
+			[ApiPermission::Npt, ManagementRoute::NptMappings],
 			[ApiPermission::OutboundNat, ManagementRoute::OutboundMappings, ManagementRoute::OutboundNat],
 			[null, ManagementRoute::FirewallScript, ManagementRoute::AliasScript, ManagementRoute::UrlAliasScript,
 				ManagementRoute::PortForwardScript, ManagementRoute::OneToOneScript,
-				ManagementRoute::OutboundMappingScript],
+				ManagementRoute::OutboundMappingScript, ManagementRoute::NptScript, ManagementRoute::NatListScript, ManagementRoute::ShaperCommonScript],
 		];
 	}
 
@@ -79,11 +88,19 @@ final readonly class FirewallRoutes implements FeatureRoutes {
 			...PortForwardForm::cases(),
 			...OutboundMappingForm::cases(),
 			...OneToOneForm::cases(),
+			...NptForm::cases(),
+			...ForwardSeparatorForm::cases(),
+			...RuleSeparatorForm::cases(),
 			...VirtualIpForm::cases(),
+			...ScheduleForm::cases(),
+			...ShaperForm::cases(),
+			...LimiterForm::cases(),
+			...ShaperWizardForm::cases(),
 			...PfOptionsForm::cases(),
 		] as $form) {
 			$commands[$form->value] = $form;
 		}
+		$commands[RuleStatesForm::ID] = new RuleStatesForm();
 		return $commands;
 	}
 }

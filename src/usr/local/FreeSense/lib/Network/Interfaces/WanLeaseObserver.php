@@ -125,6 +125,8 @@ final readonly class WanLeaseObserver {
 			}
 		}
 		if ($before !== $after) {
+			// Dynamic DNS clients and the DNS Forwarder's learned name servers follow the lease (1.2 rc.newwanip).
+			self::refreshNameServices();
 			// Static routes through the DHCP gateway follow the lease.
 			try {
 				if ((new \DOMXPath((new ConfigurationStore($directory))->document()))->query('/freesense/static_routing/route[gateway="wan4"]')->length > 0
@@ -143,6 +145,19 @@ final readonly class WanLeaseObserver {
 			}
 		}
 		return $after;
+	}
+
+	/** Started detached: a Dynamic DNS provider may take minutes to answer. Their minute checks catch what is missed here. */
+	private static function refreshNameServices(): void {
+		foreach (['/usr/local/sbin/freesense-dynamic-dns' => 'watch', '/usr/local/sbin/freesense-dns-forwarder' => 'apply'] as $program => $verb) {
+			try {
+				if (is_executable($program)) {
+					CommandOutput::read(\FreeSense\System\SupervisedDaemon::isolatedArguments(['/usr/sbin/daemon', '-f', $program, $verb]), 512);
+				}
+			} catch (Throwable) {
+				syslog(LOG_WARNING, 'A name service could not follow the new WAN address.');
+			}
+		}
 	}
 
 	/** Re-apply the saved 6rd/6to4 tunnels against the current WAN address (no work without a 6rd/6to4 interface). */

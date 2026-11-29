@@ -41,6 +41,8 @@ final readonly class ConsoleActions {
 		/** The packet filter facts behind the INFO view. */
 		private PfFacts $facts = new SystemInfo(),
 		private ?ConfigurationReplacement $replacement = null,
+		/** Enables or disables Secure Shell (SecureShellSwitch). */
+		private ?Closure $secureShell = null,
 	) {
 		$this->command = $command ?? CommandOutput::read(...);
 		$this->readStates = $readStates ?? static fn(array $query): array => (new StateTable())->read(StateFilter::fromInput($query));
@@ -50,13 +52,14 @@ final readonly class ConsoleActions {
 
 	public function prompt(int $number): ?string {
 		return match ($number) {
-			2 => 'LAN: DHCP or IPv4/prefix. WAN: wan DEVICE DHCP or wan DEVICE IPv4/prefix GATEWAY. Saved for next startup.',
-			5 => 'Type REBOOT to restart the appliance.',
+			2 => 'LAN: DHCP or IPv4/prefix. WAN: wan DEVICE DHCP or wan DEVICE IPv4/prefix GATEWAY (one interface: GATEWAY optional). Saved for next startup.',
+			5 => "Type REBOOT to restart, REROOT to restart FreeBSD without the firmware, or SINGLE USER\n(needs this console) for a maintenance boot.",
 			6 => 'Type POWER OFF to halt the appliance.',
 			7 => 'Enter one IPv4 or IPv6 address.',
 			9 => 'Press Enter for connection states, enter a filter, or type INFO for packet filter statistics.',
 			11 => 'Type RESTART GUI to restart the running web service.',
-			14 => $this->sshConfigured() ? 'Type DISABLE SSH to stop Secure Shell and disable it at startup.' : null,
+			14 => $this->sshConfigured() ? 'Secure Shell is enabled. Type DISABLE SSH to stop it and disable it at startup.'
+				: 'Secure Shell is disabled. Type ENABLE SSH to start it and enable it at startup.',
 			15 => $this->backupPrompt(),
 			16 => 'Type RESTART PHP-FPM to restart the running PHP-FPM service.',
 			default => null,
@@ -65,7 +68,10 @@ final readonly class ConsoleActions {
 
 	public function available(int $number): bool {
 		return match ($number) {
-			0, 1, 8, 14, 17 => true,
+			0, 1, 8, 17 => true,
+			4 => $this->configuration() !== null && ($this->executable)('/sbin/shutdown'),
+			13 => $this->configuration() !== null && ($this->executable)('/usr/local/sbin/pkg'),
+			14 => $this->configuration() !== null,
 			18 => $this->configuration() !== null,
 			3 => $this->configuration() !== null && ($this->executable)(ManagementPairing::SERVICE),
 			2 => $this->configuration() !== null && class_exists(LanAddress::class),
@@ -85,14 +91,14 @@ final readonly class ConsoleActions {
 			2 => $this->address($reply),
 			3 => 'Use the physical console to see the WebUI address and certificate fingerprint, restart or disable it, and to enroll, rotate or disable the read-only status credential.',
 			18 => 'Use the physical console to set or reset the administrator password.',
-			4 => 'Factory reset requires coordinated configuration, credential and Fleet reset services.',
+			4 => 'Use the physical console for a factory reset.',
 			5 => $this->power($reply, true),
 			6 => $this->power($reply, false),
 			7 => $this->ping($reply),
 			9 => $this->pfStatus($reply),
 			10 => $this->logTail(),
 			11 => $this->restartGui($reply),
-			13 => 'Update requires a configured, verified System update service.',
+			13 => 'Use the console menu to update the system.',
 			14 => $this->ssh($reply),
 			15 => $this->restore($reply),
 			16 => $this->restart($reply, 'RESTART PHP-FPM', 'php_fpm'),
@@ -196,6 +202,15 @@ final readonly class ConsoleActions {
 	}
 
 	private function power(string $reply, bool $reboot): string {
+		if ($reboot && $reply === 'REROOT') {
+			return ($this->command)(['/sbin/reboot', '-r'])->exitCode === 0 ? 'Reroot requested.' : 'Power request failed.';
+		}
+		if ($reboot && $reply === 'SINGLE USER') {
+			if (($this->command)(['/sbin/nextboot', '-o', '-s', '-k', 'kernel'])->exitCode !== 0) {
+				return 'The single user boot could not be selected. Nothing was changed.';
+			}
+			$reply = 'REBOOT';
+		}
 		if ($reply !== ($reboot ? 'REBOOT' : 'POWER OFF')) {
 			return 'Power action cancelled.';
 		}
@@ -265,23 +280,19 @@ final readonly class ConsoleActions {
 	}
 
 	private function sshConfigured(): bool {
-		return ($this->command)(['/usr/sbin/service', 'sshd', 'onestatus'])->exitCode === 0
-			|| ($this->command)(['/usr/sbin/service', 'sshd', 'enabled'])->exitCode === 0;
+		$store = $this->configuration();
+		return $store !== null && (new SecureShellSwitch($store))->enabled();
 	}
 
 	private function ssh(string $reply): string {
-		$running = ($this->command)(['/usr/sbin/service', 'sshd', 'onestatus'])->exitCode === 0;
-		if ($reply === 'DISABLE SSH') {
-			if (($this->command)(['/usr/sbin/service', 'sshd', 'disable'])->exitCode !== 0) {
-				return 'Secure Shell startup policy could not be disabled.';
-			}
-			if ($running && ($this->command)(['/usr/sbin/service', 'sshd', 'onestop'])->exitCode !== 0) {
-				return 'Secure Shell startup is disabled. The running daemon could not be stopped.';
-			}
-			return 'Secure Shell is stopped and disabled at startup.';
+		$store = $this->configuration();
+		if ($store === null) {
+			return 'Configuration storage is unavailable.';
 		}
-		return ($running ? 'Secure Shell is running.' : 'Secure Shell is stopped.')
-			. ' Enabling remote access requires authenticated host policy and configured login credentials.';
+		if ($reply !== ($this->sshConfigured() ? 'DISABLE SSH' : 'ENABLE SSH')) {
+			return 'Secure Shell was not changed.';
+		}
+		return ($this->secureShell ?? (new SecureShellSwitch($store))->set(...))($reply === 'ENABLE SSH');
 	}
 
 	private function logTail(): string {

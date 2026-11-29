@@ -6,8 +6,9 @@ namespace FreeSense\System;
 use Closure;
 use DOMDocument;
 use DOMXPath;
+use FreeSense\Dns\Forwarder\ForwarderConfig;
 use FreeSense\Dns\SystemNameServers;
-use FreeSense\Network\Interfaces\InterfaceBinding;
+use FreeSense\Network\Interfaces\ApplianceTopology;
 use FreeSense\System\Ntp\NtpService;
 use Throwable;
 
@@ -36,6 +37,11 @@ final readonly class GeneralApply {
 			$this->step('timezone', fn(): string => $this->timezone($settings)),
 			$this->step('ntp', fn(): string => $this->ntp($document, $settings)),
 		];
+	}
+
+	/** Rewrite resolv.conf alone: a local name server (DNS Forwarder) started or stopped. */
+	public function resolverFile(DOMDocument $document, GeneralSettings $settings): ApplyStep {
+		return $this->step('resolver', fn(): string => $this->resolver($document, $settings));
 	}
 
 	private function step(string $name, Closure $run): ApplyStep {
@@ -74,10 +80,10 @@ final readonly class GeneralApply {
 	private function hosts(DOMDocument $document, GeneralSettings $settings): string {
 		$addresses = [];
 		try {
-			[$primary] = InterfaceBinding::forRole($document, 'lan')->configuredStaticIpv4();
+			[$primary] = ApplianceTopology::of($document)->management($document)->configuredStaticIpv4();
 			$addresses[] = $primary;
 		} catch (Throwable) {
-			// No static LAN address yet: only the localhost entries are written.
+			// No static LAN (or only interface) address yet: only the localhost entries are written.
 		}
 		$this->write('/etc/hosts', $this->names->hosts($settings, $addresses), 'The hosts file');
 		return 'Hosts file written.';
@@ -99,7 +105,9 @@ final readonly class GeneralApply {
 
 	private function resolver(DOMDocument $document, GeneralSettings $settings): string {
 		$path = new DOMXPath($document);
-		$local = (bool)$path->evaluate('boolean(/freesense/unbound/enable)');
+		// A resolver on another port does not serve the firewall's own lookups: resolv.conf has no port.
+		$local = ((bool)$path->evaluate('boolean(/freesense/unbound/enable)')
+				&& in_array(trim($path->evaluate('string(/freesense/unbound/port)')), ['', '53'], true)) || ForwarderConfig::servesLocalhost($document);
 		$edns = $local && (bool)$path->evaluate('boolean(/freesense/unbound/edns)');
 		$dynamic = $settings->dnsAllowOverride
 			? $this->learned('/var/etc/nameserver_*', static fn(string $value): bool => !str_contains($value, '%') && SystemNameServers::address($value) !== null) : [];

@@ -103,15 +103,17 @@ try {
 	$failAt = '';
 	$actions->run(16, 'RESTART PHP-FPM');
 	checkAction(end($commands) === ['/usr/bin/timeout', '-k', '2', '30', '/usr/sbin/service', 'php_fpm', 'restart'], 'explicit active service restart');
-	$actions->run(14);
-	checkAction(end($commands) === ['/usr/sbin/service', 'sshd', 'onestatus'], 'observes host SSH policy');
+	$switched = [];
+	$shell = new ConsoleActions($command, $exists, store: $store, secureShell: static function (bool $enable) use (&$switched): string {
+		$switched[] = $enable;
+		return 'switched';
+	});
+	checkAction($shell->available(14) && str_contains((string)$shell->prompt(14), 'ENABLE SSH'), 'a stored disabled shell offers enable');
+	checkAction($shell->run(14, 'DISABLE SSH') !== 'switched' && $shell->run(14, '') !== 'switched' && $switched === [], 'only the offered confirmation acts');
+	checkAction($shell->run(14, 'ENABLE SSH') === 'switched' && $switched === [true], 'confirmed enable');
 	$commands = [];
-	$actions->run(14, 'ENABLE SSH');
-	checkAction($commands === [['/usr/sbin/service', 'sshd', 'onestatus']], 'console cannot open remote access');
-	$commands = [];
-	$actions->run(14, 'DISABLE SSH');
-	checkAction($commands === [['/usr/sbin/service', 'sshd', 'onestatus'], ['/usr/sbin/service', 'sshd', 'disable'],
-		['/usr/sbin/service', 'sshd', 'onestop']], 'confirmed disable persists policy and stops sshd');
+	checkAction($actions->run(5, 'REROOT') === 'Reroot requested.' && $actions->run(5, 'SINGLE USER') === 'Reboot requested.'
+		&& $commands === [['/sbin/reboot', '-r'], ['/sbin/nextboot', '-o', '-s', '-k', 'kernel'], ['/sbin/shutdown', '-r', 'now']], 'pinned reboot choices');
 	checkAction(str_contains($actions->run(10), 'No recent firewall decisions'), 'empty current firewall log');
 	$prefix = 'Oct 14 13:12:32 fw filterlog[81]: ';
 	$record = '5,,,4100012345,vtnet0,match,block,in,4,0x0,,64,0,0,DF,6,tcp,60,198.51.100.7,203.0.113.2,51234,22,0,S,123456,,64240,,mss';

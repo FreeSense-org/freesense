@@ -29,7 +29,6 @@ final class MiscSettings {
 	public const int MAX_PASSWORD_BYTES = 256;
 	public const array DEFERRED = [
 		'proxyurl' => 'Saved. Updates, packages and alias URL tables use the proxy once those services read this setting.',
-		'schedule_states' => 'Saved. The firewall engine does not read this setting yet.',
 		'remove_failover_states_default' => 'Saved. Gateway monitoring reads it when the gateway monitor service is added.',
 		'keep_failover_states' => 'Saved. Gateway monitoring reads it when the gateway monitor service is added.',
 		'use_mfs_tmpvar' => 'Saved. The boot scripts do not create the RAM disks from this setting yet.',

@@ -78,10 +78,13 @@ try {
 	$wan->save('em1', '198.51.100.2/29', '198.51.100.1');
 	$xml = $store->read();
 	wanCheck(str_contains($xml, '<hostname>edge</hostname>') && str_contains($xml, '<upstream4>198.51.100.1</upstream4>'), 'Fresh selection kept unrelated configuration.');
-	wanRefuses(fn() => (new LanAddress($store, $collector, $command))->save('DHCP'));
 	wanRefuses(fn() => (new LanAddress($store, $collector, $command))->save('198.51.100.4/29'));
 	wanRefuses(fn() => $wan->save('em5', 'dhcp'));
 	wanCheck($store->read() === $xml, 'Failed edits left the committed WAN selection intact.');
+	// As 1.2, another interface may use DHCP beside a static WAN.
+	(new LanAddress($store, $collector, $command))->save('DHCP');
+	wanCheck(str_contains($store->read(), '<ipaddr>dhcp</ipaddr>'), 'A DHCP LAN beside a static WAN was refused.');
+	$store->save($xml);
 	foreach (['<upstream4>198.51.100.1</upstream4><upstream4>198.51.100.1</upstream4>', '<upstream4>dhcp</upstream4>',
 		'<upstream4>198.51.100.1</upstream4><disabled/>', '<upstream4>198.51.100.1</upstream4><gateway>other</gateway>'] as $field) {
 		$store->save(str_replace('<upstream4>198.51.100.1</upstream4>', $field, $xml));

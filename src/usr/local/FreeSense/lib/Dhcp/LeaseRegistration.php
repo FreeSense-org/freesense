@@ -35,7 +35,7 @@ final readonly class LeaseRegistration {
 	}
 
 	/**
-	 * Registering subnets of one family: role => domain fallback. DHCPv4 is served on LAN as subnet 1; DHCPv6 subnet IDs are the
+	 * Registering subnets of one family: role => domain fallback. DHCPv4 subnet IDs follow the role (Scope::id()); DHCPv6 subnet IDs are the
 	 * dhcpdv6 record positions (see Dhcp6Server).
 	 * @return array<string,string>
 	 */

@@ -5,7 +5,8 @@ import {message} from '../shared/language.js';
 import {disjointBroadcastLinks, protocolHasPorts, registerForm} from '../shared/commands.js';
 import {icon} from '../shared/icons.js';
 import {notify} from '../shared/notify.js';
-import {listEditor, settingsForm} from '../shared/settings-form.js';
+import {editorDialog, listEditor, settingsForm} from '../shared/settings-form.js';
+import {listCommand} from './nat-list.js';
 
 export function editableRule(row, roles) {
 	return !Array.isArray(roles) || (!row.gateway_group && !row.gateway && (!row.traffic || row.traffic === 'transit') && roles.includes(row.interface ?? 'lan'));
@@ -46,6 +47,62 @@ export function dhcpReturnStatus(status, facts) {
 	return panel;
 }
 
+// The advanced options of a rule (1.2 "Advanced Options"), in the 1.2 page order, and what each of them needs.
+const RULE_OPTIONS = {os: 'Source operating system', dscp: 'DSCP value', allow_options: 'Allow IP options', disable_reply_to: 'Disable reply-to',
+	max_states: 'Maximum state entries', max_src_nodes: 'Maximum source hosts', max_src_conn: 'Maximum connections per source',
+	max_src_states: 'Maximum states per source', max_src_conn_rate: 'Maximum new connections per source',
+	max_src_conn_rate_seconds: 'Per how many seconds', state_timeout: 'State timeout (seconds)', tcp_flags_any: 'Match any TCP flags',
+	tcp_flags: 'TCP flags (set/out of)', no_sync: 'Do not synchronize states', state_policy: 'State policy', state_type: 'State type',
+	no_config_sync: 'No XMLRPC sync', vlan_prio: 'Match VLAN priority', vlan_prio_set: 'Set VLAN priority'};
+const PASS_OPTIONS = ['state_type', 'state_policy', 'max_states', 'max_src_nodes', 'max_src_conn', 'max_src_states', 'max_src_conn_rate',
+	'max_src_conn_rate_seconds', 'state_timeout', 'no_sync', 'disable_reply_to'];
+const TCP_OPTIONS = ['os', 'tcp_flags_any', 'tcp_flags'];
+// Connection limits count TCP handshakes.
+const CONNECTION_OPTIONS = ['max_src_conn', 'max_src_conn_rate', 'max_src_conn_rate_seconds'];
+// A rule without state has none of these.
+const STATEFUL_OPTIONS = ['state_policy', 'no_sync', 'max_states', 'max_src_nodes', 'max_src_conn', 'max_src_states', 'max_src_conn_rate',
+	'max_src_conn_rate_seconds', 'state_timeout'];
+const OPTION_HINTS = {max_src_conn: 'Established TCP connections per source host.', max_src_conn_rate: 'Hosts over this rate are blocked for an hour (virusprot table).',
+	state_policy: 'The default is set under System > Advanced > Firewall & NAT.', no_config_sync: 'Not sent to the other HA member; it can still be overwritten there.'};
+const STATE_TYPE_HINTS = {'': 'Keep: works with all IP protocols.', sloppy: 'Sloppy: works with all IP protocols, without sequence checks.',
+	synproxy: 'Synproxy: completes the TCP handshake itself to protect servers from SYN floods. Default gateway only.',
+	modulate: 'Modulate: randomizes TCP sequence numbers.', none: 'None: keeps no state, so the answers need a rule of their own.'};
+const STATE_LABELS = {state_type: {'': 'Keep', sloppy: 'Sloppy', synproxy: 'Synproxy', modulate: 'Modulate', none: 'None'},
+	state_policy: {'': 'Use global default', 'if-bound': 'Interface Bound States', floating: 'Floating States'}};
+
+// The traffic shaper fields (1.2 "In / Out pipe" and "Ackqueue / Queue"), with their labels.
+const SHAPING = {dnpipe: 'In pipe', pdnpipe: 'Out pipe', ackqueue: 'Ackqueue', defaultqueue: 'Queue'};
+
+const hasShaping = rule => Object.keys(SHAPING).some(name => rule[name]);
+
+// The queue and limiter choices; a saved name that is gone stays selectable until the rule is changed.
+function shapingFields(raw, spec) {
+	if (!spec.itemFields.defaultqueue) return null;
+	const box = el('div');
+	const selects = {};
+	const limiters = Object.entries(spec.limiterNames ?? {});
+	for (const [name, title] of Object.entries(SHAPING)) {
+		const select = labeled(box, message(title), el('select'));
+		select.add(new Option(message('none'), ''));
+		const names = name.endsWith('queue') ? spec.queueNames ?? [] : limiters.map(([limiter]) => limiter);
+		for (const choice of names) {
+			select.add(new Option(!name.endsWith('queue') && spec.limiterNames[choice] === 'queue' ? choice + ' (' + message('Queue') + ')' : choice, choice));
+		}
+		if (raw[name] && !names.includes(raw[name])) select.add(new Option(raw[name] + ' (' + message('unavailable') + ')', raw[name]));
+		select.value = raw[name] ?? '';
+		selects[name] = select;
+		if (name === 'pdnpipe') {
+			box.append(hint(message('In applies to traffic entering the interface of the rule, Out to traffic leaving it. A floating rule with direction out swaps them.')));
+		}
+	}
+	box.append(hint(message('Choose the acknowledge queue only if there is a selected queue.')));
+	return {box, selects};
+}
+
+function hasOptions(rule) {
+	return Object.keys(RULE_OPTIONS).some(name => rule[name] !== undefined && rule[name] !== false && rule[name] !== '');
+}
+
 // The editor of one rule, as on the 1.2 edit page: `index` is the rule's position in the list that is saved, so that the
 // server's and the shared validator's field paths land on this form.
 function ruleEditor(raw, spec, index) {
@@ -61,7 +118,7 @@ function ruleEditor(raw, spec, index) {
 	const sources = panel(message('Source'), false, {icon: 'upload'}), destinations = panel(message('Destination'), false, {icon: 'download'});
 	const extra = panel(message('Extra Options'), false, {icon: 'sliders'});
 	const advanced = panel(message('Advanced Options'), true, {icon: 'tools'});
-	advanced.open = Boolean(raw.tag || raw.tagged || raw.gateway || raw.gateway_group);
+	advanced.open = Boolean(raw.tag || raw.tagged || raw.gateway || raw.gateway_group || hasOptions(raw) || hasShaping(raw));
 	const inputs = {};
 	const sourcePorts = el('div'), destinationPorts = el('div');
 	const tags = el('div');
@@ -118,6 +175,15 @@ function ruleEditor(raw, spec, index) {
 			control.setAttribute('aria-label', title);
 		}
 	}
+	let schedule;
+	if (spec.itemFields.sched) {
+		schedule = labeled(extra, message('Schedule'), el('select'));
+		schedule.add(new Option(message('none'), ''));
+		for (const name of spec.scheduleNames ?? []) schedule.add(new Option(name, name));
+		if (raw.sched && !(spec.scheduleNames ?? []).includes(raw.sched)) schedule.add(new Option(raw.sched + ' (' + message('unavailable') + ')', raw.sched));
+		schedule.value = raw.sched ?? '';
+		extra.append(hint(message("Leave as 'none' to leave the rule enabled all the time.")));
+	}
 	let routing, gateway, unavailable;
 	if (spec.itemFields.gateway_group && spec.gatewayGroups) {
 		routing = el('div');
@@ -134,12 +200,14 @@ function ruleEditor(raw, spec, index) {
 			const saved = raw.gateway ? 'direct:' + raw.gateway : raw.gateway_group ?? '';
 			const selected = gateway.options.length ? gateway.value : saved;
 			gateway.replaceChildren(new Option('Default routing', ''));
+			// A NAT64 rule leaves as IPv4, so it takes an IPv4 gateway.
+			const family = nat64?.checked && inputs.family.value === 'inet6' ? 'inet' : inputs.family.value;
 			const targets = [
 				...Object.entries(spec.gateways ?? {}).map(([id,target]) => ['direct:' + id, target, 'Gateways']),
 				...Object.entries(spec.gatewayGroups).map(([id,target]) => [id, target, 'Gateway groups']),
 			];
 			for (const category of ['Gateways', 'Gateway groups']) {
-				const matching = targets.filter(([, target, label]) => label === category && target.family === inputs.family.value);
+				const matching = targets.filter(([, target, label]) => label === category && target.family === family);
 				if (!matching.length) continue;
 				const options = el('optgroup');
 				options.label = category;
@@ -150,8 +218,10 @@ function ruleEditor(raw, spec, index) {
 				gateway.add(new Option('Previously selected gateway or group (unavailable)', selected));
 			}
 			gateway.value = Array.from(gateway.options).some(option => option.value === selected) ? selected : '';
-			gateway.disabled = inputs.traffic.value !== 'transit' || inputs.action.value !== 'pass'
-				|| !inputs.interface.value || inputs.interface.value.startsWith('group:');
+			// Interface, group and floating pass rules; a floating one routes in one direction only (1.2).
+			gateway.disabled = !['transit', 'floating'].includes(inputs.traffic.value) || inputs.action.value !== 'pass'
+				|| (inputs.traffic.value === 'floating' ? !['in', 'out'].includes(inputs.direction?.value)
+					: !inputs.interface.value || ['openvpn', 'enc0', 'pppoe', 'l2tp'].includes(inputs.interface.value));
 			routing.hidden = gateway.disabled && !saved;
 			unavailable.disabled = gateway.disabled || !gateway.value;
 			const direct = gateway.value.startsWith('direct:');
@@ -160,9 +230,10 @@ function ruleEditor(raw, spec, index) {
 			unavailable.parentElement.firstChild.textContent = direct ? 'When the gateway is unconfigured or unusable' : 'When all gateways are unavailable';
 			down.hidden = !direct;
 		};
-		for (const input of [inputs.traffic, inputs.action, inputs.family, inputs.interface, gateway]) {
-			input.addEventListener('change', refresh);
+		for (const input of [inputs.traffic, inputs.action, inputs.family, inputs.interface, inputs.direction, gateway]) {
+			input?.addEventListener('change', refresh);
 		}
+		queueMicrotask(() => nat64?.addEventListener('change', refresh));
 		queueMicrotask(refresh);
 	}
 	const tracker = spec.ruleTrackers?.[raw.id];
@@ -257,10 +328,12 @@ function ruleEditor(raw, spec, index) {
 		for (const name of ['interfaces', 'direction', 'quick']) {
 			if (inputs[name]) inputs[name].parentElement.hidden = !floating;
 		}
+		// 1.2 offers Match on floating rules; a match rule saved on another tab keeps it.
+		const matching = floating || (raw.action === 'match' && direction === 'transit');
 		for (const option of inputs.action.options) {
-			if (option.value === 'match') option.disabled = !floating;
+			if (option.value === 'match') option.disabled = !matching;
 		}
-		if (!floating && inputs.action.value === 'match') inputs.action.value = 'block';
+		if (!matching && inputs.action.value === 'match') inputs.action.value = 'block';
 		if (inputs.interface.options.length) {
 			if (before) localRole = inputs.interface.value;
 			else transitRole = inputs.interface.value;
@@ -314,6 +387,90 @@ function ruleEditor(raw, spec, index) {
 	if (types) fields.append(types.group);
 	advanced.append(tags);
 	if (routing) advanced.append(routing);
+	const shaping = shapingFields(raw, spec);
+	if (shaping) {
+		advanced.append(shaping.box);
+		const applies = () => { shaping.box.hidden = !['transit', 'floating'].includes(inputs.traffic?.value ?? 'transit'); };
+		inputs.traffic?.addEventListener('change', applies);
+		queueMicrotask(applies);
+	}
+	const options = el('div');
+	for (const [name, title] of Object.entries(RULE_OPTIONS)) {
+		const def = spec.itemFields[name];
+		if (!def) continue;
+		let control;
+		if (def.type === 'enum') {
+			control = el('select');
+			control.add(new Option(message(STATE_LABELS[name]?.[''] ?? 'none'), ''));
+			for (const choice of def.choices) {
+				// 1.2 no longer offers modulate state; a rule that has it keeps it.
+				if (choice === 'modulate' && raw[name] !== choice) continue;
+				control.add(new Option(message(STATE_LABELS[name]?.[choice] ?? choice), choice));
+			}
+			control.value = raw[name] ?? '';
+		} else {
+			control = el('input');
+			control.type = def.type === 'boolean' ? 'checkbox' : def.type === 'integer' ? 'number' : 'text';
+			if (control.type === 'checkbox') control.checked = raw[name] === true;
+			else control.value = raw[name] ?? '';
+			if (control.type === 'number') { control.min = def.min; control.max = def.max; }
+			if (control.type === 'text') control.maxLength = def.maxBytes;
+		}
+		inputs[name] = labeled(options, message(title), control);
+		if (OPTION_HINTS[name]) control.closest('[data-field]').append(hint(message(OPTION_HINTS[name])));
+	}
+	const stateHint = hint('');
+	inputs.state_type?.closest('[data-field]').append(stateHint);
+	advanced.append(options);
+	// NAT64 (1.2 "Enable NAT64"): an IPv6 interface pass translated to IPv4 from the named source.
+	let nat64, nat64Source;
+	if (spec.itemFields.nat64) {
+		const group = el('div');
+		nat64 = labeled(group, message('Enable NAT64'), el('input'));
+		nat64.type = 'checkbox';
+		nat64.checked = Boolean(raw.nat64);
+		const holder = el('div');
+		nat64Source = labeled(holder, message('NAT64 source address'), el('input'));
+		nat64Source.value = raw.nat64 ?? 'auto';
+		nat64Source.maxLength = spec.itemFields.nat64.maxBytes;
+		const choices = el('datalist');
+		choices.id = 'rule-nat64-sources';
+		for (const [value, label] of [['auto', message('Automatic')], ['address:wan', 'WAN']]) choices.append(new Option(label, value));
+		nat64Source.setAttribute('list', choices.id);
+		holder.append(choices, hint(message('Matching traffic is translated to IPv4 and uses the source given here.')));
+		group.append(holder);
+		advanced.append(group);
+		if (raw.nat64) advanced.open = true;
+		const refresh = () => {
+			const traffic = inputs.traffic?.value ?? 'transit';
+			const applies = inputs.family.value === 'inet6' && inputs.action.value === 'pass'
+				&& (traffic === 'transit' || (traffic === 'floating' && inputs.direction?.value === 'in'));
+			group.hidden = !applies;
+			holder.hidden = !nat64.checked;
+			if (nat64.checked && applies && ['', 'any'].includes(inputs.destination.value)) inputs.destination.value = '64:ff9b::/96';
+		};
+		for (const input of [inputs.family, inputs.action, inputs.traffic, inputs.direction, nat64]) input?.addEventListener('change', refresh);
+		queueMicrotask(refresh);
+	}
+	// An option that does not apply to the action or protocol is hidden and not saved.
+	const optionsChanged = () => {
+		const direction = inputs.traffic?.value ?? 'transit';
+		options.hidden = !['transit', 'floating'].includes(direction);
+		for (const name of Object.keys(RULE_OPTIONS)) {
+			const control = inputs[name];
+			if (!control) continue;
+			const applies = !options.hidden && (!PASS_OPTIONS.includes(name) || inputs.action.value === 'pass')
+				&& (name !== 'allow_options' || ['pass', 'match'].includes(inputs.action.value))
+				&& (!TCP_OPTIONS.includes(name) || inputs.protocol.value === 'tcp')
+				&& (!CONNECTION_OPTIONS.includes(name) || ['tcp', 'tcp/udp'].includes(inputs.protocol.value))
+				&& (!STATEFUL_OPTIONS.includes(name) || inputs.state_type?.value !== 'none');
+			control.disabled = !applies;
+			control.closest('[data-field]').hidden = !applies;
+		}
+		stateHint.textContent = message(STATE_TYPE_HINTS[inputs.state_type?.value ?? ''] ?? '');
+	};
+	for (const input of [inputs.traffic, inputs.action, inputs.protocol, inputs.state_type]) input?.addEventListener('change', optionsChanged);
+	optionsChanged();
 	const position = errorOutput('rules.' + index + '.interface');
 	position.id = 'rules.' + index + '.interface-error';
 	position.dataset.roleError = '';
@@ -323,9 +480,12 @@ function ruleEditor(raw, spec, index) {
 	row.append(aliases, fields, sources, destinations, extra, advanced);
 	const read = () => {
 		const edited = {...raw};
+		delete edited.nat64;
+		if (nat64?.checked && !nat64.closest('[hidden]')) edited.nat64 = nat64Source.value.trim() || 'auto';
 		for (const [name, control] of Object.entries(inputs)) {
 			const floating = inputs.traffic.value === 'floating';
-			if (local && ['tag', 'tagged', 'nottagged'].includes(name)) delete edited[name];
+			if (Object.hasOwn(RULE_OPTIONS, name) && (control.disabled || control.value === '' || (control.type === 'checkbox' && !control.checked))) delete edited[name];
+			else if (local && ['tag', 'tagged', 'nottagged'].includes(name)) delete edited[name];
 			else if (name === 'nottagged' && !control.checked) delete edited[name];
 			else if (['interfaces', 'direction', 'quick'].includes(name) && !floating) delete edited[name];
 			else if (name === 'interfaces') edited.interfaces = [...control.selectedOptions].map(option => option.value);
@@ -355,6 +515,16 @@ function ruleEditor(raw, spec, index) {
 			} else if (raw.gateway) edited.gateway = '';
 			else if (raw.gateway_group) edited.gateway_group = '';
 		}
+		// An empty value removes a saved schedule; an omitted one would keep it.
+		if (schedule?.value) edited.sched = schedule.value;
+		else if (raw.sched) edited.sched = '';
+		for (const [name, select] of Object.entries(shaping?.selects ?? {})) {
+			// Like the schedule: an empty value removes a saved one.
+			const value = local ? '' : select.value;
+			if (value) edited[name] = value;
+			else if (raw[name]) edited[name] = '';
+			else delete edited[name];
+		}
 		if (types) {
 			const selected = types.read();
 			if (inputs.protocol.value === 'icmp' && selected.length) edited.icmp_types = selected;
@@ -369,6 +539,22 @@ function ruleEditor(raw, spec, index) {
 
 const ACTIONS = {pass: ['Pass', 'pass'], block: ['Block', 'block'], reject: ['Reject', 'reject'], match: ['Match', 'info']};
 const TRAFFIC = {'local-in': 'Receive on firewall', 'local-out': 'Send from firewall', 'broadcast-in': 'Receive broadcast', 'broadcast-out': 'Relay broadcast'};
+
+// 1.2 shows the schedule of a rule and whether the rule applies now.
+function scheduleMark(name, state) {
+	const active = state?.active;
+	const label = active === undefined ? message('Schedule {name}', {name})
+		: message(active ? 'Schedule {name}: active now' : 'Schedule {name}: not active now', {name});
+	const mark = badge('', active ? 'info' : 'warn');
+	mark.dataset.ruleSchedule = active ? 'active' : 'inactive';
+	mark.title = state?.descr ? label + ' (' + state.descr + ')' : label;
+	const text = el('span', name);
+	text.setAttribute('aria-hidden', 'true');
+	const spoken = el('span', label);
+	spoken.className = 'visually-hidden';
+	mark.append(icon(active ? 'clock' : 'pause'), text, spoken);
+	return mark;
+}
 
 function stacked(...lines) {
 	const cell = el('div');
@@ -406,6 +592,40 @@ function gatewayText(rule, policy) {
 		?? message(rule.gateway ? 'Unavailable gateway' : 'Unavailable group');
 }
 
+// The 1.2 rows at the top of an interface tab that no saved rule describes.
+const AUTOMATIC = {antilockout: ['Anti-Lockout Rule', 'pass', '/system/advanced/admin'],
+	private: ['Block private networks', 'block', '/interfaces/settings?if='], bogons: ['Block bogon networks', 'block', '/interfaces/settings?if=']};
+
+function bytes(value) {
+	const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+	let unit = 0;
+	while (value >= 1024 && unit < units.length - 1) { value /= 1024; ++unit; }
+	return (unit ? value.toFixed(1) : String(value)) + ' ' + units[unit];
+}
+
+// 1.2 States column: states and bytes of the loaded rule, the other counters on hover.
+function counterMark(counter) {
+	const mark = style(el('span', counter.states + '/' + bytes(counter.bytes)), 'quiet');
+	mark.dataset.ruleStates = '';
+	mark.title = message('Evaluations {evaluations}, packets {packets}, bytes {bytes}, states {states}, state creations {creations}',
+		{evaluations: counter.evaluations, packets: counter.packets, bytes: bytes(counter.bytes), states: counter.states, creations: counter.state_creations});
+	return mark;
+}
+
+// A copy of a rule on another tab (1.2 "Copy selected rules"); `convert` moves its interface net and address along.
+export function copiedRule(rule, source, destination, convert) {
+	const {id, ...copy} = rule;
+	copy.interface = destination;
+	if (convert && /^(wan|lan|opt[0-9]+)$/.test(destination)) {
+		for (const side of ['source', 'destination']) {
+			for (const kind of ['network', 'address']) {
+				if (copy[side] === kind + ':' + source) copy[side] = kind + ':' + destination;
+			}
+		}
+	}
+	return copy;
+}
+
 function ruleList(target, {operations, policy, api, signal, saved, selection, tools}) {
 	const operation = operations.saveRules;
 	const rules = policy.rules;
@@ -413,7 +633,9 @@ function ruleList(target, {operations, policy, api, signal, saved, selection, to
 		.map(rule => [rule.id, rule.interface ?? 'lan'])), gatewayGroups: policy.routing_groups, gateways: policy.routing_gateways, ruleTrackers: policy.trackers ?? {}};
 	const descriptor = {...operation, fields: {...operation.fields, rules: spec}};
 	const params = new URLSearchParams(location.search);
-	const roles = [...new Set([...(spec.ingressRoles ?? []), ...(spec.itemFields.traffic?.choices.includes('floating') ? ['floating'] : []), ...rules.map(ruleOwner)])];
+	const separators = policy.separators ?? [];
+	const roles = [...new Set([...(spec.ingressRoles ?? []), ...(spec.itemFields.traffic?.choices.includes('floating') ? ['floating'] : []), ...rules.map(ruleOwner),
+		...separators.map(mark => mark.tab)])];
 	const checked = new Set();
 
 	const bar = toolbar();
@@ -429,12 +651,21 @@ function ruleList(target, {operations, policy, api, signal, saved, selection, to
 		if (window.confirm(message('Delete the selected rules?'))) send(rules.filter((rule, index) => !checked.has(index)));
 	}, 'danger');
 	const toggleChecked = button(message('Toggle selected'), () => send(rules.map((rule, index) => checked.has(index) ? {...rule, enabled: !rule.enabled} : rule)));
-	const add = button(message('Add rule'), () => {
-		const owner = filter.value || (spec.editableRoles ? spec.ingressRoles?.[0] : 'lan');
-		edit(rules.length, owner === 'floating' ? {traffic: 'floating'} : {interface: owner ?? ''}, false);
-	}, '');
-	add.disabled = rules.length >= spec.maxItems;
-	bar.append(count, toolbarFill(), removeChecked, toggleChecked, ...tools, add);
+	const draft = () => {
+		// A single-interface appliance has no LAN: a new rule then belongs to the first interface there is.
+		const owner = filter.value || (spec.editableRoles || !spec.ingressRoles?.includes('lan') ? spec.ingressRoles?.[0] : 'lan');
+		return owner === 'floating' ? {traffic: 'floating'} : {interface: owner ?? ''};
+	};
+	const add = button(message('Add rule'), () => edit(rules.length, draft(), false), '');
+	const addTop = button(message('Add rule to the top'), () => edit(0, draft(), false));
+	add.disabled = addTop.disabled = rules.length >= spec.maxItems;
+	const copySelection = button(message('Copy selected'), () => copyDialog());
+	const addSeparator = button(message('Add separator'), () => separatorDialog(null));
+	// Two groups that wrap as a whole: what acts on the selection, then what adds to the list.
+	const adding = el('div');
+	adding.className = 'd-flex flex-wrap gap-3 justify-content-end ms-auto';
+	adding.append(...tools, ...(operations.createRuleSeparator ? [addSeparator] : []), addTop, add);
+	bar.append(count, toolbarFill(), removeChecked, toggleChecked, copySelection, adding);
 	const results = el('div');
 	target.append(bar, results);
 
@@ -472,6 +703,111 @@ function ruleList(target, {operations, policy, api, signal, saved, selection, to
 		dialog.open();
 	}
 
+	const tabRules = tab => rules.filter(rule => ruleOwner(rule) === tab);
+
+	function copyDialog() {
+		const source = filter.value;
+		const dialog = modal({host: target, signal});
+		const heading = el('h2', message('Copy selected rules'));
+		dialog.labelBy(heading);
+		const form = el('form');
+		const fields = panel();
+		const destination = labeled(fields, message('Destination interface'), el('select'));
+		for (const role of spec.editableRoles ?? spec.ingressRoles ?? []) destination.add(new Option(ruleInterfaceLabel(role, spec.groupNames), role));
+		destination.value = source;
+		const box = el('input');
+		box.type = 'checkbox';
+		const convert = labeled(fields, message('Convert interface definitions'), box);
+		convert.closest('[data-field]').append(hint(message('Converts the interface address and net of the source tab to those of the destination.')));
+		form.append(fields);
+		const holder = el('div');
+		holder.dataset.computed = 'rules';
+		const submit = el('button', message('Paste'));
+		submit.type = 'submit';
+		form.append(holder, errorOutput('rules'), formActions(submit));
+		formCancel(form, () => dialog.close(), message('Cancel'));
+		dialog.dialog.append(heading, form);
+		const copies = () => [...checked].sort((a, b) => a - b).map(index => copiedRule(rules[index], source, destination.value, convert.checked));
+		registerForm(form, {descriptor, signal, computed: {revision: () => policy.revision, rules: () => [...rules, ...copies()]},
+			async execute(body) {
+				await api.request(operation.path, {method: operation.method, command: 'saveRules', body, signal});
+				dialog.close();
+				if (!signal.aborted) await saved();
+			}});
+		dialog.open();
+	}
+
+	function separatorDialog(mark) {
+		const name = mark ? 'saveRuleSeparator' : 'createRuleSeparator';
+		const tab = mark?.tab ?? filter.value;
+		editorDialog({host: target, signal}, editor => {
+			settingsForm(editor, {operation: name, descriptor: operations[name],
+				values: {revision: policy.separator_revision, color: 'info', tab, position: tabRules(tab).length, ...(mark ?? {})},
+				title: message(mark ? 'Edit separator' : 'Add separator'), submit: message('Save separator'), api, signal, saved: () => saved()});
+			for (const field of ['id', 'tab']) {
+				const control = editor.querySelector('[name="' + field + '"]');
+				if (control) control.closest('[data-field]').hidden = true;
+			}
+		});
+	}
+
+	function separatorLine(body, mark, width) {
+		const line = body.insertRow();
+		line.dataset.separator = mark.id;
+		const cell = line.insertCell();
+		cell.colSpan = width;
+		cell.className = 'bg-subtle-' + mark.color;
+		const box = el('div');
+		box.className = 'd-flex align-items-center gap-3';
+		const title = el('strong', mark.text);
+		title.className = 'me-auto';
+		box.append(title);
+		const values = position => () => ({revision: policy.separator_revision, id: mark.id, tab: mark.tab, text: mark.text, color: mark.color, position});
+		if (operations.saveRuleSeparator) {
+			const last = tabRules(mark.tab).length;
+			for (const [glyph, label, position, disabled] of [['arrow-up', 'Move separator {name} up', Math.max(0, mark.position - 1), mark.position === 0],
+				['arrow-down', 'Move separator {name} down', Math.min(last, mark.position + 1), mark.position >= last]]) {
+				const move = listCommand({icon: glyph, label: message(label, {name: mark.text}), name: 'saveRuleSeparator', descriptor: operations.saveRuleSeparator,
+					values: values(position), api, signal, done: () => saved()});
+				move.submit.disabled = disabled;
+				box.append(move.form);
+			}
+			box.append(iconButton('edit', message('Edit separator {name}', {name: mark.text}), () => separatorDialog(mark)));
+		}
+		if (operations.removeRuleSeparator) {
+			box.append(listCommand({icon: 'delete', danger: true, label: message('Remove separator {name}', {name: mark.text}), name: 'removeRuleSeparator',
+				descriptor: operations.removeRuleSeparator, values: () => ({revision: policy.separator_revision, id: mark.id}), api, signal,
+				done: () => saved()}).form);
+		}
+		cell.append(box);
+	}
+
+	function automaticLine(body, tab, entry, width) {
+		const [title, tone, href] = AUTOMATIC[entry.kind];
+		const line = body.insertRow();
+		line.dataset.automatic = entry.kind;
+		const cell = line.insertCell();
+		cell.colSpan = width;
+		const box = el('div');
+		box.className = 'd-flex align-items-center gap-3';
+		const from = entry.sources ? ' · ' + message('Source') + ' ' + entry.sources.join(', ') : '';
+		const detail = style(el('span', entry.ports ? message('Ports') + ' ' + entry.ports.join(', ') + from : ''), 'quiet');
+		detail.className += ' me-auto';
+		const link = el('a', message('Settings'));
+		link.href = href.endsWith('=') ? href + tab : href;
+		link.dataset.page = '';
+		box.append(badge(message(tone === 'pass' ? 'Pass' : 'Block'), tone), el('span', message(title)), detail, link);
+		cell.append(box);
+	}
+
+	// 1.2 "move checked rules above this one" (Shift: below).
+	function moveChecked(index, below) {
+		const moving = rules.filter((rule, at) => checked.has(at));
+		const rest = rules.filter((rule, at) => !checked.has(at));
+		const at = rest.indexOf(rules[index]) + (below ? 1 : 0);
+		return send([...rest.slice(0, at), ...moving, ...rest.slice(at)]);
+	}
+
 	function display() {
 		const term = search.value.toLowerCase().trim();
 		const interfaces = filter.value === '' || filter.value === 'floating';
@@ -479,13 +815,24 @@ function ruleList(target, {operations, policy, api, signal, saved, selection, to
 			? (rule.interfaces?.map(role => ruleInterfaceLabel(role, spec.groupNames)).join(', ') || message('All interfaces'))
 			: ruleInterfaceLabel(ruleOwner(rule), spec.groupNames);
 		const shown = rules.map((rule, index) => ({rule, index})).filter(({rule}) => (filter.value === '' || ruleOwner(rule) === filter.value)
-			&& (!term || [owner(rule), rule.description, rule.source, rule.destination, protocolText(rule), port(rule, 'source'), port(rule, 'destination')]
+			&& (!term || [owner(rule), rule.description, rule.sched, rule.source, rule.destination, protocolText(rule), port(rule, 'source'), port(rule, 'destination')]
 				.some(text => String(text ?? '').toLowerCase().includes(term))));
 		for (const index of [...checked]) if (!shown.some(item => item.index === index)) checked.delete(index);
-		const mark = () => { removeChecked.disabled = toggleChecked.disabled = checked.size === 0; };
+		const anchors = [];
+		const mark = () => {
+			removeChecked.disabled = toggleChecked.disabled = checked.size === 0;
+			copySelection.disabled = checked.size === 0 || add.disabled;
+			for (const [button, index] of anchors) button.disabled = Boolean(term) || checked.size === 0 || checked.has(index);
+		};
+		// Separators, automatic rows and copying belong to one tab.
+		const tab = filter.value;
+		const marks = tab && !term ? separators.filter(item => item.tab === tab) : [];
+		const automatic = tab && !term ? policy.automatic?.[tab] ?? [] : [];
+		copySelection.hidden = !tab || tab === 'floating';
+		addSeparator.hidden = !tab || !(spec.editableRoles?.includes(tab) ?? true);
 		mark();
 		count.update(shown.length);
-		if (!shown.length) {
+		if (!shown.length && !marks.length && !automatic.length) {
 			results.replaceChildren(emptyState(message(rules.length ? 'No rules match these filters.' : 'No saved firewall rules.')));
 			return;
 		}
@@ -502,7 +849,9 @@ function ruleList(target, {operations, policy, api, signal, saved, selection, to
 			head.append(cell);
 		});
 		const body = grid.createTBody();
+		for (const entry of automatic) automaticLine(body, tab, entry, columns.length);
 		shown.forEach(({rule, index}, position) => {
+			for (const item of marks.filter(item => item.position === position)) separatorLine(body, item, columns.length);
 			const line = body.insertRow();
 			line.dataset.rule = String(index + 1);
 			if (!rule.enabled) line.dataset.disabled = '';
@@ -518,6 +867,13 @@ function ruleList(target, {operations, policy, api, signal, saved, selection, to
 			if (!rule.enabled) state.append(badge(message('Disabled')));
 			if (rule.quick) state.append(flag('bolt', message('Quick: applied immediately on match')));
 			if (rule.log) state.append(flag('table', message('Traffic is logged')));
+			if (hasOptions(rule)) state.append(flag('sliders', message('Advanced options are set')));
+			if (rule.sched) state.append(scheduleMark(rule.sched, policy.schedules?.[rule.sched]));
+			if (hasShaping(rule)) {
+				state.append(flag('shaper', message('Shaped: {names}', {names: Object.keys(SHAPING).filter(name => rule[name])
+					.map(name => message(SHAPING[name]) + ' ' + rule[name]).join(', ')})));
+			}
+			if (policy.counters?.[rule.id]) state.append(counterMark(policy.counters[rule.id]));
 			const swap = (other) => {
 				const list = [...rules];
 				[list[index], list[other]] = [list[other], list[index]];
@@ -533,8 +889,21 @@ function ruleList(target, {operations, policy, api, signal, saved, selection, to
 				edit(index + 1, rest, false);
 			});
 			copy.disabled = add.disabled;
-			const actions = rowActions(up, down,
-				iconButton('edit', message('Edit rule {number}', number), () => edit(index, rule, true)), copy,
+			const anchor = iconButton('grip', message('Move selected rules above rule {number} (Shift: below)', number), event => moveChecked(index, event.shiftKey));
+			anchors.push([anchor, index]);
+			const kill = operations.killRuleStates && rule.action === 'pass' && rule.description && rule.id
+				? [iconButton('disconnect', message('Kill states created by rule {number}', number), async () => {
+					if (!window.confirm(message('Kill the states created by this rule?'))) return;
+					const command = operations.killRuleStates;
+					try {
+						await api.request(command.path, {method: command.method, command: 'killRuleStates', body: {id: rule.id}, signal});
+						notify(message('States ended.'));
+					} catch (error) {
+						if (!signal.aborted) notify(error.message, {kind: 'error'});
+					}
+				})] : [];
+			const actions = rowActions(up, down, anchor,
+				iconButton('edit', message('Edit rule {number}', number), () => edit(index, rule, true)), copy, ...kill,
 				iconButton(rule.enabled ? 'stop' : 'play', message(rule.enabled ? 'Disable rule {number}' : 'Enable rule {number}', number),
 					() => send(rules.map((item, at) => at === index ? {...item, enabled: !item.enabled} : item))),
 				iconButton('delete', message('Delete rule {number}', number), () => {
@@ -548,6 +917,8 @@ function ruleList(target, {operations, policy, api, signal, saved, selection, to
 				stacked(rule.description ?? '', tags, tracker ? message('Log tracker') + ' ' + tracker : ''), actions];
 			for (const value of cells) line.insertCell().append(value);
 		});
+		for (const item of marks.filter(item => item.position >= shown.length)) separatorLine(body, item, columns.length);
+		mark();
 		results.replaceChildren(tableWrap(grid));
 	}
 	const remember = () => {

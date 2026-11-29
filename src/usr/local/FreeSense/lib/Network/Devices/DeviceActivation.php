@@ -141,7 +141,7 @@ final readonly class DeviceActivation {
 			}
 		}
 		$commands[] = ['/usr/local/sbin/freesense-static-routes', 'start'];
-		foreach (['freesense-dhcp4', 'freesense-dhcp-relay', 'freesense-openvpn', 'freesense-ipsec'] as $service) {
+		foreach (['freesense-dhcp4', 'freesense-resolver', 'freesense-dhcp-relay', 'freesense-openvpn', 'freesense-ipsec'] as $service) {
 			$commands[] = ["/usr/local/sbin/$service", 'apply'];
 		}
 		return $commands;

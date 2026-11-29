@@ -2,14 +2,16 @@
 # Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
 # init_rc on the installed read-only-at-boot root. Forward the stock rc arguments.
 # Single user, verbose mode, missing runtime and the loader escape use stock rc.
+# PHP runs with -n here: rc has not built the library search path yet, so extensions such as intl cannot load, and
+# the boot screen needs none. -n is not inherited by rc or the services it starts.
 php=/usr/local/bin/php
 screen=/usr/local/FreeSense/boot/startup.php
 if [ "${1:-}" != autoboot ] || [ "$(sysctl -n kern.consmute 2>/dev/null)" != 1 ] ||
-    [ ! -x "$php" ] || [ ! -r "$screen" ] || ! "$php" -v >/dev/null 2>&1; then
+    [ ! -x "$php" ] || [ ! -r "$screen" ] || ! "$php" -n -v >/dev/null 2>&1; then
 	/sbin/sysctl kern.consmute=0 >/dev/null 2>&1 || :
 	exec /bin/sh /etc/rc "$@"
 fi
-"$php" "$screen" "$@"
+"$php" -n "$screen" "$@"
 rc_status=$?
 /sbin/sysctl kern.consmute=0 >/dev/null 2>&1 || :
 exit "$rc_status"

@@ -83,7 +83,7 @@ final readonly class StaticRouteReceipt {
 			$roles[$device] = $role;
 			$networks[$role][$family] = $network;
 			if (DynamicGateway::builtinId($id) && ($id !== $role.$family
-				|| (!DynamicGateway::isDynamic($link) && ($role !== 'wan' || $entry['monitor_disabled'])))) {
+				|| (!DynamicGateway::isDynamic($link) && $role !== 'wan'))) {
 				throw new RuntimeException('Invalid System WAN group binding.');
 			}
 		}

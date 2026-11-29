@@ -1,0 +1,3 @@
+# Captive portal: timeouts, quotas, accounting and reauthentication every minute; allowed hostnames every five.
+* * * * * root /usr/local/sbin/freesense-portal prune >/dev/null 2>&1
+*/5 * * * * root /usr/local/sbin/freesense-portal resolve >/dev/null 2>&1

@@ -15,7 +15,8 @@ final readonly class Ipv4AddressRuntime {
 		return ($this->command)(['/usr/sbin/service', 'dhclient', 'onestatus', $device])->exitCode === 0;
 	}
 
-	public function apply(string $device, string $address, ?string $prefix, array $observed, ?Closure $stage, ?bool $dhcp = null): string {
+	/** @param list<string> $client extra dhclient arguments (Dhcp4ClientConfig) */
+	public function apply(string $device, string $address, ?string $prefix, array $observed, ?Closure $stage, ?bool $dhcp = null, array $client = []): string {
 		$dhcp ??= $this->dhcpRunning($device);
 		if ($address === 'dhcp' && $dhcp) {
 			return $this->dhcpObservation($observed);
@@ -33,7 +34,7 @@ final readonly class Ipv4AddressRuntime {
 			// Base dhclient stores a per-interface PID here. /var/run may be a fresh tmpfs.
 			$this->execute(['/usr/bin/install', '-d', '-o', 'root', '-g', 'wheel', '-m', '0755', '/var/run/dhclient']);
 			$this->execute(['/sbin/ifconfig', $device, 'up']);
-			$this->execute(['/sbin/dhclient', '-b', $device]);
+			$this->execute(['/sbin/dhclient', '-b', ...$client, $device]);
 			return $this->dhcpObservation($this->collector->collect()->devices[$device]['inet'] ?? []);
 		}
 		if ($stage !== null) {

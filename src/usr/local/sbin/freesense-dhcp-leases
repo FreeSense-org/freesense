@@ -11,6 +11,7 @@ use FreeSense\Config\ConfigurationStore;
 use FreeSense\Dhcp\Dhcp6Service;
 use FreeSense\Dhcp\LeaseRegistration;
 use FreeSense\Dhcp\PrefixDelegationRoutes;
+use FreeSense\Dhcp\Scope;
 use FreeSense\Dhcp\ServerService;
 use FreeSense\System\LocalAdministrator;
 use FreeSense\System\PrivateServiceState;
@@ -63,10 +64,14 @@ try {
 		}
 		array_push($records, ...LeaseRegistration::records($leases6, $domains6, 6, $now));
 		$policy4 = LeaseRegistration::subnetPolicies($doc, 4);
-		if (isset($policy4['lan']) && !PrivateServiceState::absent($kea4)) {
+		if ($policy4 !== [] && !PrivateServiceState::absent($kea4)) {
 			$state = new PrivateServiceState($kea4);
 			$leases4 = $state->exclusive(static fn(): array => (new ServerService($state))->rawLeases());
-			array_push($records, ...LeaseRegistration::records($leases4, [1 => $policy4['lan']], 4, $now));
+			$domains4 = [];
+			foreach ($policy4 as $role => $domain) {
+				$domains4[Scope::id($role)] = $domain;
+			}
+			array_push($records, ...LeaseRegistration::records($leases4, $domains4, 4, $now));
 		}
 		sort($records, SORT_STRING);
 		$names->sync(array_values(array_unique($records)));

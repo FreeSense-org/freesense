@@ -16,6 +16,7 @@ final readonly class BackupRoutes implements FeatureRoutes {
 			'/diagnostics/configuration-history' => ManagementRoute::Shell,
 			'/diagnostics/backup/import' => ManagementRoute::Shell,
 			'/assets/diagnostics/configuration-import.js' => ManagementRoute::ConfigurationImportScript,
+			'/assets/diagnostics/backup-file.js' => ManagementRoute::BackupFileScript,
 			'/api/v1/diagnostics/configuration-history' => ManagementRoute::ConfigurationHistory,
 			'/assets/diagnostics/configuration-history.js' => ManagementRoute::ConfigurationHistoryScript,
 		];
@@ -31,6 +32,7 @@ final readonly class BackupRoutes implements FeatureRoutes {
 		return [
 			[ManagementRoute::ConfigurationHistoryScript, 'www/assets/diagnostics/configuration-history.js', 'text/javascript'],
 			[ManagementRoute::ConfigurationImportScript, 'www/assets/diagnostics/configuration-import.js', 'text/javascript'],
+			[ManagementRoute::BackupFileScript, 'www/assets/diagnostics/backup-file.js', 'text/javascript'],
 		];
 	}
 
@@ -38,13 +40,15 @@ final readonly class BackupRoutes implements FeatureRoutes {
 	public function grants(): array {
 		return [
 			[ApiPermission::ConfigurationHistory, ManagementRoute::ConfigurationHistory],
-			[null, ManagementRoute::ConfigurationHistoryScript, ManagementRoute::ConfigurationImportScript],
+			[null, ManagementRoute::ConfigurationHistoryScript, ManagementRoute::ConfigurationImportScript, ManagementRoute::BackupFileScript],
 		];
 	}
 
 	/** @return array<string,SystemCommand> */
 	public function commands(): array {
-		return [
+		$commands = [];
+		foreach ([...BackupForm::cases(), ...RemoteBackupForm::cases()] as $form) $commands[$form->value] = $form;
+		return $commands + [
 			'restoreNetworkConfiguration' => new RestoreConfigurationForm(),
 			'deleteConfigurationBackup' => new DeleteConfigurationBackupForm(),
 			'saveConfigurationBackupRetention' => new ConfigurationBackupRetentionForm(),

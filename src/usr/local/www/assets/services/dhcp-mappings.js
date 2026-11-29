@@ -2,11 +2,20 @@
 import {actionLink, asIconButton, el, emptyState, iconLink, labeled, pageActions, rowActions, toolbar, toolbarFill} from '../shared/ui.js';
 import {registerForm} from '../shared/commands.js';
 import {settingsForm} from '../shared/settings-form.js';
+import {help, optionSections, roleOf} from './dhcp-server.js';
+import {annotate, textArea, withListHelp} from './dhcpv6.js';
 
-const page = '/services/dhcp/lan/mappings';
-const endpoint = '/api/v1' + page;
+const mappingSections = fields => [
+	{title: 'Static Mapping', icon: 'dhcp', description: 'The client identity, its address and its name.',
+		fields: ['interface', 'id', 'mac', 'clientId', 'address', 'staticArpEntry', 'hostname', 'description', 'registrationDomain', 'registrationPolicy']},
+	{title: 'Server Options', icon: 'dns', disclosure: true, description: 'Options that differ from the interface.',
+		fields: ['wins', 'dns', 'gateway', 'domain', 'domainSearchList']},
+	...optionSections(fields),
+];
 
-function removeButton(row, revision, descriptor, api, signal, navigate) {
+const mappingsPage = role => '/services/dhcp/' + role + '/mappings';
+
+function removeButton(row, role, revision, descriptor, api, signal, navigate) {
 	const form = el('form');
 	const submit = el('button', 'Delete');
 	submit.type = 'submit'; submit.disabled = true;
@@ -14,16 +23,19 @@ function removeButton(row, revision, descriptor, api, signal, navigate) {
 	asIconButton(submit, 'delete', 'danger');
 	const error = el('p'); error.dataset.formError = ''; error.setAttribute('role', 'alert');
 	form.append(submit, error);
-	registerForm(form, {descriptor, signal, computed:{revision:()=>revision, id:()=>row.id},
+	registerForm(form, {descriptor, signal, computed:{interface:()=>role, revision:()=>revision, id:()=>row.id},
 		confirmation:()=> 'Delete this static mapping?',
 		async execute(body) {
 			await api.request(descriptor.path, {method:descriptor.method, command:'removeDhcpMapping', body, signal});
-			if (!signal.aborted) await navigate(page, 'Static mapping deleted. Apply the DNS resolver to withdraw its registered name.');
+			if (!signal.aborted) await navigate(mappingsPage(role), 'Static mapping deleted. Apply the DNS resolver to withdraw its registered name.');
 		}});
 	return form;
 }
 
 export async function dhcpMappingsPage(content, api, signal, listing, permissions, table, navigate) {
+	const role = roleOf(location.pathname);
+	const page = mappingsPage(role);
+	const endpoint = '/api/v1' + page;
 	const selected = location.pathname.slice((page + '/edit').length);
 	const params = new URLSearchParams(location.search);
 	const query = !listing && !selected && (params.has('lease') || params.has('reservation')) ? params : undefined;
@@ -32,8 +44,7 @@ export async function dhcpMappingsPage(content, api, signal, listing, permission
 	if (signal.aborted) return;
 	const ops = registry.operations;
 	const links = [];
-	if (permissions.dhcp) links.push(actionLink('LAN DHCP settings', '/services/dhcp/lan', 'leases'));
-	if (permissions.dhcpSettings) links.push(actionLink('DHCP Settings', '/services/dhcp/settings', 'sliders'));
+	if (permissions.dhcp) links.push(actionLink('DHCP server settings', '/services/dhcp/' + role, 'leases'));
 	if (!listing && permissions.dhcp) links.push(actionLink('Static Mappings', page, 'table'));
 	pageActions(signal, ...links);
 	if (!listing) {
@@ -41,13 +52,22 @@ export async function dhcpMappingsPage(content, api, signal, listing, permission
 		const operation = row ? 'editDhcpMapping' : 'createDhcpMapping';
 		if (ops[operation]) {
 			content.append(el('p', 'Enter a MAC address or client identifier. Kea matches the MAC address when both are set. Leave the IP address empty for dynamic allocation.'));
-			content.append(el('p', 'DNS registration uses the mapping domain, then the LAN domain, then the System domain. Only a fixed address with a hostname can register.'));
-			settingsForm(content, {operation, descriptor:ops[operation], values:{...draft.seed,...row, revision:draft.revision},
+			content.append(el('p', 'DNS registration uses the mapping domain, then the interface domain, then the System domain. Only a fixed address with a hostname can register.'));
+			const names = Object.keys(ops[operation].fields);
+			const blank = {wins: [], dns: [], ntp: [], gateway: '', domain: '', domainSearchList: '', tftp: '', ldap: '', netboot: false, filename: '',
+				rootPath: '', customKeaConfig: '', staticArpEntry: false};
+			settingsForm(content, {operation, descriptor: withListHelp({...ops[operation], checks: draft.checks}, help),
+				values:{...blank, ...draft.seed,...row, interface:role, revision:draft.revision},
+				sections: mappingSections(names), accordion: 'dhcp-mapping', alwaysSubmit: Object.keys(blank),
+				fieldEditors: {byName: {customKeaConfig: textArea('JSON Configuration')}},
 				title:'Static Mapping', submit:'Save mapping', api, signal,
 				saved:receipt=>navigate(permissions.dhcp ? page : page + '/edit/' + receipt.id,
-					'Static mapping saved. Apply LAN DHCP to serve it and the DNS resolver to publish its registered name.')});
-			const id = content.querySelector('input[name=id]');
-			if (id) { id.type = 'hidden'; id.closest('[data-field]').hidden = true; }
+					'Static mapping saved. Apply the DHCP server to serve it and the DNS resolver to publish its registered name.')});
+			annotate(content.querySelector('form'), help);
+			for (const name of ['id', 'interface']) {
+				const field = content.querySelector('form [name="' + name + '"]')?.closest('[data-field]');
+				if (field) field.hidden = true;
+			}
 		} else if (row) {
 			content.append(table(['IP address','Hostname','MAC address','Client identifier','Description'],
 				[[row.address ?? 'Dynamic',row.hostname ?? '',row.mac ?? '',row.clientId ?? '',row.description ?? '']]));
@@ -66,7 +86,7 @@ export async function dhcpMappingsPage(content, api, signal, listing, permission
 		if (actions) {
 			const box = rowActions();
 			if (permissions.dhcpMappingEditor) box.append(iconLink(ops.editDhcpMapping ? 'edit' : 'info', ops.editDhcpMapping ? 'Edit' : 'View', page + '/edit/' + row.id));
-			if (ops.removeDhcpMapping) box.append(removeButton(row, draft.revision, ops.removeDhcpMapping, api, signal, navigate));
+			if (ops.removeDhcpMapping) box.append(removeButton(row, role, draft.revision, ops.removeDhcpMapping, api, signal, navigate));
 			cells.push(box);
 		}
 		return cells;

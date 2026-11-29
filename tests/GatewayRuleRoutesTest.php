@@ -62,7 +62,7 @@ check(GatewayRuleRoutes::fromInput($one)->routeTo($group4,RuleFamily::Ipv4,'skip
 $limit=\FreeSense\Network\Gateways\GatewayLoadBalancing::repetitions([1,1,10,30,30,30,30,30,30]);
 check(array_sum($limit)===384,'Exact native bound failed.');
 refuses(fn()=>\FreeSense\Network\Gateways\GatewayLoadBalancing::repetitions([1,2,10,30,30,30,30,30,30]));
-foreach ([[$b=>0],[$b=>1],[$b=>'3'],[$b=>31],['wan6'=>2],[str_repeat('f',32)=>2]] as $badWeights) {
+foreach ([[$b=>0],[$b=>1],[$b=>'3'],[$b=>31],[str_repeat('f',32)=>2]] as $badWeights) {
 	refuses(fn()=>GatewayGroupGeneration::fromInput(array_replace($record,['weights'=>$badWeights])));
 }
 $badSticky = $routes->input(); $badSticky['sticky']=false;

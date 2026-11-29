@@ -84,6 +84,22 @@ class Fixture(AdvancedFixture):
             return {"gateways": [{"name": "WAN_DHCP", "state": "online", "latency_ms": 4.2, "deviation_ms": 0.5, "loss_percent": 0}], "counts": {}, "total": 1, "sampled_at": 1}
         if route == "/api/v1/status/dhcp-leases":
             return {"state": "running", "leases": [{"address": "192.0.2.20", "hostname": "laptop", "reserved": False}, {"address": "192.0.2.21", "hostname": "printer", "reserved": True}]}
+        if route == "/api/v1/services/dynamic-dns":
+            return {"rows": [{"index": 0, "enabled": True, "service": "Cloudflare", "hostname": "firewall.dynamic.example.test", "description": "Office",
+                    "cached": "203.0.113.10", "state": "updated", "message": ""},
+                    {"index": 1, "enabled": False, "service": "Cloudflare", "hostname": "off.example.test", "description": "", "cached": None, "state": "pending", "message": ""}]}
+        if route == "/api/v1/services/wake-on-lan":
+            return {"devices": [{"index": 0, "interface": "lan", "mac": "02:00:00:00:00:0A", "descr": "Workstation"}]}
+        if route == "/api/v1/status/captive-portal":
+            return {"zone": "guests", "zones": {"guests": "guests"}, "rows": [{"user": "visitor", "ip": "192.0.2.55", "start": 1700000000, "session": "0123456789abcdef"}]}
+        if route == "/api/v1/services/dynamic-dns":
+            return {"rows": [{"index": 0, "enabled": True, "service": "Cloudflare", "hostname": "firewall.dynamic.example.test", "description": "Office",
+                    "cached": "203.0.113.10", "state": "updated", "message": ""},
+                    {"index": 1, "enabled": False, "service": "Cloudflare", "hostname": "off.example.test", "description": "", "cached": None, "state": "pending", "message": ""}]}
+        if route == "/api/v1/services/wake-on-lan":
+            return {"devices": [{"index": 0, "interface": "lan", "mac": "02:00:00:00:00:0A", "descr": "Workstation"}]}
+        if route == "/api/v1/status/captive-portal":
+            return {"zone": "guests", "zones": {"guests": "guests"}, "rows": [{"user": "visitor", "ip": "192.0.2.55", "start": 1700000000, "session": "0123456789abcdef"}]}
         return None
 
     def write(self, command, path, body):
@@ -96,7 +112,7 @@ class Fixture(AdvancedFixture):
 
 class DashboardBrowserTests(AdvancedBrowserCase):
     handler = Fixture
-    enums = ["FreeSense\\Http\\DashboardForm"]
+    enums = ["FreeSense\\Http\\DashboardForm", "FreeSense\\Http\\WakeOnLan\\WakeOnLanForm", "FreeSense\\Http\\CaptivePortal\\StatusForm"]
     pages = {"/dashboard"}
     commands = {LAYOUT: "saveDashboardLayout", LAYOUT + "/reset": "resetDashboardLayout"}
     permissions = {"dashboard": True, "interfaces": True, "gatewayStatus": True, "firewall": True, "states": True}
@@ -548,6 +564,25 @@ class DashboardBrowserTests(AdvancedBrowserCase):
         self.assertLess(ready, 5000)
         self.page.wait_for_timeout(1500)
         self.assertLess(self.page.evaluate("window.__long"), 1500)
+
+    def test_service_widgets_show_their_records(self):
+        def row(ident, kind):
+            return {"id": ident * 32, "type": kind, "size": CATALOGUE[kind]["size"], "collapsed": False}
+        self.server.state["widgets"] = fresh_state()["widgets"][:2] + [row("1", "dyndns"), row("2", "wol"), row("3", "captive-portal")]
+        self.open()
+        dns, wake, portal = self.card("Dynamic DNS Status"), self.card("Wake-on-LAN"), self.card("Captive portal")
+        expect(dns.get_by_role("cell", name="firewall.dynamic.example.test", exact=True)).to_be_visible()
+        expect(dns.get_by_text("off.example.test")).to_have_count(0)
+        expect(wake.get_by_role("cell", name="Workstation", exact=True)).to_be_visible()
+        expect(wake.get_by_role("button", name="Wake Workstation")).to_be_visible()
+        expect(portal.get_by_role("cell", name="visitor", exact=True)).to_be_visible()
+        expect(portal.get_by_role("button", name="Disconnect visitor")).to_be_visible()
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        self.page.screenshot(path=SHOTS / "service-widgets.png", full_page=True)
+        self.page.set_viewport_size({"width": 360, "height": 800})
+        self.page.wait_for_timeout(300)
+        self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
+        self.page.screenshot(path=SHOTS / "service-widgets-mobile.png", full_page=True)
 
     def test_screenshots(self):
         SHOTS.mkdir(parents=True, exist_ok=True)

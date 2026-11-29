@@ -9,7 +9,7 @@ use DOMElement;
 use DOMXPath;
 use DomainException;
 use FreeSense\Config\XmlFields;
-use FreeSense\Dhcp\LanSettings;
+use FreeSense\Dhcp\ScopeSettings;
 use FreeSense\Firewall\Nat\PortForwards;
 use FreeSense\Firewall\Nat\OneToOneMappings;
 use FreeSense\Firewall\Nat\OneToOnePolicy;
@@ -126,9 +126,9 @@ final class VirtualIps {
 			$vip = VirtualIp::fromFields($row);
 			if ($vip->mode !== 'ipalias' && $vip->mode !== 'carp') continue;
 			$map[$vip->id] = $vip->bind($doc, $parents);
-			if ($map[$vip->id]['role'] === 'lan' && !str_contains($vip->address, ':')) {
-				$dhcp ??= LanSettings::fromDocument($doc);
-				$dhcp->requireFreeAddress($vip->address);
+			if (!str_contains($vip->address, ':')) {
+				$dhcp ??= ScopeSettings::all($doc);
+				($dhcp[$map[$vip->id]['role']] ?? null)?->requireFreeAddress($vip->address);
 			}
 		}
 		ksort($map, SORT_STRING);
@@ -137,7 +137,7 @@ final class VirtualIps {
 
 	/** A newly local address must not capture the target of an authorized translation. */
 	public static function requireNatTargets(array $links, array $forwards, ?OneToOnePolicy $oneToOne): void {
-		$targets = array_column($forwards, 'target');
+		$targets = array_column(array_filter($forwards, static fn(array $row): bool => !isset($row['filter'])), 'target');
 		foreach ($links as $link) {
 			if (str_contains($link['address'], ':')) continue;
 			if (in_array($link['address'], $targets, true)) throw new InvalidField('address', 'A port forward routes to this address as a LAN host.');
@@ -197,7 +197,8 @@ final class VirtualIps {
 			if ($mode !== null && in_array($mode, ['ipalias', 'carp'], true)) continue;
 			$name = VirtualIp::PARENT . $row['id'];
 			foreach ((new DOMXPath($doc))->query('/freesense/*[local-name() != "virtualip"]//*[not(*)]') as $node) {
-				if (trim($node->textContent) !== $name) continue;
+				// Interface lists (DNS Resolver) name it among comma separated members.
+				if (!in_array($name, array_map(trim(...), explode(',', $node->textContent)), true)) continue;
 				for ($section = $node; $section->parentNode !== $doc->documentElement; $section = $section->parentNode);
 				throw new InvalidField('addresses', "This virtual IP cannot be removed: it is still used by the {$section->nodeName} settings.");
 			}

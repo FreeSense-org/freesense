@@ -1,6 +1,8 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 import {asIconButton, emptyState, style, el, errorOutput, labeled} from '../shared/ui.js';
 import {registerForm} from '../shared/commands.js';
+import {rowCommand} from '../shared/settings-form.js';
+import {saveFile} from './backup-file.js';
 
 const path = '/api/v1/diagnostics/configuration-history';
 const byteCount = new Intl.NumberFormat(undefined, {style: 'unit', unit: 'byte', unitDisplay: 'short'});
@@ -85,6 +87,17 @@ export async function configurationHistoryPage(content, api, signal, table, relo
 		const actions = el('div');
 		style(actions, 'rowActions');
 		actions.append(button);
+		const download = registry.operations.downloadConfigurationRevision, revert = registry.operations.restoreConfigurationRevision;
+		if (download) {
+			actions.append(rowCommand({icon: 'download', label: 'Download backup ' + revision, command: 'downloadConfigurationRevision',
+				descriptor: download, values: {id: revision}, api, signal, done: saveFile}));
+		}
+		if (revert) {
+			actions.append(rowCommand({icon: 'reset', label: 'Restore the whole configuration ' + revision, command: 'restoreConfigurationRevision',
+				descriptor: revert, values: {id: revision, reboot: true}, api, signal, danger: true,
+				confirmation: 'Restore the whole configuration from ' + timestamp + ', users and passwords included, and reboot the firewall?',
+				done: receipt => reload([receipt.message, ...receipt.warnings ?? []].join(' '))}));
+		}
 		if (remove) {
 			const form = el('form');
 			const submit = el('button', 'Delete backup');

@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: Apache-2.0
+# Remote configuration backups: the job itself checks whether the saved schedule or a changed configuration is due.
+* * * * * root /usr/local/sbin/freesense-remote-backup cron >/dev/null 2>&1

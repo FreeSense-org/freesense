@@ -60,7 +60,8 @@ final readonly class FloatingScope {
 	}
 
 	/** Render in PF grammar order; the policy compiler places these before ordinary ingress rules. */
-	public function lines(PolicyRule $rule, AliasTables $tables, array $roles, array $groups, ?PacketTagPolicy $tags = null): \Generator {
+	public function lines(PolicyRule $rule, AliasTables $tables, array $roles, array $groups, ?PacketTagPolicy $tags = null,
+		string $route = '', string $translation = '', array $exempt = [], string $shaping = ''): \Generator {
 		$action = match ($rule->action) {
 			'block' => 'block drop', 'reject' => 'block return', default => $rule->action,
 		};
@@ -69,13 +70,22 @@ final readonly class FloatingScope {
 		$directions = $tags !== null && $this->direction === 'any' ? ['in', 'out'] : [$this->direction];
 		foreach ($directions as $direction) {
 			$head = $action . ($direction === 'any' ? '' : ' ' . $direction) . ($rule->log ? ' log' : '') . ($this->quick ? ' quick' : '');
-			$permit = $direction === 'in' && $rule->action === 'pass' ? PacketTagPolicy::FLOATING : null;
-			$variants = $tags?->variants($rule, $permit, !$this->quick) ?? [$rule->action === 'pass' ? ' tag FS_FLOAT_PASS' : ''];
-			$state = $rule->action === 'pass' ? ' keep state (if-bound)' : '';
+			$proof = $rule->options?->stateless() ? PacketTagPolicy::FLOATING_STATELESS : PacketTagPolicy::FLOATING;
+			$permit = $direction === 'in' && $rule->action === 'pass' && $rule->nat64 === null ? $proof : null;
+			$variants = $tags?->variants($rule, $permit, !$this->quick) ?? [$rule->action === 'pass' && $rule->nat64 === null ? " tag $proof" : ''];
+			$options = ($rule->options?->matches() ?? '') . $shaping;
 			foreach ($devices as $on) {
 				foreach ($selectors as $selector) {
+					$state = $rule->action === 'pass' ? ($rule->options?->state('if-bound', $rule->lineProtocol($selector)) ?? ' keep state (if-bound)') : '';
 					foreach ($variants as $variant) {
-						$line = "$head$on $selector$variant$state";
+						// 1.2 negate rule: VPN destinations of a policy-routed pass to "any" go out without the gateway.
+						if (str_contains($selector, ' to any')) {
+							foreach ($exempt as $network) {
+								$line = "$head$on " . preg_replace('/ to any(?= |$)/', ' to ' . $network, $selector, 1) . "$options$variant$state";
+								yield $tags?->countLine($line) ?? $line;
+							}
+						}
+						$line = "$head$on$route $selector$options$variant$state$translation";
 						yield $tags?->countLine($line) ?? $line;
 					}
 				}

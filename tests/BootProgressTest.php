@@ -73,4 +73,36 @@ foreach ([
 	expectBoot(str_ends_with($failed->summary(), "$stage\nStartup completed with a warning\n")
 		&& !str_contains($failed->summary(), '192.0.2.11') && !str_contains($failed->summary(), $digest));
 }
+// A warning is named after its reporter; the message after the name never reaches the screen.
+foreach ([
+	'/etc/rc: WARNING: $scponlyc_enable is not set properly - see rc.conf(5).' => 'Service scponlyc: enable setting is missing',
+	'/etc/rc: WARNING: failed to start unbound' => 'Service unbound did not start',
+	'/etc/rc: WARNING: failed precmd routine for sshd' => 'Service sshd did not start',
+	"/etc/rc: ERROR: Cannot 'start' kea. Set kea_enable to YES in /etc/rc.conf or use 'onestart'." => 'Service kea did not start',
+	'WARNING: Kernel tunable net.inet.tcp.tso: private' => 'Kernel tunable net.inet.tcp.tso was not applied',
+	'WARNING: FreeSense WAN startup failed.' => 'WAN startup needs attention',
+	'WARNING: FreeSense optional interface startup failed.' => 'Optional interface startup needs attention',
+	'FreeSense configuration failed.' => 'Configuration could not be loaded',
+	'/etc/rc: WARNING: could not store hostuuid in /etc/hostid.' => 'Host identifier could not be saved',
+	'WARNING: Accounts: private' => 'User accounts need attention',
+	'WARNING: SSH two-factor: private' => 'SSH two-factor sign-in needs attention',
+	'WARNING: Custom package repositories: private' => 'Custom package repositories need attention',
+	'WARNING: Custom tunables: The previous boot did not finish applying custom tunables, so they were skipped.' => 'Custom kernel tunables were skipped',
+	'WARNING: The Networking switches (ARP logging, address preference) could not be confirmed.' => 'Networking switches need attention',
+	'WARNING: Performance: private' => 'Performance settings need attention',
+	'WARNING: cannot mount zroot/ROOT/private' => 'A boot environment dataset was not mounted',
+	'/etc/rc: WARNING: FreeSense owns PF and IPv4 forwarding. private' => 'Firewall routing needs attention',
+	'/etc/rc: WARNING: private' => 'Unrecognised warning after: Mounting local filesystems',
+] as $line => $label) {
+	$named = new BootProgress();
+	$named->observe('Mounting local filesystems:.');
+	expectBoot($named->observe($line) && str_ends_with($named->summary(), "$label\n") && !str_contains($named->summary(), 'private'));
+}
+// A later unrecognised warning is placed after the same stage, not after the warning before it.
+$twice = new BootProgress();
+$twice->observe('ERROR: private');
+$twice->observe('WARNING: Performance: private');
+$twice->observe('ERROR: private');
+expectBoot(substr_count($twice->summary(), 'Unrecognised warning after: Starting the system') === 2);
+expectBoot(!(new BootProgress())->observe('Warning: PHP Startup: private'));
 echo "Boot progress, private diagnostics and console layout passed.\n";

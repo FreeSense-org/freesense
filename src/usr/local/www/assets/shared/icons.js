@@ -26,6 +26,7 @@ const ICONS = Object.freeze({
 	edit: 'fa-solid fa-pen',
 	delete: 'fa-solid fa-trash',
 	save: 'fa-solid fa-floppy-disk',
+	view: 'fa-solid fa-eye',
 	refresh: 'fa-solid fa-arrows-rotate',
 	search: 'fa-solid fa-magnifying-glass',
 	filter: 'fa-solid fa-filter',
@@ -146,6 +147,17 @@ const ICONS = Object.freeze({
 	'sad': 'fa-solid fa-key',
 	'spd': 'fa-solid fa-list-check',
 	'apply': 'fa-solid fa-circle-check',
+	// Guides: one icon per step and per choice.
+	'setup-guide': 'fa-solid fa-wand-magic-sparkles',
+	'welcome': 'fa-solid fa-hand',
+	'identity-name': 'fa-solid fa-tag',
+	'router': 'fa-solid fa-network-wired',
+	'appliance': 'fa-solid fa-server',
+	'static-address': 'fa-solid fa-thumbtack',
+	'automatic-address': 'fa-solid fa-bolt',
+	'review': 'fa-solid fa-list-check',
+	'finish': 'fa-solid fa-flag-checkered',
+	'hide': 'fa-solid fa-eye-slash',
 });
 
 /** The Font Awesome class list for an icon name, or the generic circle for an unknown name. */

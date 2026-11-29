@@ -115,7 +115,7 @@ export function inputGroup(...controls) {
 // keep their own read()/validation. `columns` are the visible headings (none for a single unlabeled column); the row cells keep
 // their own (visually hidden) labels so assistive technology and tests still address "Name 2". `actionSlots` is how many icon
 // buttons a row carries (remove, plus move up/down where order matters).
-export function repeater(label, {columns = [], addLabel = 'Add', addName = 'Add item', actionSlots = 1, help, activate} = {}) {
+export function repeater(label, {columns = [], addLabel = translated('Add'), addName = translated('Add item'), actionSlots = 1, help, activate} = {}) {
 	const group = el('div');
 	group.setAttribute('role', 'group');
 	group.dataset.repeat = '';
@@ -255,10 +255,10 @@ export function pager(page, last, show) {
 	const bar = style(el('div'), 'toolbar');
 	bar.dataset.pager = '';
 	if (last <= 1 && page <= 1) { bar.hidden = true; return bar; }
-	const previous = button('Previous page', () => show(page - 1));
-	const next = button('Next page', () => show(page + 1));
+	const previous = button(translated('Previous page'), () => show(page - 1));
+	const next = button(translated('Next page'), () => show(page + 1));
 	previous.disabled = page <= 1; next.disabled = page >= last;
-	bar.append(previous, el('span', 'Page ' + page + ' of ' + last), next);
+	bar.append(previous, el('span', translated('Page {page} of {last}', {page, last})), next);
 	return bar;
 }
 
@@ -298,7 +298,7 @@ export function helpNote(text, label = 'Help') {
 // Help for one form row: one line stays under the control; longer help becomes a small ? after the row's label text.
 export function fieldHelp(row, text, title = '') {
 	// The ? stays outside the <label> (its name must not join the field's label); CSS sets it at the end of the label column.
-	const note = helpNote(text, translated('Help'));
+	const note = helpNote(translated(text), translated('Help'));
 	if (note.dataset.helpPopover !== undefined) note.dataset.fieldHelp = '';
 	row.append(note);
 	return note;
@@ -1225,4 +1225,88 @@ export function enhance(root) {
 	}
 	for (const node of root.querySelectorAll('label')) style(node, 'label');
 	for (const node of root.querySelectorAll('p.error')) style(node, 'error');
+}
+
+// ---- Guides (step by step) ----------------------------------------------------------------------------------------------------
+// The step indicator of a guide: one icon per step, a tick once a step is done. Finished steps are buttons that lead back; the
+// line under the list names the current step where the labels do not fit (narrow screens).
+export function stepper(steps, current, {label = translated('Steps'), go} = {}) {
+	const navigation = el('nav');
+	navigation.dataset.guideSteps = '';
+	navigation.setAttribute('aria-label', label);
+	const list = el('ol');
+	list.style.setProperty('--guide-steps', String(steps.length));
+	steps.forEach((step, index) => {
+		const item = el('li');
+		item.dataset.state = index === current ? 'current' : index < current ? 'done' : 'next';
+		if (index === current) item.setAttribute('aria-current', 'step');
+		const done = index < current;
+		const box = done && go ? el('button') : el('span');
+		if (box instanceof HTMLButtonElement) { box.type = 'button'; box.dataset.unstyled = ''; box.addEventListener('click', () => go(index)); }
+		box.dataset.guideStep = '';
+		box.title = step.label;
+		const mark = el('span');
+		mark.dataset.guideMark = '';
+		mark.append(glyph(done ? 'check' : step.icon));
+		const name = el('span', step.label);
+		name.dataset.guideName = '';
+		box.append(mark, name);
+		item.append(box);
+		list.append(item);
+	});
+	const count = el('p', translated('Step {number} of {count}: {name}', {number: current + 1, count: steps.length, name: steps[current].label}));
+	count.dataset.guideCount = '';
+	navigation.append(list, count);
+	return navigation;
+}
+
+// One choice of a few, as large cards with an icon: real radio buttons, so arrows, forms and field errors work as usual.
+export function choiceCards({name, legend, options, value, onChange}) {
+	const group = el('fieldset');
+	group.dataset.choiceCards = '';
+	const title = el('legend', legend);
+	title.className = 'visually-hidden';
+	group.append(title);
+	for (const option of options) {
+		const card = el('label');
+		card.dataset.choiceCard = '';
+		const input = el('input');
+		input.type = 'radio';
+		input.name = name + '-choice';
+		input.value = option.value;
+		input.checked = option.value === value;
+		input.disabled = Boolean(option.disabled);
+		// No form owner: the choice is reported through onChange and never travels as a form field of its own.
+		input.setAttribute('form', '');
+		style(input, 'radio');
+		input.addEventListener('change', () => { if (input.checked) onChange(option.value); });
+		const mark = el('span');
+		mark.dataset.choiceIcon = '';
+		mark.append(glyph(option.icon));
+		const words = el('span');
+		words.dataset.choiceText = '';
+		words.append(el('b', option.label), el('small', option.description));
+		card.append(input, mark, words);
+		group.append(card);
+	}
+	return group;
+}
+
+// A password input with a show/hide button beside it. Returns the group; the input keeps its id and name.
+export function revealable(input) {
+	input.type = 'password';
+	const group = inputGroup(input);
+	const toggle = el('button');
+	toggle.type = 'button';
+	toggle.className = 'btn-outline theme-secondary';
+	const show = () => {
+		const hidden = input.type === 'password';
+		toggle.replaceChildren(glyph(hidden ? 'view' : 'hide'));
+		toggle.setAttribute('aria-label', translated(hidden ? 'Show password' : 'Hide password'));
+		toggle.setAttribute('aria-pressed', String(!hidden));
+	};
+	toggle.addEventListener('click', () => { input.type = input.type === 'password' ? 'text' : 'password'; show(); });
+	show();
+	group.append(toggle);
+	return group;
 }

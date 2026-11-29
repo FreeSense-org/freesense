@@ -13,6 +13,7 @@ use FreeSense\Network\Diagnostics\SnapshotCollector;
 use FreeSense\Network\VirtualIp\VirtualIpService;
 use FreeSense\Network\Interfaces\WanAddressWait;
 use FreeSense\Network\Interfaces\WanLeaseObserver;
+use FreeSense\Network\Interfaces\ShiftedDeviceNames;
 use FreeSense\System\LocalAdministrator;
 
 require dirname(__DIR__) . '/FreeSense/autoload.php';
@@ -59,6 +60,11 @@ try {
 			}
 			// A fresh install has no confirmed generation. Create the default baseline before forwarding can start.
 			$bootStore = new ConfigurationStore($directory);
+			$present = ShiftedDeviceNames::present();
+			if ($present !== null && ShiftedDeviceNames::affects($bootStore->document(), $present)) {
+				// Load nothing here: the boot guard that follows blocks everything.
+				throw new DomainException(ShiftedDeviceNames::MESSAGE);
+			}
 			// The WAN DHCP client starts in the background; the default policy needs its address for outbound NAT.
 			(new WanAddressWait(static fn(string $device): bool => ((new SnapshotCollector())->collect()->devices[$device]['inet'] ?? []) !== [],
 				static function (int $seconds): void { sleep($seconds); }))->await($bootStore->document());

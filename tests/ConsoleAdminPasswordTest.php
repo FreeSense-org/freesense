@@ -116,6 +116,25 @@ $env['system']->failOn = 'useradd';
 $out = $env['screen']->firstBoot($ask, $hidden);
 screen(str_contains($out, 'could not be set') && $env['config']() === ConfigurationStore::INITIAL_XML && !leak($seen, $out, SECRET), 'an OS failure leaves the account locked');
 
+// The first password starts the WebUI, which does not listen without one; a later reset does not restart it.
+foreach ([true, false] as $works) {
+	$env = screenEnv();
+	$started = 0;
+	$screen = new AdministratorPasswordScreen($env['store'], new AccountService($env['store'], new AccountOs($env['system']->run(), $env['root'] . '/os'),
+		new BcryptHasher(4)), firstPassword: static function () use (&$started, $works): bool {
+			$started++;
+			return $works;
+		});
+	[$ask, $hidden] = terminal([], ['']);
+	$screen->firstBoot($ask, $hidden);
+	screen($started === 0, 'a cancelled step starts nothing');
+	[$ask, $hidden] = terminal([], [SECRET, SECRET]);
+	$out = $screen->recover($ask, $hidden);
+	screen($started === 1 && str_contains($out, 'Restart WebUI (11)') === !$works, 'the first password starts the WebUI');
+	[$ask, $hidden] = terminal([AdministratorPasswordScreen::RESET], [SECRET . '2', SECRET . '2']);
+	screen(str_contains($screen->recover($ask, $hidden), 'is set') && $started === 1, 'a reset leaves the running WebUI alone');
+}
+
 /* ---- menu, overview and options ---- */
 screen(array_slice(ConsoleDashboard::OPTIONS, 0, 18) === ['Logout', 'Assign interfaces', 'Set interface IP address', 'WebUI and pairing',
 	'Factory reset', 'Reboot', 'Power off', 'Ping host', 'Maintenance shell', 'Packet filter states', 'Filter logs', 'Restart WebUI',

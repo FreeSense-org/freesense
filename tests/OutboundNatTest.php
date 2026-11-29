@@ -56,7 +56,7 @@ $off = OutboundNat::revision('disabled');
 		&& str_contains($store->read(), '<hostname>preserve</hostname>'),
 		'Disabling translation lost unrelated data or retained a NAT rule.');
 	foreach ([$lan, $lan . str_replace('<enable/>', '', $wan), $lan . $wan . $wan,
-		str_replace('em1', 'em0', $lan . $wan), str_replace('192.0.2.65', 'dhcp', $lan . $wan),
+		str_replace('em1', 'em0', $lan . $wan), str_replace('192.0.2.65', 'none', $lan . $wan),
 		str_replace('192.0.2.65', '192.0.2.64', $lan . $wan)] as $interfaces) {
 		$xml = $fixture($interfaces);
 		$store->save($xml);

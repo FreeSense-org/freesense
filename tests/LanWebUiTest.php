@@ -49,7 +49,9 @@ ok(WebUiSettings::resolve(doc(LAN . str_replace('<scope>', '<disabled/><scope>',
 ok(WebUiSettings::resolve(doc(LAN . str_replace(HASH, 'plain-text-password', ADMIN)))->state === WebUiState::NoPassword, 'Plain text is not a hash');
 ok(WebUiSettings::resolve(doc(ADMIN))->state === WebUiState::LanUnassigned, 'Missing LAN');
 ok(WebUiSettings::resolve(doc(str_replace('<ipaddr>192.0.2.1</ipaddr><subnet>24</subnet>', '<ipaddr>dhcp</ipaddr>', LAN) . ADMIN))
-	->state === WebUiState::LanUnassigned, 'DHCP LAN');
+	->state === WebUiState::Pending, 'DHCP LAN');
+ok(WebUiSettings::resolve(doc(str_replace('<ipaddr>192.0.2.1</ipaddr><subnet>24</subnet>', '<ipaddr>none</ipaddr>', LAN) . ADMIN))
+	->state === WebUiState::LanUnassigned, 'LAN without IPv4');
 $pending = WebUiSettings::resolve(doc(LAN . ADMIN));
 ok($pending->state === WebUiState::Pending && $pending->wanted() && !$pending->active() && $pending->permit() === null
 	&& $pending->url() === 'https://192.0.2.1/' && $pending->client === '192.0.2.0/24', 'Default adoption state');
@@ -184,8 +186,8 @@ ok(str_contains($life->adopt(), 'disabled on the physical console') && $calls ==
 $confirmed = null;
 $store->save(str_replace(HASH, '', $xml));
 ok(str_contains($life->enable(8443), 'administrator'), 'Enable without a password');
-$store->save(str_replace('<ipaddr>192.0.2.1</ipaddr><subnet>24</subnet>', '<ipaddr>dhcp</ipaddr>', $xml));
-ok(str_contains($life->enable(null), 'static IPv4'), 'Enable without static LAN');
+$store->save(str_replace('<ipaddr>192.0.2.1</ipaddr><subnet>24</subnet>', '<ipaddr>none</ipaddr>', $xml));
+ok(str_contains($life->enable(null), 'static or DHCP IPv4'), 'Enable without a LAN address');
 $store->save($xml);
 ok($life->enable(8443) === 'The WebUI is enabled.' && $confirmed['port'] === 8443 && str_contains($store->read(), '<port>8443</port>'), 'Custom port enable');
 

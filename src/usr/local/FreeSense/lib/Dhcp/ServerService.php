@@ -27,11 +27,14 @@ final readonly class ServerService {
 		} finally {
 			unlink($file);
 		}
-		return ['device' => $settings->device, 'address' => $settings->address,
+		return ['scopes' => $settings->listeners(),
 			'config' => $config, 'sha256' => hash('sha256', $config)];
 	}
 
 	public function apply(ServerConfig $settings): void {
+		foreach ($settings->files() as $name => $contents) {
+			PrivateFile::replace($this->state->directory . '/' . $name, $contents);
+		}
 		$next = $this->check($settings);
 		$before = $this->receipt();
 		$file = $this->state->directory . '/active.json';
@@ -93,13 +96,33 @@ final readonly class ServerService {
 			return ['state'=>'stopped', 'leases'=>[], 'next'=>null];
 		}
 		$confirmed = $this->receipt();
-		$config = json_decode($confirmed['config'], true, flags: JSON_THROW_ON_ERROR)['Dhcp4']['subnet4'][0];
-		return LeasePage::read($this->process->leasePage($after ?? 'start', $limit + 1), $config, $after, $limit, time(), $includeReservation);
+		$subnets = json_decode($confirmed['config'], true, flags: JSON_THROW_ON_ERROR)['Dhcp4']['subnet4'];
+		$roles = array_column($confirmed['scopes'], 'interface', 'id');
+		$subnets = array_map(static fn(array $subnet): array => $subnet + ['role' => $roles[$subnet['id']] ?? null], $subnets);
+		return LeasePage::read($this->process->leasePage($after ?? 'start', $limit + 1), $subnets, $after, $limit, time(), $includeReservation);
 	}
 
 	/** Raw leases of the verified running server; empty when stopped. */
 	public function rawLeases(): array {
 		return $this->running() ? $this->process->leaseAll() : [];
+	}
+
+	public function deleteLease(string $address): void {
+		$this->requireRunning();
+		$this->process->change(['command' => 'lease4-del', 'arguments' => ['ip-address' => $address]], 'The lease could not be deleted.');
+	}
+
+	public function clearLeases(): void {
+		$this->requireRunning();
+		foreach (array_column($this->receipt()['scopes'], 'id') as $id) {
+			$this->process->change(['command' => 'lease4-wipe', 'arguments' => ['subnet-id' => $id]], 'The leases could not be cleared.');
+		}
+	}
+
+	private function requireRunning(): void {
+		if (!$this->running()) {
+			throw new RuntimeException('The DHCP server is stopped.');
+		}
 	}
 
 	public function stop(): void {
@@ -115,8 +138,11 @@ final readonly class ServerService {
 		$data = is_string($text) && strlen($text) <= ServerConfig::READBACK_LIMIT ? json_decode($text, true, 16) : null;
 		if (!is_array($data) || !is_string($data['config'] ?? null) || ($data['sha256'] ?? null) !== hash('sha256', $data['config'])
 			|| !is_string($data['native'] ?? null) || !preg_match('/\A[0-9A-F]{64}\z/', $data['native'])
-			|| !is_string($data['device'] ?? null) || !InterfaceBinding::validDevice($data['device'])
-			|| !is_string($data['address'] ?? null) || !TextFormat::Ipv4Unicast->accepts($data['address'])) {
+			|| !is_array($data['scopes'] ?? null) || $data['scopes'] === [] || !array_is_list($data['scopes'])
+			|| !array_all($data['scopes'], static fn(mixed $row): bool => is_array($row) && is_int($row['id'] ?? null)
+				&& is_string($row['interface'] ?? null) && InterfaceBinding::validInternalRole($row['interface'])
+				&& is_string($row['device'] ?? null) && InterfaceBinding::validDevice($row['device'])
+				&& is_string($row['address'] ?? null) && TextFormat::Ipv4Unicast->accepts($row['address']))) {
 			throw new RuntimeException('Invalid DHCPv4 service receipt.');
 		}
 		return $data;

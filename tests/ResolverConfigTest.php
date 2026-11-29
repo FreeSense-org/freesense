@@ -55,7 +55,7 @@ foreach (['interface: 127.0.0.1', 'interface: 192.0.2.1', 'access-control: 192.0
 		throw new RuntimeException('Missing expected resolver directive.');
 	}
 }
-if ($compile('') !== null || $compile('<unbound/>') !== null || $compile('<unbound><enable/></unbound>')->lanAddress !== null) {
+if ($compile('') !== null || $compile('<unbound/>') !== null || $compile('<unbound><enable/></unbound>')->listeners !== []) {
 	throw new RuntimeException('Fresh defaults must keep the resolver disabled or explicitly loopback-only.');
 }
 // Without forwarders the resolver recurses from the root servers, as the 1.2 default (DNS Query Forwarding off) did.
@@ -131,7 +131,8 @@ foreach ([
 	[str_replace('<host>printer</host>', '<host></host>', "<unbound>$dual</unbound>"), null],
 	[str_replace('192.0.2.7,', ',', "<unbound>$dual</unbound>"), null],
 	[str_replace('<domain>office.test', '<domain>.bad', "<unbound>$dual</unbound>"), null],
-	['<unbound><enable/><active_interface>all</active_interface></unbound>', null],
+	['<unbound><enable/><active_interface>em0</active_interface></unbound>', null],
+	['<unbound><enable/><active_interface>lan,lan</active_interface></unbound>', null],
 	['<unbound><enable/><custom_options>include: /tmp/x</custom_options></unbound>', null],
 	['<unbound><enable/><forwarder>192.0.2.1</forwarder></unbound>', null],
 	['<unbound><enable/><forwarder>127.0.0.1</forwarder></unbound>', null],

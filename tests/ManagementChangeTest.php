@@ -44,6 +44,9 @@ try {
 		public function retireLeaseStates(SavedCandidate $previous, array $effectiveNative): void {
 			throw new LogicException('The static management fixture cannot retire a DHCP return generation.');
 		}
+		public function retireScheduleStates(string $label): int {
+			throw new LogicException('The static management fixture has no schedules.');
+		}
 		public function withPrepared(SavedCandidate $candidate, callable $operation): mixed {
 			$next = ['enabled' => true, 'empty' => false, 'filter_sha256' => hash('sha256', $candidate->text), 'nat_sha256' => hash('sha256', '')];
 			return $operation($next, fn (): array => $this->state = $next);

@@ -1,0 +1,51 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+/*
+ * Confirm or roll back the management address the Setup Guide changed. Boot starts this after the new settings are applied:
+ * unless an administrator keeps them within the time limit, the previous network settings return and the system restarts.
+ */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Notifications\Dispatcher;
+use FreeSense\Notifications\Severity;
+use FreeSense\System\CommandOutput;
+use FreeSense\System\LocalAdministrator;
+use FreeSense\System\SetupGuide\ManagementAddressGuard;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+
+if ($argc !== 1) {
+	fwrite(STDERR, "Usage: freesense-setup-guard\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	$directory = getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense';
+	$store = new ConfigurationStore($directory);
+	$guard = new ManagementAddressGuard($directory);
+	if (!$guard->arm($store->document(), time())) {
+		exit(0);
+	}
+	syslog(LOG_NOTICE, 'freesense-setup-guard: waiting ' . ManagementAddressGuard::MINUTES . ' minutes for the new management address to be confirmed.');
+	while (($record = $guard->read()) !== null && time() < (int)$record['deadline']) {
+		sleep(5);
+	}
+	if ($guard->read() === null || !$guard->restore($store)) {
+		exit(0);
+	}
+	syslog(LOG_WARNING, 'freesense-setup-guard: not confirmed, the previous network settings were restored. Restarting.');
+	try {
+		Dispatcher::standard($store)->send(Severity::Warning, 'Setup Guide address change rolled back',
+			'The new management address was not confirmed in time, so the previous network settings were restored.', 'config', '/system/setup-guide');
+	} catch (Throwable) {
+		// The restore is done; a notification failure never stops the restart.
+	}
+	if (CommandOutput::read(['/sbin/shutdown', '-r', 'now'])->exitCode !== 0) {
+		throw new RuntimeException('The restart could not be started.');
+	}
+} catch (Throwable $failure) {
+	syslog(LOG_ERR, 'freesense-setup-guard: ' . $failure->getMessage());
+	fwrite(STDERR, $failure->getMessage() . "\n");
+	exit(1);
+}

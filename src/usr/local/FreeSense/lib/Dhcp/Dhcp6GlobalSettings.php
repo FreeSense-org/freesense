@@ -27,7 +27,7 @@ final class Dhcp6GlobalSettings {
 			'customKeaConfig' => Dhcp6Fields::decodeCustom($text('custom_kea_config')),
 			'highAvailability' => $record !== null && (new DOMXPath($doc))->query('ha/enable', $record)->length > 0];
 		// The pinned High Availability fields as the 1.2 page names them (ha_enable, ha_role, ...).
-		foreach (Dhcp6HighAvailability::read($doc) as $name => $value) {
+		foreach (KeaHighAvailability::read($doc) as $name => $value) {
 			$values['ha_' . $name] = $value;
 		}
 		return $values + ['relayEnabled' => ServerRelayExclusion::relayEnabled($doc, 6),
@@ -45,11 +45,11 @@ final class Dhcp6GlobalSettings {
 		$ha = null;
 		if (array_key_exists('ha_enable', $values)) {
 			$fields = [];
-			foreach ([...Dhcp6HighAvailability::FLAGS, ...Dhcp6HighAvailability::TEXT] as $name) {
-				$fields[$name] = $values['ha_' . $name] ?? (in_array($name, Dhcp6HighAvailability::FLAGS, true) ? false : '');
+			foreach ([...KeaHighAvailability::FLAGS, ...KeaHighAvailability::TEXT] as $name) {
+				$fields[$name] = $values['ha_' . $name] ?? (in_array($name, KeaHighAvailability::FLAGS, true) ? false : '');
 			}
 			try {
-				$ha = Dhcp6HighAvailability::validate($doc, $fields);
+				$ha = KeaHighAvailability::validate($doc, $fields);
 			} catch (\FreeSense\Validation\InvalidField $error) {
 				throw new \FreeSense\Validation\InvalidField('ha_' . $error->field, $error->getMessage());
 			}
@@ -61,7 +61,7 @@ final class Dhcp6GlobalSettings {
 		$edit->text('loglevel', $values['logLevel']);
 		$edit->text('custom_kea_config', $values['customKeaConfig'] === '' && $edit->children('custom_kea_config') === [] ? null : base64_encode($values['customKeaConfig']));
 		if ($ha !== null) {
-			Dhcp6HighAvailability::write($doc, $ha);
+			KeaHighAvailability::write($doc, $ha);
 		}
 		return self::read($doc);
 	}

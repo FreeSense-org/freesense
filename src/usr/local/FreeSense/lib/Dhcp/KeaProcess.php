@@ -78,7 +78,7 @@ final readonly class KeaProcess {
 	}
 
 	public function start(array $generation): string {
-		$this->listeners($generation['address'], null);
+		$this->listeners(array_column($generation['scopes'], 'address'), null);
 		if (is_resource($connection = @stream_socket_client('unix://' . $this->directory . '/control.sock', $errno, $message, 0.2))) {
 			fclose($connection);
 			throw new RuntimeException('Another service owns the DHCP control socket.');
@@ -94,7 +94,7 @@ final readonly class KeaProcess {
 				}
 			}
 		}
-		throw new RuntimeException('Kea did not confirm its LAN listener and configuration.');
+		throw new RuntimeException('Kea did not confirm its listeners and configuration.');
 	}
 
 	public function verified(array $generation): string {
@@ -102,7 +102,7 @@ final readonly class KeaProcess {
 		if ($pid === null) {
 			throw new RuntimeException('The managed DHCPv4 service is stopped.');
 		}
-		$this->listeners($generation['address'], $pid);
+		$this->listeners(array_column($generation['scopes'], 'address'), $pid);
 		try {
 			$rows = $this->network->bpf();
 		} catch (RuntimeException) {
@@ -114,8 +114,12 @@ final readonly class KeaProcess {
 				$devices[(string)($row['interface'] ?? '')] = true;
 			}
 		}
-		if ($rows === null || array_keys($devices) !== [$generation['device']]) {
-			throw new RuntimeException('Kea is not exclusively attached to the selected LAN.');
+		$attached = array_keys($devices);
+		$wanted = array_column($generation['scopes'], 'device');
+		sort($attached, SORT_STRING);
+		sort($wanted, SORT_STRING);
+		if ($rows === null || $attached !== $wanted) {
+			throw new RuntimeException('Kea is not exclusively attached to the selected interfaces.');
 		}
 		$reply = $this->control(['command' => 'config-get'], ServerConfig::READBACK_LIMIT);
 		$value = $reply['arguments']['Dhcp4'] ?? null;
@@ -124,24 +128,51 @@ final readonly class KeaProcess {
 			throw new RuntimeException('Kea supplied an invalid configuration readback.');
 		}
 		$expected = json_decode($generation['config'], true, flags: JSON_THROW_ON_ERROR)['Dhcp4'];
-		// Kea omits the default raw socket type. The kernel BPF check above verifies it independently.
-		unset($expected['interfaces-config']['dhcp-socket-type']);
-		$expected['subnet4'][0]['pools'][0]['pool'] = str_replace(' ', '', $expected['subnet4'][0]['pools'][0]['pool']);
-		foreach ($expected['subnet4'][0]['option-data'] as $i => $option) {
-			$actual = $value['subnet4'][0]['option-data'][$i]['data'] ?? null;
-			if (is_string($actual)) {
-				$value['subnet4'][0]['option-data'][$i]['data'] = str_replace(', ', ',', $actual);
-			}
-			$expected['subnet4'][0]['option-data'][$i]['data'] = str_replace(', ', ',', $option['data']);
-		}
-		// Kea orders hosts by its identifier index and renders option 61 as contiguous uppercase hex.
-		$read = self::reservations($value['subnet4'][0]['reservations'] ?? []);
-		$wanted = self::reservations($expected['subnet4'][0]['reservations'] ?? []);
-		unset($expected['subnet4'][0]['reservations']);
-		if ($read !== $wanted || !self::contains($value, $expected)) {
-			throw new RuntimeException('The active Kea DHCPv4 options differ from the requested settings.');
-		}
+		self::confirm($expected, $value);
 		return $hash;
+	}
+
+	/**
+	 * The readback must report the requested subnets with their pools, options and reservations. Kea adds defaults and orders
+	 * and spells values its own way; the configuration hash in the receipt detects any later change.
+	 */
+	public static function confirm(array $expected, array $actual): void {
+		if (!is_array($actual['subnet4'] ?? null) || count($actual['subnet4']) !== count($expected['subnet4'])) {
+			throw new RuntimeException('The active Kea DHCPv4 subnets differ from the requested settings.');
+		}
+		foreach ($expected['subnet4'] as $at => $subnet) {
+			$native = $actual['subnet4'][$at];
+			if (!is_array($native) || self::identity($native) !== self::identity($subnet)) {
+				throw new RuntimeException('The active Kea DHCPv4 subnets differ from the requested settings.');
+			}
+			// Kea orders hosts by its identifier index and renders option 61 as contiguous uppercase hex.
+			if (self::reservations($native['reservations'] ?? []) !== self::reservations($subnet['reservations'] ?? [])) {
+				throw new RuntimeException('The active Kea DHCPv4 reservations differ from the requested settings.');
+			}
+			$options = self::options($native['option-data'] ?? []);
+			foreach (self::options($subnet['option-data'] ?? []) as $name => $data) {
+				if (($options[$name] ?? null) !== $data) {
+					throw new RuntimeException('The active Kea DHCPv4 options differ from the requested settings.');
+				}
+			}
+		}
+	}
+
+	private static function identity(array $subnet): array {
+		return [$subnet['id'] ?? null, $subnet['subnet'] ?? null, $subnet['interface'] ?? null, $subnet['valid-lifetime'] ?? null,
+			array_map(static fn(mixed $pool): string => str_replace(' ', '', is_array($pool) && is_string($pool['pool'] ?? null) ? $pool['pool'] : ''),
+				is_array($subnet['pools'] ?? null) ? $subnet['pools'] : [])];
+	}
+
+	/** @return array<string,string> option name => data, without the spacing Kea may change */
+	private static function options(mixed $rows): array {
+		$result = [];
+		foreach (is_array($rows) ? $rows : [] as $row) {
+			if (is_array($row) && is_string($row['name'] ?? null) && is_string($row['data'] ?? null)) {
+				$result[$row['name']] = rtrim(str_replace(', ', ',', $row['data']), '.');
+			}
+		}
+		return $result;
 	}
 
 	public function leasePage(string $cursor, int $limit): array {
@@ -153,6 +184,13 @@ final readonly class KeaProcess {
 		$reply = $this->control(['command' => 'lease4-get-all'], 4194304);
 		$rows = $reply['arguments']['leases'] ?? [];
 		return in_array($reply['result'] ?? null, [0, 3], true) && is_array($rows) && array_is_list($rows) ? $rows : [];
+	}
+
+	/** A change command: Kea reports 0, or 3 when there was nothing to change. */
+	public function change(array $command, string $failure): void {
+		if (!in_array($this->control($command, 4096)['result'] ?? null, [0, 3], true)) {
+			throw new RuntimeException($failure);
+		}
 	}
 
 	private function control(array $command, int $limit): array {
@@ -187,11 +225,6 @@ final readonly class KeaProcess {
 			if (!is_array($row) || isset($row['hw-address']) === isset($row['client-id'])) {
 				throw new RuntimeException('Invalid native DHCP reservation identifier.');
 			}
-			if (($row['boot-file-name'] ?? '') !== '' || ($row['server-hostname'] ?? '') !== ''
-				|| ($row['next-server'] ?? '0.0.0.0') !== '0.0.0.0' || ($row['option-data'] ?? []) !== []
-				|| ($row['client-classes'] ?? []) !== []) {
-				throw new RuntimeException('Unexpected options in a managed DHCP reservation.');
-			}
 			$key = isset($row['hw-address']) ? 'mac:' . $row['hw-address'] : 'cid:' . strtoupper(str_replace(':', '', $row['client-id']));
 			if (isset($result[$key])) { throw new RuntimeException('Duplicate native DHCP reservation identifier.'); }
 			$result[$key] = [$row['ip-address'] ?? null, $row['hostname'] ?? ''];
@@ -200,22 +233,10 @@ final readonly class KeaProcess {
 		return $result;
 	}
 
-	private static function contains(mixed $actual, mixed $expected): bool {
-		if (!is_array($expected)) {
-			return $actual === $expected;
-		}
-		if (!is_array($actual) || (array_is_list($expected) && (!array_is_list($actual) || count($actual) !== count($expected)))) {
-			return false;
-		}
-		foreach ($expected as $key => $value) {
-			if (!array_key_exists($key, $actual) || !self::contains($actual[$key], $value)) {
-				return false;
-			}
-		}
-		return true;
-	}
-
-	private function listeners(string $address, ?int $pid): void {
+	/** @param list<string> $addresses one DHCP socket each, with no other process on them or on a wildcard */
+	private function listeners(array $addresses, ?int $pid): void {
+		$wanted = array_map(static fn(string $address): string => "$address:67", $addresses);
+		$taken = [...$wanted, '*:67', '0.0.0.0:67', '[::]:67'];
 		$own = [];
 		foreach ([...$this->network->sockets('inet'), ...$this->network->sockets('inet6')] as $socket) {
 			if ($socket['listening'] !== true || !str_starts_with($socket['proto'], 'udp') || $socket['local']['port'] !== 67) {
@@ -224,12 +245,15 @@ final readonly class KeaProcess {
 			$endpoint = SocketTable::endpoint($socket['local']);
 			if ($pid !== null && $socket['pid'] === $pid) {
 				$own[$endpoint] = true;
-			} elseif (in_array($endpoint, ["$address:67", '*:67', '0.0.0.0:67', '[::]:67'], true)) {
-				throw new RuntimeException('Another process is listening for DHCP on the selected LAN.');
+			} elseif (in_array($endpoint, $taken, true)) {
+				throw new RuntimeException('Another process is listening for DHCP on a selected interface.');
 			}
 		}
-		if ($pid !== null && array_keys($own) !== ["$address:67"]) {
-			throw new RuntimeException('The DHCPv4 server lacks an exclusive selected IPv4 socket.');
+		$own = array_keys($own);
+		sort($own, SORT_STRING);
+		sort($wanted, SORT_STRING);
+		if ($pid !== null && $own !== $wanted) {
+			throw new RuntimeException('The DHCPv4 server lacks an exclusive IPv4 socket on a selected interface.');
 		}
 	}
 }

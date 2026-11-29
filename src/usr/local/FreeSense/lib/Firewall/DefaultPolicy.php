@@ -14,13 +14,15 @@ use DOMXPath;
 use DomainException;
 use FreeSense\Config\ConfigurationImporter12;
 use FreeSense\Config\ConfigurationStore;
+use FreeSense\Network\Interfaces\ApplianceTopology;
 use FreeSense\Network\Interfaces\InterfaceBinding;
 use InvalidArgumentException;
 use RuntimeException;
 
 /**
  * The factory firewall of Development 1.2: inbound WAN denied, LAN allowed to any (IPv6 too when the LAN has an
- * IPv6 address), automatic outbound NAT on the WAN. It is saved through the ordinary writers and confirmed through
+ * IPv6 address), automatic outbound NAT on the WAN. A single-interface appliance has no pass rules and no NAT: only the
+ * automatic rules and the anti-lockout permit. It is saved through the ordinary writers and confirmed through
  * PolicyActivation, so it is the recovery baseline like any administrator-confirmed generation.
  *
  * The pinned block-bogon and block-private WAN options are not offered by this policy engine yet and stay off. The
@@ -41,7 +43,7 @@ final readonly class DefaultPolicy {
 	}
 
 	/**
-	 * Create or follow the default baseline. Returns state confirmed, unchanged, waiting (no LAN), operator or failed with a console message.
+	 * Create or follow the default baseline. Returns state confirmed, unchanged, waiting (no interface), operator or failed with a console message.
 	 * A generation or draft the administrator owns is never replaced.
 	 * @return array{state: string, sha256: ?string, message: string}
 	 */
@@ -55,9 +57,9 @@ final readonly class DefaultPolicy {
 	}
 
 	private function reconcile(): array {
-		if (self::binding($this->store->document(), 'lan') === null) {
-			// The policy compiler needs the assigned LAN; without one there is nothing to confirm.
-			return self::result('waiting', null, 'Assign a LAN interface to create the default firewall policy.');
+		if (self::management($this->store->document()) === null) {
+			// The policy compiler needs the LAN, or the only interface; without one there is nothing to confirm.
+			return self::result('waiting', null, 'Assign a LAN interface, or a single interface, to create the default firewall policy.');
 		}
 		$state = $this->firewall->status();
 		if ($state['pending_sha256'] !== null) {
@@ -103,7 +105,12 @@ final readonly class DefaultPolicy {
 			if ((new DOMXPath($doc))->query('/freesense/system/' . ConfigurationImporter12::MARKER)->length > 0) {
 				return false;
 			}
-			return self::ownsDefaults(StoredPolicy::fromDocument($doc)['rules'], $current);
+			$saved = StoredPolicy::fromDocument($doc)['rules'];
+			// The single-interface default has no rules at all; it also follows a default router policy (a changed assignment).
+			if ($saved === [] && ApplianceTopology::of($doc)->single && ($current === null || self::confirmedIsDefault($current))) {
+				return true;
+			}
+			return self::ownsDefaults($saved, $current);
 		});
 	}
 
@@ -148,18 +155,32 @@ final readonly class DefaultPolicy {
 		return self::binding($doc, 'wan') !== null;
 	}
 
+	private static function management(DOMDocument $doc): ?InterfaceBinding {
+		try {
+			return ApplianceTopology::of($doc)->management($doc);
+		} catch (InvalidArgumentException) {
+			return null;
+		}
+	}
+
 	/** Empty saved rules are the administrator's choice once any generation was confirmed. */
 	private static function ownsDefaults(array $saved, ?SavedCandidate $current): bool {
 		if ($current !== null && !self::confirmedIsDefault($current)) {
 			return false;
 		}
-		return $saved === [] ? $current === null : self::defaultOnly($saved);
+		return $saved === [] ? $current === null || self::confirmedIsEmpty($current) : self::defaultOnly($saved);
 	}
 
 	/** A confirmed generation is the default when its approved rules are exactly the default rules. */
 	private static function confirmedIsDefault(SavedCandidate $candidate): bool {
 		$rules = $candidate->input()['rules'];
-		return $rules !== [] && self::defaultOnly($rules);
+		return $rules === [] ? self::confirmedIsEmpty($candidate) : self::defaultOnly($rules);
+	}
+
+	/** The single-interface default: no LAN, no rules, nothing translated. */
+	private static function confirmedIsEmpty(SavedCandidate $candidate): bool {
+		return $candidate->lanDevice === null && $candidate->rules === [] && $candidate->translation === null
+			&& $candidate->forwards === null && $candidate->oneToOne === null;
 	}
 
 	/** Every row, ignoring identity, is an enabled default rule. */

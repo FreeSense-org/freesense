@@ -345,6 +345,14 @@ chmod($env['dir'] . '/session-activity.json', 0600);
 $idle = $call('GET', '/api/v1/session', [], $bearer);
 verify($idle['status'] === 401 && $idle['body']['error']['code'] === 'session_expired' && $idle['headers'] === ['WWW-Authenticate' => 'Bearer'],
 	'An idle session was not refused.');
+// A key ID of digits only is an integer array key in PHP; its recorded activity counts all the same.
+$digits = new DOMDocument();
+$digits->loadXML('<freesense><restapi><apitoken><id>123456789012</id><created>1</created><session/></apitoken></restapi></freesense>');
+$header = 'Bearer fsk_123456789012_' . str_repeat('a', 43);
+file_put_contents($env['dir'] . '/session-activity.json', json_encode(['123456789012' => time() - 5]));
+verify((new SessionKeys($env['dir']))->active($digits, $header, time()), 'The activity of a numeric key ID was not read.');
+file_put_contents($env['dir'] . '/session-activity.json', json_encode(['123456789012' => time() - SessionKeys::IDLE - 5]));
+verify(!(new SessionKeys($env['dir']))->active($digits, $header, time()), 'An idle numeric key ID was not refused.');
 // Throttling through the route: the default threshold blocks the thirty-first attempt.
 $env2 = environment();
 $router = new ManagementRouter($prefix, $env2['dir'], '', '', 0);

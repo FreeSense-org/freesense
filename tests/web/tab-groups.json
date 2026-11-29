@@ -317,7 +317,8 @@
             },
             {
                 "label": "NPt",
-                "notPorted": true
+                "path": "/firewall/nat/npt",
+                "grant": "npt"
             }
         ]
     },
@@ -327,19 +328,19 @@
         "items": [
             {
                 "label": "By Interface",
-                "notPorted": true
+                "pageId": "firewall-shaper"
             },
             {
                 "label": "By Queue",
-                "notPorted": true
+                "pageId": "firewall-shaper-queues"
             },
             {
                 "label": "Limiters",
-                "notPorted": true
+                "pageId": "firewall-limiters"
             },
             {
                 "label": "Wizards",
-                "notPorted": true
+                "pageId": "firewall-shaper-wizards"
             }
         ]
     },
@@ -363,7 +364,7 @@
         "items": [
             {
                 "label": "Backup & Restore",
-                "notPorted": true
+                "pageId": "diagnostics-backup"
             },
             {
                 "label": "Configuration History",
@@ -372,7 +373,7 @@
             },
             {
                 "label": "Remote Backup",
-                "notPorted": true
+                "pageId": "diagnostics-backup-remote"
             },
             {
                 "label": "Import 1.2",
@@ -438,6 +439,10 @@
             {
                 "label": "PPPoE/L2TP Server",
                 "pageId": "status-logs-vpn"
+            },
+            {
+                "label": "DNS Resolver",
+                "pageId": "status-logs-resolver"
             },
             {
                 "label": "OpenVPN",
@@ -631,23 +636,28 @@
         "items": [
             {
                 "label": "Active Users",
-                "notPorted": true
+                "pageId": "status-captive-portal",
+                "icon": "fa-users"
             },
             {
                 "label": "Active Vouchers",
-                "notPorted": true
+                "pageId": "status-captive-portal-vouchers",
+                "icon": "fa-ticket"
             },
             {
                 "label": "Voucher Rolls",
-                "notPorted": true
+                "pageId": "status-captive-portal-voucher-rolls",
+                "icon": "fa-layer-group"
             },
             {
                 "label": "Test Vouchers",
-                "notPorted": true
+                "pageId": "status-captive-portal-test",
+                "icon": "fa-vial"
             },
             {
                 "label": "Expire Vouchers",
-                "notPorted": true
+                "pageId": "status-captive-portal-expire",
+                "icon": "fa-hourglass-end"
             }
         ]
     },
@@ -694,15 +704,18 @@
         "items": [
             {
                 "label": "General Settings",
-                "notPorted": true
+                "pageId": "services-dns-forwarder",
+                "icon": "fa-gear"
             },
             {
                 "label": "Host Overrides",
-                "notPorted": true
+                "pageId": "dns-forwarder-hosts",
+                "icon": "fa-desktop"
             },
             {
                 "label": "Domain Overrides",
-                "notPorted": true
+                "pageId": "dns-forwarder-domains",
+                "icon": "fa-globe"
             }
         ]
     },
@@ -712,15 +725,18 @@
         "items": [
             {
                 "label": "Dynamic DNS Clients",
-                "notPorted": true
+                "pageId": "services-dynamic-dns",
+                "icon": "fa-arrows-rotate"
             },
             {
                 "label": "RFC 2136 Clients",
-                "notPorted": true
+                "pageId": "services-rfc2136",
+                "icon": "fa-key"
             },
             {
                 "label": "Check IP Services",
-                "notPorted": true
+                "pageId": "services-check-ip",
+                "icon": "fa-magnifying-glass"
             }
         ]
     },
@@ -756,31 +772,38 @@
         "items": [
             {
                 "label": "Configuration",
-                "notPorted": true
+                "pageId": "services-captive-portal-configuration",
+                "icon": "fa-gear"
             },
             {
                 "label": "MACs",
-                "notPorted": true
+                "pageId": "services-captive-portal-macs",
+                "icon": "fa-ethernet"
             },
             {
                 "label": "Allowed IP Addresses",
-                "notPorted": true
+                "pageId": "services-captive-portal-allowed-ips",
+                "icon": "fa-location-dot"
             },
             {
                 "label": "Allowed Hostnames",
-                "notPorted": true
+                "pageId": "services-captive-portal-allowed-hostnames",
+                "icon": "fa-globe"
             },
             {
                 "label": "Vouchers",
-                "notPorted": true
+                "pageId": "services-captive-portal-vouchers",
+                "icon": "fa-ticket"
             },
             {
                 "label": "High Availability",
-                "notPorted": true
+                "pageId": "services-captive-portal-high-availability",
+                "icon": "fa-clone"
             },
             {
                 "label": "File Manager",
-                "notPorted": true
+                "pageId": "services-captive-portal-files",
+                "icon": "fa-file-arrow-up"
             }
         ]
     },
@@ -797,8 +820,8 @@
         "generated": "static",
         "grant": "dhcp",
         "template": "/services/dhcp/{id}",
-        "portedFor": [
-            "lan"
+        "subPages": [
+            "/mappings"
         ],
         "condition": "dhcp-enabled"
     },

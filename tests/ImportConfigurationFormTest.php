@@ -57,12 +57,12 @@ try {
 
 	importFormCheck(ImportConfigurationForm::Check->permission() === ApiPermission::RestoreConfigurationHistory
 		&& ImportConfigurationForm::Apply->permission() === ApiPermission::RestoreConfigurationHistory, 'The restore privilege.');
-	$blocked = str_replace('<log></log>', '<os>Linux</os>', $full);
+	$blocked = str_replace('<log></log>', '<mystery>1</mystery>', $full);
 	$report = $check($blocked);
 	importFormCheck(!$report['canImport'] && $report['required'] !== [], 'A block rule cannot be left out.');
 	importFormRefused(static fn() => $apply($blocked, $report, true), 422);
 
-	$partial = str_replace('<tracker>0100000101</tracker>', '<os>Linux</os>', $full);
+	$partial = str_replace('<tracker>0100000101</tracker>', '<mystery>1</mystery>', $full);
 	$report = $check($partial);
 	importFormCheck($report['canImport'] && $report['needsContinue'] && count($report['unsupported']) === 1, 'One setting is left out.');
 	importFormRefused(static fn() => $apply($partial, $report, false), 422);

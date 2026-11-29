@@ -9,8 +9,9 @@ final readonly class RadiusReply {
 	 * @param list<string> $classes the values of the Class attributes
 	 * @param array{framed_ip?:string,framed_mask?:string,ciscoavpair?:list<string>} $attributes the reply attributes the OpenVPN
 	 *        server applies (Framed-IP-Address, Framed-IP-Netmask, Cisco-AVPair), as the pinned radius_read_reply_attributes() read them
+	 * @param list<array{int,string}> $raw every attribute as type and value, for callers that read others (captive portal)
 	 */
-	public function __construct(public bool $accepted, public array $classes, public array $attributes = []) {}
+	public function __construct(public bool $accepted, public array $classes, public array $attributes = [], public array $raw = []) {}
 
 	/** Group names as the pinned page reads them: Class values split at semicolons, a leading `OU=` removed. @return list<string> */
 	public function groups(): array {

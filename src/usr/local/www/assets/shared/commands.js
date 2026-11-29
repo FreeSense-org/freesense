@@ -136,11 +136,12 @@ function validateRules(rows, spec, field) {
 		if (gateway === undefined || gateway === '') {
 			if (allDown !== undefined) fail('Select a gateway or group before choosing a fallback.');
 		} else {
-			if (row.action !== 'pass' || (row.traffic ?? 'transit') !== 'transit'
-				|| String(row.interface ?? 'lan').startsWith('group:')) fail('Policy routing requires a pass on an assigned interface.');
+			if (row.action !== 'pass' || !['transit', 'floating'].includes(row.traffic ?? 'transit')
+				|| ['openvpn', 'enc0', 'pppoe', 'l2tp'].includes(row.interface)) fail('Policy routing requires a pass on an assigned interface, group or floating rule.');
+			if (row.traffic === 'floating' && !['in', 'out'].includes(row.direction)) fail('A floating rule uses a gateway only with the direction in or out.');
 			if (allDown === undefined) fail('Choose what to do when the selected gateway or group is unavailable.');
 			const group = (row.gateway === undefined ? spec.gatewayGroups : spec.gateways)?.[gateway];
-			if (group && group.family !== (row.family ?? 'inet')) fail('The gateway or group must match the rule address family.');
+			if (group && group.family !== (row.nat64 ? 'inet' : row.family ?? 'inet')) fail('The gateway or group must match the rule address family.');
 		}
 		for (const [name, descriptor] of Object.entries(fields)) {
 			const value = row[name];
@@ -194,9 +195,10 @@ function validateRules(rows, spec, field) {
 		const floating = row.traffic === 'floating';
 		if (local && ['tag', 'tagged', 'nottagged'].some(name => Object.hasOwn(row, name))) fail('Packet tags require an ordinary or floating rule.');
 		if (row.nottagged && !row.tagged) fail('Choose a Tagged name before selecting Invert.');
-		if (!floating && (['interfaces', 'direction', 'quick'].some(name => Object.hasOwn(row, name)) || row.action === 'match')) {
+		if (!floating && ['interfaces', 'direction', 'quick'].some(name => Object.hasOwn(row, name))) {
 			fail('Choose floating rules to use these fields or actions.');
 		}
+		if (local && row.action === 'match') fail('Choose floating rules to use these fields or actions.');
 		if (floating) {
 			if (Object.hasOwn(row, 'interface')) fail('Use the floating interfaces list.');
 			const roles = Object.hasOwn(row, 'interfaces') ? row.interfaces : [];

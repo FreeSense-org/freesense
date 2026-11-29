@@ -12,6 +12,7 @@ use FreeSense\Firewall\Activation\ApplyChanges;
 use FreeSense\Firewall\DefaultPolicy;
 use FreeSense\Firewall\Activation\PolicyActivation;
 use FreeSense\Network\Interfaces\InterfaceAddresses;
+use FreeSense\Network\Interfaces\InterfaceServices;
 use FreeSense\Network\Routing\IpForwarding;
 use FreeSense\Network\Routing\Ipv4Router;
 use InvalidArgumentException;
@@ -76,6 +77,10 @@ enum ApplyChangesForm: string implements SystemCommand {
 				throw new DomainException($status['error'] ?? 'The saved configuration does not compile.');
 			}
 			$result = $changes->apply($status['sha'], Closure::fromCallable($authorize));
+			// The DHCP server and the resolver follow the interfaces, after the policy that lets their clients in.
+			if ($this === self::Interfaces && PHP_OS === 'FreeBSD') {
+				$notes = [...$notes, ...(new InterfaceServices())->apply()];
+			}
 			return $notes === [] ? $result : ['message' => $result['message'] . ' ' . implode(' ', $notes)] + $result;
 		} catch (DomainException | InvalidArgumentException $error) {
 			throw new FormError(409, 'apply_refused', $error->getMessage());

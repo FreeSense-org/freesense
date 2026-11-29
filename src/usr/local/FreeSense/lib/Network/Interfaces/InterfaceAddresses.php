@@ -15,16 +15,22 @@ use Throwable;
 
 /**
  * IPv4 addresses of the optional interfaces at boot, and the DHCP client of any assigned interface whose link comes up later
- * (1.2 configured every enabled interface at boot and again from rc.linkup). LAN and WAN boot addresses stay with
- * LanAddress and WanAddress. PPP types belong to PppLink; an interface without an IPv4 type is only brought up.
+ * (1.2 configured every enabled interface at boot and again from rc.linkup). LAN boot addresses stay with LanAddress, those of
+ * a WAN with a gateway with WanAddress. PPP types belong to PppLink; an interface without an IPv4 type is only brought up.
  */
 final readonly class InterfaceAddresses {
 	/** @var Closure(list<string>): CommandOutput */
 	private Closure $command;
 
 	/** @param ?Closure(list<string>): CommandOutput $command */
-	public function __construct(private SnapshotCollector $collector = new SnapshotCollector(), ?Closure $command = null) {
+	public function __construct(private SnapshotCollector $collector = new SnapshotCollector(), ?Closure $command = null,
+		private ?Dhcp4ClientConfig $clients = null) {
 		$this->command = $command ?? CommandOutput::read(...);
+	}
+
+	/** @return array{arguments: list<string>, changed: bool} the DHCP client file of this interface */
+	private function client(DOMDocument $doc, string $role, string $device, array $devices): array {
+		return ($this->clients ?? Dhcp4ClientConfig::standard())->write($doc, $role, $device, (string)($devices[$device]['mac'] ?? ''));
 	}
 
 	/** @return array<string, array{device: string, type: string, cidr: ?string}> enabled interfaces by role; type is dhcp, static or none */
@@ -59,10 +65,14 @@ final readonly class InterfaceAddresses {
 	public function applyOptional(DOMDocument $doc): array {
 		$lines = [];
 		$devices = $this->collector->collect()->devices;
+		$links = new LinkApplier($this->command);
+		// A WAN without `upstream4` (no gateway) belongs to no WAN owner: it is addressed here, as an optional interface is.
+		$managedWan = (new DOMXPath($doc))->query('/freesense/interfaces/wan/upstream4')->length > 0;
 		foreach (self::configured($doc) as $role => $row) {
-			if (($role === 'wan' || $role === 'lan') && $row['type'] !== 'none') {
+			if (($role === 'lan' && $row['type'] !== 'none') || ($role === 'wan' && $row['type'] !== 'none' && ($managedWan || $row['type'] !== 'static'))) {
 				continue;
 			}
+			array_push($lines, ...$links->apply($doc, $role, $devices));
 			$label = strtoupper($role) . " ({$row['device']})";
 			if (!isset($devices[$row['device']])) {
 				$lines[] = "$label: the device is not present yet.";
@@ -71,7 +81,7 @@ final readonly class InterfaceAddresses {
 			try {
 				$observed = $devices[$row['device']]['inet'] ?? [];
 				if ($row['type'] === 'dhcp') {
-					$this->startClient($row['device']);
+					$this->startClient($row['device'], $this->client($doc, $role, $row['device'], $devices)['arguments']);
 					$lines[] = "$label: DHCP client running.";
 				} elseif ($row['type'] === 'static') {
 					[$address, $prefix] = LanAddress::parse((string)$row['cidr']);
@@ -105,10 +115,12 @@ final readonly class InterfaceAddresses {
 			if ($role === 'lan' || !isset($devices[$device])) {
 				continue;
 			}
+			array_push($notes, ...(new LinkApplier($this->command))->apply($doc, $role, $devices));
 			$current = array_values(array_filter($devices[$device]['inet'] ?? [],
 				static fn(array $entry): bool => !VirtualIpReceipt::recognizes($owned, $device, $entry)));
 			$running = ($this->command)(['/usr/sbin/service', 'dhclient', 'onestatus', $device])->exitCode === 0;
-			if ($row['type'] === 'dhcp' && $running) {
+			$client = $row['type'] === 'dhcp' ? $this->client($doc, $role, $device, $devices) : ['arguments' => [], 'changed' => false];
+			if ($row['type'] === 'dhcp' && $running && !$client['changed']) {
 				continue;
 			}
 			if ($row['type'] === 'static' && !$running) {
@@ -137,7 +149,7 @@ final readonly class InterfaceAddresses {
 					// dhclient keeps an existing default route: drop the old one so the lease's gateway takes over.
 					($this->command)(['/sbin/route', '-q', '-n', 'delete', '-inet', 'default']);
 				}
-				$this->startClient($device);
+				$this->startClient($device, $client['arguments']);
 			} else {
 				$this->run(['/sbin/ifconfig', $device, 'up']);
 			}
@@ -193,20 +205,23 @@ final readonly class InterfaceAddresses {
 	public function linkUp(DOMDocument $doc, string $device): ?string {
 		foreach (self::configured($doc) as $role => $row) {
 			if ($row['device'] === $device && $row['type'] === 'dhcp') {
-				return $this->startClient($device) ? $role : null;
+				return $this->startClient($device, $this->client($doc, $role, $device, $this->collector->collect()->devices)['arguments']) ? $role : null;
 			}
 		}
 		return null;
 	}
 
-	/** @return bool false when the client already runs */
-	private function startClient(string $device): bool {
+	/**
+	 * @param list<string> $arguments
+	 * @return bool false when the client already runs
+	 */
+	private function startClient(string $device, array $arguments = []): bool {
 		if (($this->command)(['/usr/sbin/service', 'dhclient', 'onestatus', $device])->exitCode === 0) {
 			return false;
 		}
 		$this->run(['/usr/bin/install', '-d', '-o', 'root', '-g', 'wheel', '-m', '0755', '/var/run/dhclient']);
 		$this->run(['/sbin/ifconfig', $device, 'up']);
-		$this->run(['/sbin/dhclient', '-b', $device]);
+		$this->run(['/sbin/dhclient', '-b', ...$arguments, $device]);
 		return true;
 	}
 

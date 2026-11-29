@@ -98,11 +98,11 @@ follow($names6($doc(sprintf($v6, '', 'disable') . '<unbound><enable/><regdhcpsta
 $resolver = $doc(sprintf($v6, '', 'default') . '<unbound><enable/><active_interface>lo0</active_interface></unbound>');
 $service = ResolverSettings::fromDocument($resolver)->serviceSettings();
 follow($service['regdhcp'] === false && $service['regdhcpstatic'] === false, 'Registration options default to off.');
-$service = ResolverSettings::replaceService($resolver, $service['revision'], true, false, null, true, true);
+$service = ResolverSettings::replaceService($resolver, $service['revision'], true, ['lo0'], null, true, true);
 follow($service['regdhcp'] && $service['regdhcpstatic'] && str_contains($resolver->saveXML(), '<regdhcp/><regdhcpstatic/>'), 'Pinned regdhcp/regdhcpstatic flags.');
 $noServer = $doc('<unbound><enable/></unbound>');
 try {
-	ResolverSettings::replaceService($noServer, ResolverSettings::fromDocument($noServer)->serviceSettings()['revision'], true, false, null, true);
+	ResolverSettings::replaceService($noServer, ResolverSettings::fromDocument($noServer)->serviceSettings()['revision'], true, ['lo0'], null, true);
 	throw new RuntimeException('Registration without a DHCP server was accepted.');
 } catch (InvalidField $error) {
 	follow($error->field === 'regdhcp', 'The registration error names its field.');

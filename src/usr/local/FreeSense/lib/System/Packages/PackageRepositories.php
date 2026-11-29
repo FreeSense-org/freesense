@@ -76,6 +76,27 @@ final class PackageRepositories {
 		return $entry;
 	}
 
+	/**
+	 * Add a repository from a saved configuration, under the same rules as the form. `keydata` is the stored form of the key;
+	 * the identifier is kept when it is one of ours and unused.
+	 * @param array<string,mixed> $stored
+	 * @throws InvalidField
+	 */
+	public function import(array $stored, string $id): PackageRepository {
+		$others = $this->all();
+		if (preg_match('/\A[a-f0-9]{12}\z/D', $id) !== 1 || $this->find($id) !== null) {
+			$id = substr(hash('sha256', 'freesense-package-repository|' . count($others) . '|' . (string)($stored['name'] ?? '')), 0, 12);
+		}
+		$key = (string)($stored['keydata'] ?? '');
+		// A stored public key is the body of the PEM block the form takes.
+		if (($stored['signature_type'] ?? '') === 'pubkey' && $key !== '' && !str_contains($key, '-----')) {
+			$key = PackageRepository::publicKeyPem($key);
+		}
+		$entry = PackageRepository::fromInput(['key' => $key] + $stored, $others, $id);
+		$this->store([...$others, $entry]);
+		return $entry;
+	}
+
 	public function delete(string $id): PackageRepository {
 		$found = $this->find($id) ?? throw new DomainException('That repository does not exist.');
 		$this->store(array_values(array_filter($this->all(), static fn(PackageRepository $repo): bool => $repo->id !== $id)));

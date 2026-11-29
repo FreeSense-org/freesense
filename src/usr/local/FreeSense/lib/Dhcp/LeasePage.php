@@ -12,11 +12,19 @@ final class LeasePage {
 	public const int MAX_ROWS = 100;
 	public const int DEFAULT_ROWS = 50;
 
-	public static function read(array $reply, array $subnet, ?string $after, int $limit, int $now, bool $includeReservation = false): array {
+	/** @param list<array<string,mixed>> $subnets the confirmed Kea subnets, each with its interface `role` */
+	public static function read(array $reply, array $subnets, ?string $after, int $limit, int $now, bool $includeReservation = false): array {
 		$rows = $reply['arguments']['leases'] ?? [];
 		$result = $reply['result'] ?? null;
-		$network = IpLiteral::parse($subnet['subnet'] ?? '');
-		if ($network?->version() !== 4 || !in_array($result, [0,3], true)
+		$served = [];
+		foreach ($subnets as $subnet) {
+			$network = IpLiteral::parse($subnet['subnet'] ?? '');
+			if ($network?->version() !== 4 || !is_int($subnet['id'] ?? null)) {
+				throw new RuntimeException('Kea supplied an invalid DHCPv4 subnet.');
+			}
+			$served[$subnet['id']] = [$network, $subnet];
+		}
+		if ($served === [] || !in_array($result, [0,3], true)
 			|| !is_array($rows) || !array_is_list($rows) || count($rows) > $limit + 1 || (($result === 3) !== ($rows === []))) {
 			throw new RuntimeException('Kea supplied an invalid DHCPv4 lease page.');
 		}
@@ -34,8 +42,10 @@ final class LeasePage {
 				$next = $rows[$index - 1]['ip-address'];
 				break;
 			}
-			if (($row['subnet-id'] ?? null) !== $subnet['id'] || !$network->overlaps($literal)) continue;
-			$leases[] = self::project($row, $subnet['reservations'] ?? [], $now,$includeReservation);
+			$id = $row['subnet-id'] ?? null;
+			[$network, $subnet] = is_int($id) && isset($served[$id]) ? $served[$id] : [null, null];
+			if ($network === null || !$network->overlaps($literal)) continue;
+			$leases[] = ['interface'=>$subnet['role'] ?? null] + self::project($row, $subnet['reservations'] ?? [], $now,$includeReservation);
 		}
 		return ['state'=>'running', 'leases'=>$leases, 'next'=>$next];
 	}

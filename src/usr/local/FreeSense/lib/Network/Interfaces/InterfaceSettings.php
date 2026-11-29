@@ -28,7 +28,7 @@ final readonly class InterfaceSettings {
 	/** Reserved Networks options of the pinned page: presence of the element means on. The firewall policy reads them (ReservedNetworks). */
 	public const array RESERVED = ['blockpriv', 'blockbogons'];
 
-	public function __construct(private InterfaceAssignments $assignments = new InterfaceAssignments()) {}
+	public function __construct(private InterfaceAssignments $assignments = new InterfaceAssignments(), private LinkSettings $links = new LinkSettings()) {}
 
 	/** @param array<string,array<string,mixed>> $devices observed ports */
 	public function read(DOMDocument $doc, string $role, array $devices): array {
@@ -69,6 +69,7 @@ final readonly class InterfaceSettings {
 				'media' => $link['media'] ?? '', 'inet' => $link['inet'] ?? [], 'inet6' => array_values(array_filter($link['inet6'] ?? [],
 					static fn(array $address): bool => !in_array('detached', $address['flags'] ?? [], true)))],
 			'usage' => $this->assignments->usageOf($doc, $role),
+			'linkSettings' => $this->links->view($doc, $element, $role, $device, $link !== []), 'dhcp4' => Dhcp4ClientSettings::read($element),
 			'ipv6Settings' => InterfaceIpv6Settings::read($doc, $element), 'ipv6Trackable' => InterfaceIpv6Settings::trackable($doc, $role),
 			'ipv6SecretStored' => InterfaceIpv6Settings::secretStored($doc, $element),
 			'staticIpv6Owned' => $path->query('/freesense/routing6')->length > 0, 'dhcp6Notes' => self::dhcp6Notes($doc, $role),
@@ -113,6 +114,8 @@ final readonly class InterfaceSettings {
 		InterfaceAssignments::put($stagedElement, 'descr', $values['descr']);
 		$this->address($staged, $stagedElement, $role, $device, $type, $values, $devices, $wan);
 		InterfaceIpv6Settings::save($staged, $stagedElement, $role, $values, $current['ipv6Settings']);
+		$this->links->save($staged, $stagedElement, $role, $device, $values, $devices, (string)($values['type6'] ?? ''));
+		Dhcp4ClientSettings::save($stagedElement, $values);
 		foreach (self::RESERVED as $name) {
 			// An unchanged option keeps its element as saved (a 1.2 import may carry text); only a change adds or removes it.
 			if ($values[$name] !== $current[$name]) {
@@ -143,7 +146,8 @@ final readonly class InterfaceSettings {
 			}
 			return;
 		}
-		if ($role === 'wan') {
+		// The only interface of a single-interface appliance may have a static address without a gateway (1.2).
+		if ($role === 'wan' && !($type === 'static' && trim($values['gateway']) === '' && ApplianceTopology::of($doc)->single)) {
 			if ($type === 'static' && trim($values['gateway']) === '') {
 				throw new InvalidField('gateway', 'Enter the IPv4 gateway of the WAN link.');
 			}
@@ -156,7 +160,7 @@ final readonly class InterfaceSettings {
 			}
 			return;
 		}
-		if ($values['gateway'] !== '' && ($role === 'lan' || $type !== 'static')) {
+		if (trim($values['gateway']) !== '' && ($role === 'lan' || $type !== 'static')) {
 			throw new InvalidField('gateway', 'Only a static WAN or optional interface has an upstream gateway.');
 		}
 		try {

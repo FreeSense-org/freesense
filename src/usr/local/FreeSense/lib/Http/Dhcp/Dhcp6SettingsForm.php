@@ -57,7 +57,7 @@ enum Dhcp6SettingsForm: string implements SystemCommand {
 		$text = static fn(string $label, int $max = 64): array => ['type' => 'string', 'required' => false, 'maxBytes' => $max, 'label' => $label];
 		return [
 			'ha_enable' => ['type' => 'boolean', 'required' => false, 'label' => 'Enable high availability'],
-			'ha_role' => ['type' => 'enum', 'required' => false, 'choices' => \FreeSense\Dhcp\Dhcp6HighAvailability::ROLES, 'label' => 'Node Role'],
+			'ha_role' => ['type' => 'enum', 'required' => false, 'choices' => \FreeSense\Dhcp\KeaHighAvailability::ROLES, 'label' => 'Node Role'],
 			'ha_localname' => $text('Local Name'), 'ha_localip' => $text('Local Address', 45), 'ha_localport' => $text('Local Port', 5),
 			'ha_remotename' => $text('Remote Name'), 'ha_remoteip' => $text('Remote Address', 45), 'ha_remoteport' => $text('Remote Port', 5),
 			'ha_heartbeatdelay' => $text('Heartbeat Delay', 10), 'ha_maxresponsedelay' => $text('Max Response Delay', 10),
@@ -73,7 +73,10 @@ enum Dhcp6SettingsForm: string implements SystemCommand {
 	public function execute(ConfigurationStore $store, array $values, callable $authorize): array {
 		try {
 			return $store->editDocument(static function (DOMDocument $doc) use ($values, $authorize): array {
-				$authorize($doc);
+				$may = DhcpServerForm::mayEditCustom($authorize($doc));
+				if (!$may && \FreeSense\Dhcp\ScopeOptions::changesCustom(Dhcp6GlobalSettings::read($doc), $values)) {
+					throw new \FreeSense\Validation\InvalidField('customKeaConfig', 'Changing the custom Kea configuration requires the DHCP custom configuration privilege.');
+				}
 				return Dhcp6GlobalSettings::replace($doc, $values);
 			});
 		} catch (DomainException $error) {

@@ -53,9 +53,10 @@ use FreeSense\Http\OpenVpn\OpenVpnStatusForm;
 use DOMDocument;
 use DOMXPath;
 use FreeSense\Auth\ApiIdentity;
+use FreeSense\System\SetupGuide\ManagementAddressGuard;
+use FreeSense\System\SetupGuide\SetupGuideMarker;
 use FreeSense\Auth\ApiPermission;
 use FreeSense\Config\ConfigurationStore;
-use FreeSense\Dhcp\LanSettings;
 use FreeSense\Dhcp\StaticMappings;
 use FreeSense\Dns\ResolverOptions;
 use FreeSense\Dns\ResolverSettings;
@@ -63,6 +64,7 @@ use FreeSense\Dns\HostOverrideCatalog;
 use FreeSense\Dns\DomainOverrideCatalog;
 use FreeSense\Firewall\Activation\ActivationConflict;
 use FreeSense\Firewall\Aliases\AliasCatalog;
+use FreeSense\Firewall\Nat\ForwardSeparators;
 use FreeSense\Firewall\Nat\OutboundNat;
 use FreeSense\Firewall\Nat\OutboundMappings;
 use FreeSense\Firewall\Nat\PortForwards;
@@ -81,7 +83,7 @@ use FreeSense\Web\{AccountProfile,DashboardLayout,PackageWidget};
 final readonly class ManagementRouter {
 	private static function resolverOverview(\DOMDocument $document): array {
 		$settings = ResolverSettings::fromDocument($document);
-		return $settings->forwarding() + ['service' => $settings->serviceSettings()];
+		return $settings->forwarding() + ['service' => $settings->serviceSettings(), 'custom' => \FreeSense\Http\Dns\ResolverCustomForm::draft($document)];
 	}
 
 	public function __construct(private string $prefix, private string $configDir,
@@ -269,7 +271,7 @@ final readonly class ManagementRouter {
 				$queryPage = $raw !== '' && in_array($route, [ManagementRoute::Shell, ManagementRoute::CatalogData], true) ? PageCatalog::standard()->match($path) : null;
 				$query = $queryPage !== null ? $queryPage->page->query($raw) : ($write || $route === ManagementRoute::PackageDownload
 					|| in_array($path, [StateTableView::PAGE, DhcpLeaseView::PAGE, RouteTableView::PAGE, GatewayStatusView::PAGE, FilterLogView::PAGE,
-					FilterLogView::LIVE_PAGE, '/firewall'], true) ? [] : ($path === StaticMappingForm::PAGE . '/edit'
+					FilterLogView::LIVE_PAGE, '/firewall'], true) ? [] : (preg_match(StaticMappingForm::EDITOR_PAGES, $path) === 1
 					? ManagementRoute::decodeQuery($raw,['lease','reservation']) : (
 					in_array($path,[PingForm::PAGE,TracerouteForm::PAGE,DnsLookupForm::PAGE],true)
 					? ManagementRoute::decodeQuery($raw,['host']) : $route->query($raw))));
@@ -348,7 +350,8 @@ final readonly class ManagementRouter {
 				gatewayStatus: $identity->allows(ApiPermission::GatewayStatus), dashboard: $identity->allows(ApiPermission::Dashboard),
 				packagePages: array_values(array_map(static fn(PackageRegistration $item): array => $item->navigation(),
 					array_filter($visible, static fn(PackageRegistration $item): bool => $item->pagePath !== null))),
-					pages: PageCatalog::standard()->navigationFor($identity), menu: new DocumentMenuFacts($document, is_file('/var/run/gmirror_active'))),
+					pages: PageCatalog::standard()->navigationFor($identity), menu: new DocumentMenuFacts($document, is_file('/var/run/gmirror_active')),
+					setupGuide: self::setupGuide($store, $document, $identity)),
 			ManagementRoute::Ping => new ManagementResponse(200,['data'=>(new PingForm())->draft($document)]),
 			ManagementRoute::Traceroute => new ManagementResponse(200,['data'=>(new TracerouteForm())->draft($document)]),
 			ManagementRoute::TestPort => new ManagementResponse(200,['data'=>(new TestPortForm())->draft($document)]),
@@ -407,7 +410,9 @@ final readonly class ManagementRouter {
 			ManagementRoute::FirewallPortAliases => new ManagementResponse(200, ['data' => AliasCatalog::Ports->draft($document)]),
 			ManagementRoute::FirewallUrlAliases => \FreeSense\Http\Firewall\UrlAliasForm::listing($document),
 				ManagementRoute::FirewallAliases => new ManagementResponse(200, ['data' => AliasCatalog::Addresses->draft($document)]),
-			ManagementRoute::PortForwards => new ManagementResponse(200, ['data' => PortForwards::draft($document)]),
+			ManagementRoute::PortForwards => new ManagementResponse(200, ['data' => PortForwards::draft($document)
+				+ ['separator_revision' => ForwardSeparators::draft($document)['revision'], 'separators' => ForwardSeparators::rows($document)]]),
+			ManagementRoute::NptMappings => new ManagementResponse(200, ['data' => \FreeSense\Firewall\Nat\NptMappings::draft($document)]),
 			ManagementRoute::OneToOneMappings => new ManagementResponse(200, ['data' => \FreeSense\Firewall\Nat\OneToOneMappings::draft($document)]),
 			ManagementRoute::OutboundMappings => new ManagementResponse(200, ['data' => OutboundMappingForm::listing($document)]),
 			ManagementRoute::OutboundNat => new ManagementResponse(200, ['data' => array_diff_key(OutboundMappings::draft($document), ['mappings' => true])]),
@@ -426,9 +431,11 @@ final readonly class ManagementRouter {
 			ManagementRoute::StaticRouteEditor => StaticRoutingForm::editor($document, 'routes', $path),
 			ManagementRoute::InterfaceGroups => InterfaceGroupForm::listing($document),
 			ManagementRoute::InterfaceGroupEditor => InterfaceGroupForm::editor($document, $path),
-			ManagementRoute::LanDhcp => new ManagementResponse(200, ['data' => LanSettings::draft($document)]),
-			ManagementRoute::DhcpRegistration => new ManagementResponse(200, ['data'=>\FreeSense\Dns\DhcpRegistration::global($document)]),
-			ManagementRoute::DhcpMappings => new ManagementResponse(200, ['data'=>StaticMappings::snapshot($document)]),
+			ManagementRoute::DhcpServer => \FreeSense\Http\Dhcp\DhcpServerPage::read($document, $path),
+			ManagementRoute::DhcpRegistration => new ManagementResponse(200, ['data'=>\FreeSense\Dns\DhcpRegistration::global($document)
+				+ ['server' => \FreeSense\Dhcp\GlobalSettings::read($document)]]),
+			ManagementRoute::DhcpMappings => new ManagementResponse(200, ['data'=>\FreeSense\Http\Dhcp\DhcpServerPage::tabs($document, basename(dirname($path)))
+				+ StaticMappings::snapshot($document, basename(dirname($path)))]),
 			ManagementRoute::DhcpMappingEditor => (isset($query['lease']) || isset($query['reservation'])) && (!$identity->allows(ApiPermission::DhcpLeases)
 				|| !$identity->allows(ApiPermission::EditDhcpMapping))
 				? ManagementResponse::error(403,'forbidden','This key cannot open static mappings from DHCP leases.')
@@ -447,6 +454,15 @@ final readonly class ManagementRouter {
 				ManagementStatus::interfaces($route, $path, $query, $document, $identity),
 			default => throw new \LogicException('The resolved management operation requires a handler.'),
 		};
+	}
+
+	/** @return ?array{pending:bool,confirm:bool} null unless the caller may run the Setup Guide */
+	private static function setupGuide(ConfigurationStore $store, DOMDocument $document, ApiIdentity $identity): ?array {
+		if (!$identity->unrestricted() || !AccountsView::holder($document, $identity)->superuser()) {
+			return null;
+		}
+		$waiting = (new ManagementAddressGuard($store->directory))->read();
+		return ['pending' => (new SetupGuideMarker($store->directory))->pending(), 'confirm' => ($waiting['deadline'] ?? null) !== null];
 	}
 
 	/** The caller was authorized against the page grant before this runs. */
@@ -490,6 +506,8 @@ final readonly class ManagementRouter {
 	private function rules(ConfigurationStore $store, DOMDocument $doc, ApiIdentity $user): ManagementResponse {
 		$draft = RuleAccess::draft($doc, $user);
 		$draft += RuleAccess::routing($store,$doc,$draft['rules'],$user->ruleRoles(true) === null);
+		$draft += RuleAccess::schedules($doc, $draft['rules']);
+		$draft += \FreeSense\Http\Firewall\RuleListView::read($doc, $draft['rules'], $user->ruleRoles(false));
 		$draft += DhcpReturnView::read($store, $doc, $user, $draft['rules'], $this->dhcpReturnReader);
 		$draft['outbound_nat'] = $user->allows(ApiPermission::OutboundNat) ? OutboundNat::mode($doc) : null;
 		return new ManagementResponse(200, ['data' => $draft]);

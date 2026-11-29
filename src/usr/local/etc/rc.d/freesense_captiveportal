@@ -1,0 +1,27 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# The captive portal listeners, static permissions and kept sessions. Blocking unknown clients is part of the firewall
+# policy, which loads earlier; with this service down they stay blocked.
+# PROVIDE: freesense_captiveportal
+# REQUIRE: freesense_config netif freesense_routing
+# BEFORE: LOGIN
+# KEYWORD: shutdown nojail
+# shellcheck source=/dev/null
+. /etc/rc.subr
+name=freesense_captiveportal
+# shellcheck disable=SC2034
+rcvar=freesense_captiveportal_enable
+# shellcheck disable=SC2034
+freesense_captiveportal_svcj=NO
+# shellcheck disable=SC2034
+start_cmd='/usr/local/sbin/freesense-portal apply --boot'
+# shellcheck disable=SC2034
+restart_cmd='/usr/local/sbin/freesense-portal apply'
+# shellcheck disable=SC2034
+stop_cmd='/usr/local/sbin/freesense-portal stop'
+# shellcheck disable=SC2034
+status_cmd='/usr/local/sbin/freesense-portal status'
+load_rc_config "$name"
+# The saved zones decide what runs; with none enabled, start does nothing.
+: "${freesense_captiveportal_enable:=YES}"
+run_rc_command "$1"

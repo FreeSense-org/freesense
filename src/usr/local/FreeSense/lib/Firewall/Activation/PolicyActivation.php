@@ -6,25 +6,38 @@ namespace FreeSense\Firewall\Activation;
 use FreeSense\Firewall\Aliases\AliasResolutionInterval;
 use FreeSense\Firewall\Aliases\HostnameAliases;
 use FreeSense\Firewall\GatewayRuleRoutes;
+use FreeSense\Firewall\Schedules\LocalTime;
 use DOMDocument;
 use DomainException;
+use DOMXPath;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Config\Import\ImportedConfiguration;
 use FreeSense\Network\Interfaces\WanLease;
 use FreeSense\Network\Interfaces\WanLeaseObserver;
 use InvalidArgumentException;
 use RuntimeException;
+use Throwable;
 
 /* Own privileged loads, confirmed generations, rollback and interrupted operations. */
 final readonly class PolicyActivation {
 	public function __construct(private ConfigurationStore $config, private ActivationJournal $journal, private FsFirewallBackend $backend,
 		private \Closure $observe = SavedCandidate::observeLease(...), ?\Closure $selectGroups = null,
 		private \Closure $lookup = \FreeSense\Dns\LocalAddressLookup::query(...), private ?FallbackFirewall $fallback = null,
-		private ?\Closure $vhidLive = null) {
+		private ?\Closure $vhidLive = null, private ?\Closure $now = null) {
 		$this->selectGroups = $selectGroups ?? GatewayRuleRoutes::observer($config);
 	}
 
 	private \Closure $selectGroups;
+
+	private function now(): int {
+		return $this->now === null ? time() : ($this->now)();
+	}
+
+	/** Compile the saved policy as it applies at this time. */
+	private function compile(DOMDocument $doc, ?callable $lookup = null): SavedCandidate {
+		return SavedCandidate::fromDocument($doc, observe: $this->observe, selectGroups: $this->selectGroups, lookup: $lookup ?? $this->lookup,
+			vhidLive: $this->vhidLive, now: $this->now());
+	}
 
 	public static function forStore(ConfigurationStore $store): self {
 		$observer = new WanLeaseObserver($store->directory);
@@ -49,7 +62,7 @@ final readonly class PolicyActivation {
 			try {
 				$model = $state['current']['candidate']->hostnames ?? null;
 				$cached = static fn(array $names): array => $model?->observed($names) ?? [];
-				$desired = hash('sha256', SavedCandidate::fromDocument($doc, observe: $this->observe, selectGroups: $this->selectGroups, lookup: $cached, vhidLive: $this->vhidLive)->text);
+				$desired = hash('sha256', $this->compile($doc, $cached)->text);
 			} catch (InvalidArgumentException | DomainException | RuntimeException) {
 				$desired = null;
 			}
@@ -195,11 +208,12 @@ final readonly class PolicyActivation {
 		return [$state, $before];
 	}
 
-	public function apply(string $expected, ?callable $authorizeChange = null): string {
+	/** @param ?string $expected the reviewed digest; null takes what is saved now (a configuration received from the HA peer) */
+	public function apply(?string $expected, ?callable $authorizeChange = null): string {
 		return $this->config->withLockedDocument(function (DOMDocument $doc) use ($expected, $authorizeChange): string {
-			$candidate = SavedCandidate::fromDocument($doc, observe: $this->observe, selectGroups: $this->selectGroups, lookup: $this->lookup, vhidLive: $this->vhidLive);
+			$candidate = $this->compile($doc);
 			$hash = hash('sha256', $candidate->text);
-			if ($hash !== $expected) {
+			if ($expected !== null && $hash !== $expected) {
 				throw new DomainException('The saved firewall candidate has changed. Run check again.');
 			}
 			[$state, $before] = $this->recognizedPredecessor();
@@ -229,7 +243,7 @@ final readonly class PolicyActivation {
 	/** Replace a confirmed generation that cannot be restored on a cold, empty filter. The caller proves it may replace it. */
 	public function replaceCold(string $expected, callable $mayReplace): string {
 		return $this->config->withLockedDocument(function (DOMDocument $doc) use ($expected, $mayReplace): string {
-			$candidate = SavedCandidate::fromDocument($doc, observe: $this->observe, selectGroups: $this->selectGroups, lookup: $this->lookup, vhidLive: $this->vhidLive);
+			$candidate = $this->compile($doc);
 			$hash = hash('sha256', $candidate->text);
 			$state = $this->journal->read();
 			$before = $this->backend->inspect();
@@ -242,6 +256,40 @@ final readonly class PolicyActivation {
 					'candidate' => $candidate, 'native' => $native];
 				return $this->begin($state, $before, $target, 'apply', $doc, $load);
 			});
+		});
+	}
+
+	/**
+	 * A service was saved or applied: load the confirmed generation with that service's own rules as they are saved now.
+	 * Nothing else is read from the saved configuration, so unapplied rule, NAT and alias edits stay drafts.
+	 * @param \Closure(DOMDocument, SavedCandidate): SavedCandidate $change builds the next candidate (ServiceRules)
+	 * @param ?\Closure(DOMDocument): void $authorize
+	 */
+	public function reconcileServices(\Closure $change, ?\Closure $authorize = null): string {
+		return $this->config->withLockedDocument(function (DOMDocument $doc) use ($change, $authorize): string {
+			if ($authorize !== null) $authorize($doc);
+			$state = $this->journal->read();
+			$current = $state['current'];
+			if ($state['pending'] !== null) {
+				throw new ActivationConflict('A firewall operation is pending. Recover it first.');
+			}
+			if ($current === null) {
+				throw new ActivationConflict('No firewall policy has been applied yet. Apply the firewall changes.');
+			}
+			$before = $this->backend->inspect();
+			$cold = !$before['enabled'] && $before['empty'];
+			if (!$cold && !FsFilterFingerprint::same($before, ActivationJournal::effectiveNative($current))) {
+				throw new ActivationConflict('The running firewall differs from the confirmed policy. Apply the firewall changes.');
+			}
+			$after = $change($doc, $current['candidate']);
+			if (!ServiceRules::retainsApproval($current['candidate'], $after)) {
+				throw new DomainException('A service change cannot alter other firewall rules.');
+			}
+			if ($after === $current['candidate'] && !$cold) {
+				return hash('sha256', ActivationJournal::effectiveCandidate($current)->text);
+			}
+			$target = $after === $current['candidate'] ? $current : $this->prepareTarget($current, $this->freshGatewayCandidate($doc, $after));
+			return $this->begin($state, $before, $target, 'service', $doc);
 		});
 	}
 
@@ -267,6 +315,97 @@ final readonly class PolicyActivation {
 		if ($current['candidate']->permitsCarp()) return;
 		$target = $this->prepareTarget($current, $current['candidate']->withCarpPermit());
 		$this->begin($state, $before, $target, 'carp', $doc);
+		$this->settleSchedules($doc);
+	}
+
+	/**
+	 * The time switch of firewall schedules: load the confirmed generation with the rules whose schedules are open now. Only
+	 * the approved input is used, so unapplied edits stay drafts. Null when the confirmed policy has no schedules.
+	 */
+	public function reconcileSchedules(): ?string {
+		return $this->config->withLockedDocument(function (DOMDocument $doc): ?string {
+			$state = $this->journal->read();
+			$current = $state['current'];
+			if (($current['candidate']->schedules ?? null) === null && ($state['pending']['target']['candidate']->schedules ?? null) === null) return null;
+			if ($state['pending'] !== null) throw new ActivationConflict('Recover the pending firewall operation before switching schedules.');
+			$before = $this->backend->inspect();
+			if (!FsFilterFingerprint::same($before, ActivationJournal::effectiveNative($current))) {
+				throw new ActivationConflict('The native firewall differs from the confirmed schedule policy.');
+			}
+			$switched = $this->switchSchedules($doc, $state, $before);
+			if ($switched !== null) return $switched;
+			// As 1.2 did on each reload: states of a closed window that appeared or survived since are ended again.
+			$this->endExpiredStates($doc, $current['candidate']);
+			return hash('sha256', ActivationJournal::effectiveCandidate($current)->text);
+		});
+	}
+
+	/** Whether the running confirmed rules let through more than its schedules allow at this time. */
+	public function scheduleOverdue(): bool {
+		return $this->config->withLockedDocument(function (DOMDocument $doc): bool {
+			$state = $this->journal->read();
+			$current = $state['current'];
+			$candidate = $current['candidate'] ?? null;
+			if ($candidate?->schedules === null || !$candidate->permitsMoreThan($this->phased($doc, $candidate))) return false;
+			$native = $this->backend->inspect();
+			if ($this->fallback?->matches($native) ?? false) return false;
+			return ($state['pending']['operation'] ?? null) === 'schedule'
+				|| FsFilterFingerprint::same($native, ActivationJournal::effectiveNative($current));
+		});
+	}
+
+	/** End the states of every scheduled pass that is outside its window now, whatever rules are loaded. */
+	public function endScheduleStates(): void {
+		$this->config->withLockedDocument(function (DOMDocument $doc): void {
+			$candidate = $this->journal->read()['current']['candidate'] ?? null;
+			if ($candidate?->schedules !== null) $this->endExpiredStates($doc, $this->phased($doc, $candidate));
+		});
+	}
+
+	/** "Do not kill connections when schedule expires" (System > Advanced > Miscellaneous) keeps them, as in 1.2. */
+	private function endExpiredStates(DOMDocument $doc, SavedCandidate $candidate): void {
+		$labels = $candidate->expiredStateLabels();
+		if ($labels === [] || (new DOMXPath($doc))->query('/*/system/schedule_states')->length > 0) return;
+		foreach ($labels as $label) {
+			try {
+				$this->backend->retireScheduleStates($label);
+			} catch (Throwable $error) {
+				// The rule is gone already; the next schedule run tries again.
+				syslog(LOG_ERR, 'FreeSense firewall: states of an expired schedule were not ended: ' . $error->getMessage());
+			}
+		}
+	}
+
+	/** The approved candidate in the schedule phase of now; the same object when nothing switches. */
+	private function phased(DOMDocument $doc, SavedCandidate $candidate): SavedCandidate {
+		$schedules = $candidate->schedules;
+		if ($schedules === null) return $candidate;
+		$after = $schedules->at(LocalTime::of($doc, $this->now()));
+		return $after === $schedules ? $candidate : $candidate->withSchedules($after);
+	}
+
+	private function phaseTarget(DOMDocument $doc, array $target): array {
+		$after = $this->phased($doc, $target['candidate']);
+		return $after === $target['candidate'] ? $target : $this->prepareTarget($target, $after);
+	}
+
+	private function switchSchedules(DOMDocument $doc, array $state, array $native): ?string {
+		$current = $state['current'];
+		$before = $current['candidate'];
+		$after = $this->phased($doc, $before);
+		if ($after === $before) return null;
+		// Closing a window must not depend on anything that an opening one needs: devices, assignments or gateway health.
+		$after = $after->permitsMoreThan($before) ? $this->freshGatewayCandidate($doc, $after) : $after->withSchedules($after->schedules->restricting());
+		return $this->begin($state, $native, $this->prepareTarget($current, $after), 'schedule', $doc);
+	}
+
+	private function settleSchedules(DOMDocument $doc): ?string {
+		$state = $this->journal->read();
+		$current = $state['current'];
+		if (($current['candidate']->schedules ?? null) === null || $state['pending'] !== null) return null;
+		$native = $this->backend->inspect();
+		return FsFilterFingerprint::same($native, ActivationJournal::effectiveNative($current))
+			? $this->switchSchedules($doc, $state, $native) : null;
 	}
 
 	public function rollback(string $expected, ?string $previous = null): string {
@@ -284,13 +423,18 @@ final readonly class PolicyActivation {
 			if (!FsFilterFingerprint::same($before, ActivationJournal::effectiveNative($current))) {
 				throw new DomainException('Active PF rules have changed outside the firewall service.');
 			}
-			$state['previous']['candidate']->requireAssignments($doc);
 			$restore = $state['previous'];
+			// The captive portal stays as it is enforced now: restoring older rules must not unblock or strand its clients.
+			$portal = $current['candidate']->portal?->input;
+			if ($restore['candidate']->portal?->input !== $portal) {
+				$restore = $this->prepareTarget($restore, $restore['candidate']->withServiceInput(['captive_portal' => $portal]));
+			}
+			$restore['candidate']->requireAssignments($doc);
 			// A CARP address may still be live: an older generation keeps the pass the current one has.
 			if ($current['candidate']->permitsCarp() && !$restore['candidate']->permitsCarp()) {
 				$restore = $this->prepareTarget($restore, $restore['candidate']->withCarpPermit());
 			}
-			$target = $this->gatewayTarget($doc,$restore);
+			$target = $this->gatewayTarget($doc,$this->phaseTarget($doc,$restore));
 			if ($target['candidate']->leaseTuple !== null) {
 				$target['withdrawn'] = !$this->openReady($doc, $target['candidate']);
 			}
@@ -300,65 +444,86 @@ final readonly class PolicyActivation {
 
 	public function recover(?string $expected = null): string {
 		return $this->config->withLockedDocument(function (DOMDocument $doc) use ($expected): string {
-			$state = $this->journal->read();
-			if ($expected !== null && $expected !== ($state['pending']['target']['sha256'] ?? $state['current']['sha256'] ?? null)) {
-				throw new DomainException('The firewall recovery target changed. Review the current policy again.');
-			}
-			$before = $this->backend->inspect();
-			// Re-evaluate an interrupted, uninstalled DNS-only transition independently of gateway health.
-			// A cold kernel or exact predecessor still belongs to the previously confirmed operator generation.
-			$pending = $state['pending'];
-			if (($pending['operation'] ?? null) === 'resolve' && ($pending['target']['candidate']->gatewayRoutes ?? null) !== null
-				&& !FsFilterFingerprint::same($before, ActivationJournal::effectiveNative($pending['target']))
-				&& (FsFilterFingerprint::same($before,$pending['before']) || (!$before['enabled'] && $before['empty']))) {
-				$state['pending'] = null;
+			$sha = $this->recoverGeneration($doc, $expected);
+			// A generation finished from the journal may carry the schedule phase of an earlier time.
+			return $this->settleSchedules($doc) ?? $sha;
+		});
+	}
+
+	private function recoverGeneration(DOMDocument $doc, ?string $expected): string {
+		$state = $this->journal->read();
+		if ($expected !== null && $expected !== ($state['pending']['target']['sha256'] ?? $state['current']['sha256'] ?? null)) {
+			throw new DomainException('The firewall recovery target changed. Review the current policy again.');
+		}
+		$before = $this->backend->inspect();
+		// Re-evaluate an interrupted, uninstalled DNS-only transition independently of gateway health.
+		// A cold kernel or exact predecessor still belongs to the previously confirmed operator generation.
+		$pending = $state['pending'];
+		// A schedule switch that was not installed is decided again from the current time.
+		$switch = ($pending['operation'] ?? null) === 'schedule';
+		if (($switch || (($pending['operation'] ?? null) === 'resolve' && ($pending['target']['candidate']->gatewayRoutes ?? null) !== null))
+			&& !FsFilterFingerprint::same($before, ActivationJournal::effectiveNative($pending['target']))
+			&& (FsFilterFingerprint::same($before,$pending['before']) || (!$before['enabled'] && $before['empty'])
+				|| ($switch && ($this->fallback?->matches($before) ?? false)))) {
+			$state['pending'] = null;
+			$this->journal->write($state);
+		}
+		if ($state['pending'] !== null) {
+			$target = $state['pending']['target'];
+			// An uninstalled operator generation is loaded in the schedule phase of now, never in the one it was prepared in.
+			if (in_array($state['pending']['operation'], ['apply','rollback','restore'], true) && $target['candidate']->schedules !== null
+				&& (FsFilterFingerprint::same($before,$state['pending']['before']) || (!$before['enabled'] && $before['empty']))) {
+				$target = $this->phaseTarget($doc,$target);
+				$state['pending']['target'] = $target;
 				$this->journal->write($state);
 			}
-			if ($state['pending'] !== null) {
-				$target = $state['pending']['target'];
-				if ($target['candidate']->gatewayRoutes !== null) {
-					// Recheck health before cold replay. A recognized already-loaded target can be journaled first.
-					$effective = ActivationJournal::effectiveNative($target);
-					if (FsFilterFingerprint::same($before, $effective) || ($before['enabled'] && FsFilterFingerprint::awaitingTimeout($before, $effective, $state['pending']['before']))) {
-						$this->finish($state,$before,$doc);
-						return $this->updateGatewaySelection($doc,$this->journal->read(),$this->backend->inspect());
-					}
-					if (FsFilterFingerprint::same($before,$state['pending']['before']) || (!$before['enabled'] && $before['empty'])) {
-						$target = $this->gatewayTarget($doc,$target);
-						$state['pending']['target'] = $target;
-						$this->journal->write($state);
-					}
+			if ($target['candidate']->gatewayRoutes !== null) {
+				// Recheck health before cold replay. A recognized already-loaded target can be journaled first.
+				$effective = ActivationJournal::effectiveNative($target);
+				if (FsFilterFingerprint::same($before, $effective) || ($before['enabled'] && FsFilterFingerprint::awaitingTimeout($before, $effective, $state['pending']['before']))) {
+					$this->finish($state,$before,$doc);
+					return $this->updateGatewaySelection($doc,$this->journal->read(),$this->backend->inspect());
 				}
-				if ($target['candidate']->leaseTuple !== null && !$target['withdrawn'] && !$before['enabled'] && $before['empty']) {
-					return $this->closePending($state, $before, $doc);
+				if (FsFilterFingerprint::same($before,$state['pending']['before']) || (!$before['enabled'] && $before['empty'])) {
+					$target = $this->gatewayTarget($doc,$target);
+					$state['pending']['target'] = $target;
+					$this->journal->write($state);
 				}
-				if ($target['candidate']->leaseTuple === null) {
-					$target['candidate']->requireAssignments($doc);
-				}
-				return $this->finish($state, $before, $doc);
 			}
-			if ($state['current'] === null) {
-				throw new DomainException('No firewall generation has been confirmed.');
+			if ($target['candidate']->leaseTuple !== null && !$target['withdrawn'] && !$before['enabled'] && $before['empty']) {
+				return $this->closePending($state, $before, $doc);
 			}
-			if ($state['current']['candidate']->leaseTuple === null) {
-				$state['current']['candidate']->requireAssignments($doc);
+			if ($target['candidate']->leaseTuple === null) {
+				$target['candidate']->requireAssignments($doc);
 			}
-			if (!FsFilterFingerprint::same($before, ActivationJournal::effectiveNative($state['current']))
-				&& ImportedConfiguration::rebuildRequested($this->config->directory)) {
-				throw new DomainException('A configuration was imported: the policy confirmed before it is not restored. Apply the firewall policy.');
-			}
-			if (FsFilterFingerprint::same($before, ActivationJournal::effectiveNative($state['current']))) {
-				return $this->updateGatewaySelection($doc,$state,$before);
-			}
-			if (!$this->replaceable($before)) {
-				throw new DomainException('Cannot recover over unrecognized PF rules.');
-			}
-			$target = $this->gatewayTarget($doc,$state['current']);
-			if ($target['candidate']->leaseTuple !== null) {
-				$target['withdrawn'] = true;
-			}
-			return $this->begin($state, $before, $target, 'restore', doc: $doc);
-		});
+			return $this->finish($state, $before, $doc);
+		}
+		if ($state['current'] === null) {
+			throw new DomainException('No firewall generation has been confirmed.');
+		}
+		if ($state['current']['candidate']->leaseTuple === null) {
+			$state['current']['candidate']->requireAssignments($doc);
+		}
+		if (!FsFilterFingerprint::same($before, ActivationJournal::effectiveNative($state['current']))
+			&& ImportedConfiguration::rebuildRequested($this->config->directory)) {
+			throw new DomainException('A configuration was imported: the policy confirmed before it is not restored. Apply the firewall policy.');
+		}
+		if (FsFilterFingerprint::same($before, ActivationJournal::effectiveNative($state['current']))) {
+			return $this->updateGatewaySelection($doc,$state,$before);
+		}
+		if (!$this->replaceable($before)) {
+			throw new DomainException('Cannot recover over unrecognized PF rules.');
+		}
+		$target = $this->gatewayTarget($doc,$this->phaseTarget($doc,$state['current']));
+		// Loading it checks the assignments. Refuse before the journal records the load: a pending operation that can never
+		// finish would also stop the boot guard from rebuilding the rules from the saved configuration.
+		if (!($target['candidate']->schedules?->restricts ?? false)) {
+			$target['candidate']->requireAssignments($doc);
+		}
+		if ($target['candidate']->leaseTuple !== null) {
+			$target['withdrawn'] = true;
+		}
+		return $this->begin($state, $before, $target, 'restore', doc: $doc);
 	}
 
 	private function observation(DOMDocument $doc): ?WanLease {
@@ -471,14 +636,17 @@ final readonly class PolicyActivation {
 			$staged = $effective;
 			$staged['enabled'] = false;
 			$predecessor = $pending['before'];
-			$loaded = $native['enabled'] ? $effective : $staged;
+			$loaded = $effective;
+			$loaded['enabled'] = $native['enabled'];
+			// Disabling all filtering loads the rules first: an interruption leaves them loaded with PF still on.
+			$disabling = !$effective['enabled'] && FsFilterFingerprint::same($native, $loaded);
 			$canRetire = ($native['enabled'] === $predecessor['enabled'])
 				&& FsFilterFingerprint::pendingRules($native, $loaded, $predecessor);
 			$superseded = $target['native'];
 			$superseded['enabled'] = $native['enabled'];
 			$closingOpen = ($pending['closing'] ?? false)
 				&& FsFilterFingerprint::pendingRules($native, $superseded, $predecessor);
-			if (!FsFilterFingerprint::same($native, $predecessor) && !FsFilterFingerprint::same($native, $staged) && !$canRetire
+			if (!FsFilterFingerprint::same($native, $predecessor) && !FsFilterFingerprint::same($native, $staged) && !$canRetire && !$disabling
 				&& !$closingOpen
 				&& !FsFilterFingerprint::afterRefusal($native, $predecessor) && ($native['enabled'] || !$native['empty'])) {
 				throw new DomainException('Cannot reconcile the pending operation with the current PF rules.');
@@ -490,11 +658,11 @@ final readonly class PolicyActivation {
 			} else {
 				if ($closingOpen) $predecessor = $native;
 				// A cold replay or different approval could introduce unrelated LAN, OPT or management permits.
-				$target['candidate']->requireAssignments($doc);
+				if (!($target['candidate']->schedules?->restricts ?? false)) $target['candidate']->requireAssignments($doc);
 			}
 			try {
 				if ($load !== null) {
-					$this->requireFreshGatewayCandidate($doc,$target['candidate']);
+					if (!($target['candidate']->schedules?->restricts ?? false)) $this->requireFreshGatewayCandidate($doc,$target['candidate']);
 					$native = $load($native, !$native['enabled'], $predecessor);
 				} else {
 					$install = function (array $expected, callable $load) use ($doc, $target, $effective, $native, $predecessor): ?array {
@@ -505,7 +673,8 @@ final readonly class PolicyActivation {
 							return null;
 						}
 						// A source timeout can finish on already-live reviewed rules before recovery refreshes group health.
-						if (!$native['enabled'] || !FsFilterFingerprint::awaitingTimeout($native, $effective, $predecessor)) {
+						if (!($target['candidate']->schedules?->restricts ?? false)
+							&& (!$native['enabled'] || !FsFilterFingerprint::awaitingTimeout($native, $effective, $predecessor))) {
 							$this->requireFreshGatewayCandidate($doc,$target['candidate']);
 						}
 						return $load($native, !$native['enabled'], $predecessor);
@@ -535,19 +704,21 @@ final readonly class PolicyActivation {
 		}
 		$old = $state['current']['candidate'] ?? null;
 		$activeLabel = ($target['withdrawn'] ?? false) ? null : $target['candidate']->leaseLabel;
-		if ($old?->leaseLabel !== null && $old->leaseLabel !== $activeLabel) {
+		// With filtering disabled every state is gone already.
+		if ($old?->leaseLabel !== null && $old->leaseLabel !== $activeLabel && $effective['enabled']) {
 			$this->backend->retireLeaseStates($old, $effective);
 		}
 		if (($pending['closing'] ?? false) && $target['candidate']->leaseLabel !== $old?->leaseLabel) {
 			$this->backend->retireLeaseStates($target['candidate'], $effective);
 		}
-		if ($state['current'] !== null && !in_array($pending['operation'],['reroute','resolve','restore','carp'],true) && $state['current']['sha256'] !== $target['sha256']) {
+		if ($state['current'] !== null && !in_array($pending['operation'],['reroute','resolve','restore','carp','schedule','service'],true) && $state['current']['sha256'] !== $target['sha256']) {
 			$state['previous'] = $state['current'];
 		}
 		$state['current'] = $target;
 		$state['pending'] = null;
 		$this->journal->write($state);
 		$this->fallback?->forget();
+		$this->endExpiredStates($doc, $target['candidate']);
 		return hash('sha256', ActivationJournal::effectiveCandidate($target)->text);
 	}
 

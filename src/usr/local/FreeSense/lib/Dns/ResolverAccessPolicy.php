@@ -37,7 +37,8 @@ final class ResolverAccessPolicy {
 		return $action;
 	}
 
-	public static function append(array &$lines, array $custom, bool $manual, ?string $lan, ?string $lan6, bool $ipv6, bool $lo6): void {
+	/** @param list<string> $networks the automatically allowed networks (ResolverClientNetworks) */
+	public static function append(array &$lines, array $custom, bool $manual, array $networks, bool $ipv6, bool $lo6): void {
 		$base = ['0.0.0.0/0'=>'refuse'];
 		if ($ipv6) $base['::/0'] = 'refuse';
 		if ($manual) {
@@ -47,8 +48,7 @@ final class ResolverAccessPolicy {
 		} else {
 			$base['127.0.0.1/32'] = 'allow';
 			if ($lo6) $base['::1/128'] = 'allow';
-			if ($lan !== null) $base[$lan] = 'allow';
-			if ($lan6 !== null) $base[$lan6] = 'allow';
+			foreach ($networks as $network) $base[$network] = 'allow';
 		}
 		$lines[] = self::CONTEXT . self::binding(self::lines($base));
 		if ($manual) {

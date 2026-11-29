@@ -10,6 +10,8 @@ use InvalidArgumentException;
 final class PacketTagPolicy {
 	private const string EMPTY = 'FS_T_NONE';
 	public const string FLOATING = 'FS_FLOAT_PASS';
+	/** The floating proof of rules without state. */
+	public const string FLOATING_STATELESS = 'FS_FLOAT_PASS_NOSTATE';
 	private array $known = [];
 	private int $bytes = 0;
 
@@ -17,15 +19,18 @@ final class PacketTagPolicy {
 
 	public static function forRules(array $rules, array $redirects = []): ?self {
 		$names = [];
-		$floating = false;
+		$floating = $stateless = false;
 		foreach ($rules as $rule) {
 			if ($rule->tags?->set !== null) { $names[$rule->tags->set] = true; }
 			if ($rule->tags?->match !== null) { $names[$rule->tags->match] = true; }
-			$floating = $floating || ($rule->floating !== null && $rule->floating->direction !== 'out' && $rule->action === 'pass');
+			$permits = $rule->floating !== null && $rule->floating->direction !== 'out' && $rule->action === 'pass';
+			$floating = $floating || ($permits && !$rule->options?->stateless());
+			$stateless = $stateless || ($permits && $rule->options?->stateless());
 		}
 		if (!$names) { return null; }
 		ksort($names, SORT_STRING);
-		$program = new self([null, ...array_keys($names)], [null, ...($floating ? [self::FLOATING] : []), ...$redirects]);
+		$program = new self([null, ...array_keys($names)], [null, ...($floating ? [self::FLOATING] : []),
+			...($stateless ? [self::FLOATING_STATELESS] : []), ...$redirects]);
 		foreach ($program->proofs as $proof) {
 			foreach ($program->marks as $mark) {
 				$program->symbol($proof, $mark);

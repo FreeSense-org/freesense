@@ -223,4 +223,6 @@ foreach (glob(dirname(__DIR__) . '/src/usr/local/etc/rc.d/freesense_*') ?: [] as
 	checkPipe(preg_match('/^rcvar=(\w+_enable)$/m', (string)file_get_contents($script), $rcvar) === 1
 		&& str_contains($media['/etc/rc.conf'], $rcvar[1] . '="NO"'), basename($script) . ' is not switched off on the medium.');
 }
+// The scponly package's rc script has no default: without one rc warns at every boot and the boot screen reports it.
+checkPipe(str_contains($files['/etc/rc.conf'][1], 'scponlyc_enable="NO"') && str_contains($media['/etc/rc.conf'], 'scponlyc_enable="NO"'), 'scponlyc default.');
 echo "Installer pipeline passed configuration validation, packages, target files, console, handoff, ordering and failure cleanup.\n";

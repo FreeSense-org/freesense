@@ -25,7 +25,7 @@ final class ConfigurationImporter12
 	/** Top-level sections the 2.0 code reads with their 1.2 structure. Everything else needs a converter (ImportConverters). */
 	public const array SUPPORTED = [
 		'system', 'interfaces', 'syslog',
-		'restapi', 'rrd', 'revision', 'routing6', 'kea', 'installedpackages', 'lan_management', 'notifications', 'hasync',
+		'restapi', 'rrd', 'revision', 'routing6', 'installedpackages', 'lan_management', 'notifications', 'hasync',
 		'dhcpdv6', 'kea6', 'dhcrelay', 'dhcrelay6', 'sysctl',
 		'ipsec',
 		// D4 PPP: links, PPPoE servers, L2TP server, and cron (the PPPoE periodic reset items; other items are kept, not run).
@@ -45,7 +45,7 @@ final class ConfigurationImporter12
 	 */
 	private const array MOST = ['filter/rule' => 5000, 'aliases/alias' => 2000, 'nat/rule' => 1000, 'nat/outbound/rule' => 1000,
 		'nat/onetoone' => 1000, 'staticroutes/route' => 1000, 'gateways/gateway_item' => 256, 'gateways/gateway_group' => 128,
-		'virtualip/vip' => 1000, 'dhcpd/lan/staticmap' => 2000, 'unbound/hosts' => 2000, 'unbound/domainoverrides' => 1000, 'unbound/acls' => 500];
+		'virtualip/vip' => 1000, 'unbound/hosts' => 2000, 'unbound/domainoverrides' => 1000, 'unbound/acls' => 500];
 
 	/** `system/imported_from` marks an imported configuration: its firewall policy is the operator's, never the factory one. */
 	public const string MARKER = 'imported_from';
@@ -170,6 +170,12 @@ final class ConfigurationImporter12
 				if (trim($command->textContent) !== '') {
 					$context->unsupported("A $label is configured; 2.0 does not run it.");
 				}
+			}
+		}
+		foreach ($context->section('dhcpdv6') === null ? [] : ImportContext::children($context->section('dhcpdv6')) as $record) {
+			if (str_contains(ImportContext::text($record, 'rainterface'), '_vip') && !in_array(ImportContext::text($record, 'ramode'), ['', 'disabled'], true)) {
+				$context->unsupported('Router advertisements on ' . $context->interfaceName($record->tagName)
+					. ': the CARP RA Interface is not applied, so both nodes of a high availability pair would advertise.');
 			}
 		}
 		if ($context->entries('cron/item') !== []) {

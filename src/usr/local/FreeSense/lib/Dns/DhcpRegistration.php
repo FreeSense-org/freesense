@@ -7,7 +7,7 @@ use DOMDocument;
 use DOMXPath;
 use DomainException;
 use FreeSense\Config\XmlFields;
-use FreeSense\Dhcp\LanSettings;
+use FreeSense\Dhcp\ScopeSettings;
 use FreeSense\Validation\InvalidField;
 use FreeSense\Validation\TextFormat;
 use InvalidArgumentException;
@@ -80,21 +80,23 @@ final class DhcpRegistration {
 		$path = new DOMXPath($doc);
 		$seen = $overrides;
 		$static = $path->query('/freesense/unbound/regdhcpstatic')->length > 0;
-		if (!$path->evaluate('boolean(/freesense/dhcpd/lan/staticmap)')) { return self::records6($doc, $records, $seen, $static); }
-		$settings = LanSettings::fromDocument($doc);
+		if (!$path->evaluate('boolean(/freesense/dhcpd/*/staticmap)')) { return self::records6($doc, $records, $seen, $static); }
 		$global = self::globalEnabled($doc);
 		$systemDomain = null;
-		foreach ($settings->reservations as $row) {
-			// "Register DHCP static mappings" (unbound/regdhcpstatic) registers every named reservation of an enabled server.
-			if ($row->address === null || $row->hostname === null
-				|| !(self::enabled($global, $settings->registrationPolicy, $row->registrationPolicy) || ($static && $settings->enabled))) {
-				continue;
-			}
-			$domain = $row->registrationDomain ?? $settings->registrationDomain ?? ($systemDomain ??= self::systemDomain($doc));
-			$name = self::name($row->hostname, $domain);
-			if (!in_array($row->address, $seen[$name] ?? [], true)) {
-				$records[] = [$name, [$row->address]];
-				$seen[$name][] = $row->address;
+		foreach (ScopeSettings::all($doc) as $settings) {
+			foreach ($settings->reservations as $row) {
+				// "Register DHCP static mappings" (unbound/regdhcpstatic) registers every named reservation of an enabled server.
+				if ($row->address === null || $row->hostname === null
+					|| !(self::enabled($global, $settings->registrationPolicy, $row->registrationPolicy) || ($static && $settings->enabled))) {
+					continue;
+				}
+				$domain = $row->registrationDomain ?? $row->options['domain'] ?? $settings->registrationDomain ?? $settings->options['domain']
+					?? ($systemDomain ??= self::systemDomain($doc));
+				$name = self::name($row->hostname, $domain);
+				if (!in_array($row->address, $seen[$name] ?? [], true)) {
+					$records[] = [$name, [$row->address]];
+					$seen[$name][] = $row->address;
+				}
 			}
 		}
 		return self::records6($doc, $records, $seen, $static);

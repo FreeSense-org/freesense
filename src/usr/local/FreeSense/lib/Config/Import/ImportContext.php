@@ -41,10 +41,12 @@ final class ImportContext {
 	public array $gatewayGroups = [];
 	/** @var array<string,'address'|'port'> converted aliases */
 	public array $aliases = [];
+	/** @var array<string,string> 1.2 associated-rule-id of a filter rule => its 2.0 rule id */
+	public array $associations = [];
+	/** @var array<string,true> converted schedules */
+	public array $schedules = [];
 	/** @var array<string,string> 1.2 interface group name => 2.0 selector */
 	public array $groups = [];
-	/** @var array<string,array<string,mixed>> converted enabled or disabled rule records by 1.2 associated-rule-id */
-	public array $associated = [];
 	/** @var array<string,true> downloaded address aliases that start without a single entry */
 	public array $unseeded = [];
 	/** @var array<string,true> */

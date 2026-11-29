@@ -7,6 +7,8 @@ use FreeSense\System\CommandOutput;
 require dirname(__DIR__) . '/src/usr/local/FreeSense/autoload.php';
 require_once __DIR__ . '/IfconfigFixture.php';
 
+putenv('FREESENSE_DHCLIENT_DIR=' . sys_get_temp_dir() . '/freesense-dhclient-' . bin2hex(random_bytes(6)));
+
 function ifCheck(bool $ok, string $message): void {
 	if (!$ok) throw new RuntimeException($message);
 }
@@ -38,7 +40,10 @@ $addresses = new InterfaceAddresses($collector, $command);
 // Boot: every enabled optional interface gets its saved IPv4 setting; WAN, LAN, disabled and PPP ones are left alone.
 $lines = $addresses->applyOptional($doc);
 ifCheck(in_array('/sbin/ifconfig vtnet2 inet 198.51.100.2/24 up', $ran, true), 'The static OPT address is applied: ' . implode('; ', $ran));
-ifCheck(in_array('/sbin/dhclient -b vtnet3', $ran, true), 'The OPT DHCP client starts.');
+// Beside a DHCP WAN the optional client runs the script that never takes the default route.
+ifCheck(count(preg_grep('~^/sbin/dhclient -b -c \S+dhclient_opt2\.conf vtnet3$~', $ran)) === 1, 'The OPT DHCP client starts: ' . implode('; ', $ran));
+ifCheck(file_get_contents(getenv('FREESENSE_DHCLIENT_DIR') . '/dhclient_opt2.conf') === 'script "/usr/local/libexec/freesense-dhclient-script";' . "\n",
+	'The secondary client names the wrapper script.');
 ifCheck(in_array('/sbin/ifconfig vtnet5 up', $ran, true), 'An interface without a type is brought up.');
 ifCheck(array_filter($ran, static fn(string $c): bool => preg_match('/vtnet[0149]|pppoe/', $c) === 1) === [], 'Nothing else is touched: ' . implode('; ', $ran));
 ifCheck(str_contains(implode("\n", $lines), 'OPT5 (vtnet9): the device is not present yet.'), 'A missing device is reported.');

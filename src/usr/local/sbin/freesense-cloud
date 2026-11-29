@@ -1,0 +1,90 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+/* First boot of a cloud instance: `freesense-cloud provision` reads {"query": ..., "declaresKeys": bool} on standard
+ * input (written by the cloud image's datasource query) and sets the machine up. Exit 0 done, 1 failed, 2 refused. */
+
+use FreeSense\Cloud\CloudMetadata;
+use FreeSense\Cloud\CloudProvisioning;
+use FreeSense\Cloud\CloudRefused;
+use FreeSense\Cloud\InvalidMetadata;
+use FreeSense\Config\ConfigurationDocument;
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Network\Diagnostics\SnapshotCollector;
+use FreeSense\System\Admin\AdminAccessConfig;
+use FreeSense\System\AtomicTextFile;
+use FreeSense\System\CommandOutput;
+use FreeSense\System\Ssh\SshdConfig;
+use FreeSense\System\TimezoneCatalog;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+if ($argc !== 2 || $argv[1] !== 'provision') {
+	fwrite(STDERR, "Usage: freesense-cloud provision < query.json\n");
+	exit(64);
+}
+$run = static function (array $command): void {
+	if (CommandOutput::read($command)->exitCode !== 0) {
+		fwrite(STDERR, 'WARNING: FreeSense cloud: ' . basename($command[0]) . " failed.\n");
+	}
+};
+// What the System does not apply from the configuration at boot. Services start later, in their rc order.
+$system = static function (string $xml) use ($run): void {
+	$document = ConfigurationDocument::parse($xml);
+	$path = new DOMXPath($document);
+	$host = $path->evaluate('string(/freesense/system/hostname)');
+	$domain = $path->evaluate('string(/freesense/system/domain)');
+	if ($host !== '') {
+		$name = $domain === '' ? $host : "$host.$domain";
+		$run(['/usr/sbin/sysrc', "hostname=$name"]);
+		$run(['/bin/hostname', $name]);
+	}
+	$zone = $path->evaluate('string(/freesense/system/timezone)');
+	if ($zone !== '' && (new TimezoneCatalog())->contains($zone)) {
+		(new AtomicTextFile())->write('/etc/localtime', (string)file_get_contents(TimezoneCatalog::ROOT . '/' . $zone), 0644);
+	}
+	$sshd = AdminAccessConfig::sshd(AdminAccessConfig::stored($document));
+	if ($sshd->enabled) {
+		$files = new AtomicTextFile();
+		$files->write(SshdConfig::FILE, SshdConfig::render($sshd));
+		$files->write(SshdConfig::RC_FILE, SshdConfig::rc());
+		$run(['/usr/sbin/sysrc', 'sshd_enable=YES']);
+	}
+};
+try {
+	if (PHP_OS !== 'FreeBSD' || posix_geteuid() !== 0) {
+		throw new RuntimeException('Run as root on FreeSense.');
+	}
+	$input = stream_get_contents(STDIN, 1048577);
+	$data = is_string($input) && strlen($input) <= 1048576 ? json_decode($input, true, 32) : null;
+	if (!is_array($data) || !is_array($data['query'] ?? null)) {
+		throw new InvalidMetadata('The datasource query is not readable.');
+	}
+	$cards = [];
+	foreach ((new SnapshotCollector())->collect()->devices as $name => $device) {
+		if (!in_array('LOOPBACK', $device['flags'] ?? [], true) && is_string($device['mac'] ?? null) && $device['mac'] !== ''
+			&& preg_match('/\A(?:lo|pflog|pfsync|enc)[0-9]*\z/', (string)$name) !== 1) {
+			$cards[] = ['name' => (string)$name, 'mac' => $device['mac']];
+		}
+	}
+	$directory = '/cf/conf/freesense';
+	if (!is_dir($directory) && !mkdir($directory, 0700, true) && !is_dir($directory)) {
+		throw new RuntimeException('Cannot create the configuration directory.');
+	}
+	$result = (new CloudProvisioning(new ConfigurationStore($directory), $system))
+		->run(CloudMetadata::fromQuery($data['query'], ($data['declaresKeys'] ?? false) === true), $cards);
+	echo 'FreeSense cloud: ', $result['message'], "\n";
+	foreach ($result['notes'] as $note) {
+		echo 'FreeSense cloud: ', $note, "\n";
+	}
+} catch (CloudRefused $refusal) {
+	fwrite(STDERR, 'FreeSense cloud setup refused. ' . $refusal->getMessage() . "\n");
+	exit(2);
+} catch (InvalidMetadata $error) {
+	fwrite(STDERR, 'FreeSense cloud setup refused. ' . $error->getMessage() . "\n");
+	exit(2);
+} catch (Throwable) {
+	// Datasource content and native diagnostics stay out of the console.
+	fwrite(STDERR, "FreeSense cloud setup failed.\n");
+	exit(1);
+}

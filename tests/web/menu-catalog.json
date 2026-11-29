@@ -143,6 +143,19 @@
                         "pageId": null
                     },
                     {
+                        "pageId": "setup-guide",
+                        "id": "system-setup-guide",
+                        "label": "Setup Guide",
+                        "icon": "fa-wand-magic-sparkles",
+                        "targets": [
+                            [
+                                "/system/setup-guide",
+                                "setupGuide",
+                                null
+                            ]
+                        ]
+                    },
+                    {
                         "id": "system-update",
                         "label": "Update",
                         "icon": "fa-arrows-rotate",
@@ -466,7 +479,8 @@
                         "related": [
                             "/firewall/nat/port-forwards",
                             "/firewall/nat/one-to-one",
-                            "/firewall/nat/outbound"
+                            "/firewall/nat/outbound",
+                            "/firewall/nat/npt"
                         ],
                         "id": "firewall-nat",
                         "label": "NAT",
@@ -501,6 +515,16 @@
                                 "/firewall/nat/outbound",
                                 "outboundEditor",
                                 "outboundEditor"
+                            ],
+                            [
+                                "/firewall/nat/npt",
+                                "npt",
+                                "nptEditor"
+                            ],
+                            [
+                                "/firewall/nat/npt",
+                                "nptEditor",
+                                "nptEditor"
                             ]
                         ],
                         "pageId": null
@@ -524,18 +548,23 @@
                         "pageId": null
                     },
                     {
+                        "pageId": "firewall-schedules",
                         "id": "firewall-schedules",
                         "label": "Schedules",
                         "icon": "fa-calendar-days",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     },
                     {
+                        "pageId": "firewall-shaper",
+                        "related": [
+                            "/firewall/shaper/queues",
+                            "/firewall/shaper/limiters",
+                            "/firewall/shaper/wizards"
+                        ],
                         "id": "firewall-traffic-shaper",
                         "label": "Traffic Shaper",
                         "icon": "fa-gauge-high",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     },
                     {
                         "pageId": "virtual-ips",
@@ -578,6 +607,9 @@
                     },
                     {
                         "condition": "dhcp-enabled",
+                        "related": [
+                            "/services/dhcp"
+                        ],
                         "id": "services-dhcp-server",
                         "label": "DHCP Server",
                         "icon": "fa-server",
@@ -616,11 +648,11 @@
                         "targets": []
                     },
                     {
+                        "pageId": "services-dns-forwarder",
                         "id": "services-dns-forwarder",
                         "label": "DNS Forwarder",
                         "icon": "fa-forward",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     },
                     {
                         "pageId": "dns-host-overrides",
@@ -656,11 +688,11 @@
                         ]
                     },
                     {
+                        "pageId": "services-dynamic-dns",
                         "id": "services-dynamic-dns",
                         "label": "Dynamic DNS",
                         "icon": "fa-arrows-rotate",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     },
                     {
                         "pageId": "services-ntp",
@@ -690,11 +722,11 @@
                 "icon": "fa-route",
                 "items": [
                     {
+                        "pageId": "services-igmp-proxy",
                         "id": "services-igmp-proxy",
                         "label": "IGMP Proxy",
                         "icon": "fa-people-group",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     }
                 ]
             },
@@ -704,11 +736,11 @@
                 "icon": "fa-shield-halved",
                 "items": [
                     {
+                        "pageId": "services-captive-portal",
                         "id": "services-captive-portal",
                         "label": "Captive Portal",
                         "icon": "fa-id-card-clip",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     }
                 ]
             },
@@ -724,11 +756,11 @@
                 "icon": "fa-chart-line",
                 "items": [
                     {
+                        "pageId": "services-snmp",
                         "id": "services-snmp",
                         "label": "SNMP",
                         "icon": "fa-chart-line",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     }
                 ]
             },
@@ -757,18 +789,18 @@
                     },
                     {
                         "condition": "multi-interface",
+                        "pageId": "services-upnp",
                         "id": "services-upnp",
                         "label": "UPnP IGD & PCP",
                         "icon": "fa-plug-circle-bolt",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     },
                     {
+                        "pageId": "services-wake-on-lan",
                         "id": "services-wake-on-lan",
                         "label": "Wake-on-LAN",
                         "icon": "fa-power-off",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     }
                 ]
             }
@@ -963,11 +995,11 @@
                     },
                     {
                         "condition": "multi-interface",
+                        "pageId": "status-upnp",
                         "id": "status-upnp",
                         "label": "UPnP IGD & PCP",
                         "icon": "fa-plug-circle-bolt",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     },
                     {
                         "condition": "wireless-present",
@@ -1006,11 +1038,11 @@
                 "icon": "fa-shield-halved",
                 "items": [
                     {
+                        "pageId": "status-captive-portal",
                         "id": "status-captive-portal",
                         "label": "Captive Portal",
                         "icon": "fa-id-card-clip",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     }
                 ]
             },
@@ -1020,11 +1052,11 @@
                 "icon": "fa-chart-line",
                 "items": [
                     {
+                        "pageId": "status-queues",
                         "id": "status-queues",
                         "label": "Queues",
                         "icon": "fa-layer-group",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     },
                     {
                         "id": "status-traffic-graph",
@@ -1067,11 +1099,11 @@
                         "pageId": null
                     },
                     {
+                        "pageId": "diagnostics-packet-capture",
                         "id": "diagnostics-packet-capture",
                         "label": "Packet Capture",
                         "icon": "fa-fish",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     },
                     {
                         "id": "diagnostics-ping",
@@ -1133,11 +1165,11 @@
                         "pageId": null
                     },
                     {
+                        "pageId": "diagnostics-limiter-info",
                         "id": "diagnostics-limiter-info",
                         "label": "Limiter Info",
                         "icon": "fa-gauge",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     },
                     {
                         "id": "diagnostics-ndp-table",
@@ -1272,6 +1304,11 @@
                         "label": "Backup & Restore",
                         "icon": "fa-clock-rotate-left",
                         "targets": [
+                            [
+                                "/diagnostics/backup",
+                                "backup",
+                                null
+                            ],
                             [
                                 "/diagnostics/configuration-history",
                                 "configurationHistory",

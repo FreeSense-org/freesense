@@ -1,6 +1,9 @@
 {
+  "natSelectorAny": {"valid": ["", "any", "self", "address:lan", "@Hosts", "192.0.2.0/24", "2001:db8::1", "2001:db8:1::/64"], "invalid": ["(self)", "192.0.2.1/24", "@", "host.example"]},
+  "natTargetAny": {"valid": ["", "address:opt1", "@Hosts", "192.0.2.1", "2001:db8::5"], "invalid": ["network:lan", "192.0.2.0/24", "any", "@", "host.example"]},
+  "natSelector": {"valid": ["", "any", "self", "address:lan", "network:opt2", "@Hosts", "192.0.2.1", "192.0.2.0/24"], "invalid": ["address:", "network:enc0", "(self)", "192.0.2.1/24", "@", "any ", "host.example"]},
   "diskDevice": {"valid": ["da0", "ada12", "nvme0", "vtbd1"], "invalid": ["", "da", "0da", "da0\n", "da0 ", "/dev/da0", "da0p1;", "DA0", "averyverylongname0", "da1234"]},
-  "pfTableName": {"valid": ["fs20a_0123456789abcdef01234567"], "invalid": ["", "sshguard", "bogons", "fs20a_0123456789ABCDEF01234567", "fs20a_0123456789abcdef0123456", "fs20a_0123456789abcdef012345678", "fs20a_0123456789abcdef01234567\n", "fs20a_0123456789abcdef0123456g"]},
+  "pfTableName": {"valid": ["fs20a_0123456789abcdef01234567", "sshguard", "virusprot"], "invalid": ["", "virusprot2", "bogons", "fs20a_0123456789ABCDEF01234567", "fs20a_0123456789abcdef0123456", "fs20a_0123456789abcdef012345678", "fs20a_0123456789abcdef01234567\n", "fs20a_0123456789abcdef0123456g"]},
   "configurationRevision": {"valid": ["cfg-1234567890abcdef"], "invalid": ["cfg-1234", "cfg-1234567890abcdeF", "cfg-1234567890abcdef\n"]},
   "tcpFlags": {"valid": ["s", "SA", "FSRPAUEW"], "invalid": ["", "S,A", "SA\n", "SYN", "SSSSSSSSS"]},
   "ipHostOrNetwork": {"valid": ["192.0.2.1", "0.0.0.0/0", "192.0.2.0/24", "2001:db8:8000::/33", "2001:db8::1", "::/0"], "invalid": ["example.org", "192.0.2.1/24", "2001:db8:8001::/33", "2001:db8::/129", "fe80::1%em0", "@office"]},

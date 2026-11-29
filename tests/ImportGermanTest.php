@@ -27,7 +27,7 @@ foreach ($sources as $source) {
 		}
 		// Wording has at least two words; patterns, paths, XML and XPath do not.
 		$text = trim($text);
-		if ($text === 'keep state' || str_contains($text, "\n") || preg_match('/[A-Za-z]{2,},? +[A-Za-z"(]/', $text) !== 1 || preg_match('#^[/<\\\\\#]|\\\\[AzbdsS]|\[@|::|/\*#', $text) === 1) continue;
+		if (in_array($text, ['keep state', 'sloppy state', 'synproxy state', 'modulate state'], true) || str_contains($text, "\n") || preg_match('/[A-Za-z]{2,},? +[A-Za-z"(]/', $text) !== 1 || preg_match('#^[/<\\\\\#]|\\\\[AzbdsS]|\[@|::|/\*#', $text) === 1) continue;
 		if (!array_any($keys, static fn(string $key): bool => str_contains($key, $text))) $missing[basename($source) . ': ' . $text] = true;
 	}
 }

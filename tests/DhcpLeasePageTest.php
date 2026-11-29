@@ -8,7 +8,7 @@ require dirname(__DIR__) . '/src/usr/local/FreeSense/autoload.php';
 $config = ['id'=>1,'subnet'=>'192.0.2.0/24','reservations'=>[['ip-address'=>'192.0.2.5','client-id'=>'01:02:03']]];
 $record = ['ip-address'=>'192.0.2.5','hw-address'=>'02:00:00:00:00:01','client-id'=>'01:02:03','subnet-id'=>1,'valid-lft'=>30,'cltt'=>100,'state'=>0,'hostname'=>'private.example'];
 $outside = ['ip-address'=>'198.51.100.1'] + $record;
-$read = static fn(array $rows, ?string $after = null) => LeasePage::read(['result'=>$rows === [] ? 3 : 0, 'arguments'=>['leases'=>$rows]], $config,$after,1,131);
+$read = static fn(array $rows, ?string $after = null) => LeasePage::read(['result'=>$rows === [] ? 3 : 0, 'arguments'=>['leases'=>$rows]], [$config],$after,1,131);
 $native = $read([$record,$outside]);
 if ($native['next'] !== '192.0.2.5' || $native['leases'][0]['state'] !== 'expired' || !$native['leases'][0]['reserved']
 	|| isset($native['leases'][0]['client-id']) || $read([$outside],'192.0.2.5')['leases'] !== [] || $read([])['next'] !== null) {
@@ -30,7 +30,7 @@ if (DhcpLeaseView::snapshot(DhcpLeaseView::PATH . '?after=192.0.2.5&limit=1', $c
 }
 
 $exactReader = static fn(array $values) => LeasePage::read(['result'=>0,'arguments'=>['leases'=>[$record]]],
-	$config,$values['after'],1,131,$values['includeReservation'] ?? false);
+	[$config],$values['after'],1,131,$values['includeReservation'] ?? false);
 $activeMapping = ['id'=>str_repeat('a',32),'address'=>'192.0.2.5','clientId'=>'01:02:03'];
 if (DhcpLeaseView::reservedMapping('192.0.2.5',[$activeMapping],$exactReader) !== $activeMapping
 	|| isset($native['leases'][0]['reservation'])

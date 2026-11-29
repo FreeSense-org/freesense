@@ -3,14 +3,13 @@ declare(strict_types=1);
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 
 // The appliance runs the stock FreeBSD php86 packages: the interpreter (with openssl, hash, json, ...) plus exactly the
-// extensions in the System port's USE_PHP: ctype dom filter iconv intl ldap openssl pcntl posix sodium sqlite3 zlib. The Docker
+// extensions in the System port's USE_PHP: ctype curl dom filter iconv intl ldap openssl pcntl posix sodium sqlite3 zlib. The Docker
 // image used by the portable check has more (mbstring, session, ...), so a call into a missing extension passes here and
 // crashes on the box, as iconv() once did in the e-mail notifier. A file may call such a function only behind its own
 // extension_loaded() or function_exists() check.
 
 $missing = [
 	'mbstring' => '/\bmb_[a-z_]+\s*\(/',
-	'curl' => '/\bcurl_[a-z_]+\s*\(/',
 	'gmp' => '/\bgmp_[a-z_]+\s*\(/',
 	'bcmath' => '/\bbc(add|sub|mul|div|mod|pow|sqrt|comp|scale|powmod)\s*\(/',
 	'zip' => '/\bZipArchive\b/',

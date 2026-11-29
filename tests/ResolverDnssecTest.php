@@ -18,7 +18,7 @@ $compile = static fn()=>ResolverConfig::fromDocument($doc,IfconfigFixture::snaps
 $options = static fn()=>ResolverOptions::snapshot($doc);
 $set = static fn(array $flags)=>ResolverOptions::replace($doc,['revision'=>$options()['revision']] + $flags);
 $before = $settings();
-dnssecCheck($before['dnssec'] === false && $before['revision'] === hash('sha256','{"enabled":true,"listenLan":false}'), 'Existing general revision changed.');
+dnssecCheck($before['dnssec'] === false && $before['revision'] === hash('sha256','{"enabled":true,"interfaces":["lo0"],"outgoing":["all"],"strictout":false}'), 'Existing general revision changed.');
 $originalText = $compile();
 dnssecCheck(!str_contains($originalText,'anchor') && !str_contains($originalText,'domain-insecure'), 'Default resolver changed.');
 $originalOptions = $options();
@@ -31,11 +31,11 @@ foreach ([[true,false],['true',true]] as [$value,$multipart]) {
 dnssecCheck(ScalarInput::normalize('false',$check,true) === false,'Expected off to remain available.');
 try { $set(['dnssecstripped'=>true]); throw new LogicException('Saved harden with validator disabled.'); }
 catch (InvalidField $expected) { dnssecCheck($expected->field === 'dnssecstripped', 'Wrong field error.'); }
-$enabled = ResolverSettings::replaceService($doc,$before['revision'],true,false,true);
+$enabled = ResolverSettings::replaceService($doc,$before['revision'],true,['lo0'],true);
 dnssecCheck($enabled['dnssec'] && $options() === $originalOptions,'General changed advanced settings.');
-try { ResolverSettings::replaceService($doc,$before['revision'],true,false,false); throw new LogicException('Accepted stale DNSSEC edit.'); }
+try { ResolverSettings::replaceService($doc,$before['revision'],true,['lo0'],false); throw new LogicException('Accepted stale DNSSEC edit.'); }
 catch (DomainException $expected) {}
-dnssecCheck(ResolverSettings::replaceService($doc,$enabled['revision'],true,false) === $enabled,'Legacy client lost saved validator.');
+dnssecCheck(ResolverSettings::replaceService($doc,$enabled['revision'],true,['lo0']) === $enabled,'Legacy client lost saved validator.');
 $offFlags = $compile();
 foreach (ResolverOptions::DNSSEC as $directive) dnssecCheck(str_contains($offFlags,"$directive: no\n"), 'Advanced defaults changed.');
 $selected = $set(['prefetchkey'=>true,'dnssecstripped'=>true,'aggressivensec'=>true]);
@@ -46,7 +46,7 @@ foreach (['module-config: "validator iterator"','auto-trust-anchor-file: "'.Dnss
 }
 dnssecCheck(!str_contains($text,'domain-insecure: "."') && substr_count($text,'domain-insecure:') === 1,'Default-forwarder validation lost.');
 foreach (ResolverOptions::DNSSEC as $directive) dnssecCheck(str_contains($text,"$directive: yes\n"), 'Advanced selection lost.');
-ResolverSettings::replaceService($doc,$enabled['revision'],true,false,false);
+ResolverSettings::replaceService($doc,$enabled['revision'],true,['lo0'],false);
 dnssecCheck($settings() === $before && $selected === $options() && $compile() === $originalText,'Disabling validation changed unrelated settings or native config.');
 $ds = '. IN DS 2 8 2 '.str_repeat('A',64);
 dnssecCheck(DnssecTrust::records("$ds\n\ncertificate\n") === "$ds\n",'Invalid offline bootstrap record.');

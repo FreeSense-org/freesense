@@ -31,7 +31,7 @@ $lan->textContent = 'em9';
 one($policy->text !== SavedCandidate::fromDocument($doc)->text, 'Reassigning LAN retained a stale review digest.');
 $lan->textContent = 'em1';
 foreach ([['external'=>'203.0.113.9'], ['external'=>'192.0.2.8'], ['internal'=>'192.0.2.0/29'], ['internal'=>'192.0.2.255'],
-	['external'=>'224.0.0.0'], ['internal'=>'198.51.100.8/29'], ['external'=>'198.51.100.0'], ['destination'=>'::1'], ['destination'=>'126.0.0.0/7']] as $invalid) {
+	['external'=>'224.0.0.0'], ['external'=>'198.51.100.0','internal'=>'192.0.2.2'], ['destination'=>'::1'], ['destination'=>'self'], ['internal'=>'192.0.2.1/32']] as $invalid) {
 	invalid(fn()=>$save([array_replace($one,$invalid)]));
 }
 one(OneToOneMappings::draft($doc) === $saved, 'Rejected draft changed saved rows.');

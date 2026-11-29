@@ -1,0 +1,3 @@
+# Firewall schedules: switch the confirmed rules when a time window opens or closes (and after boot or a clock change).
+@reboot root /usr/local/sbin/freesense-firewall schedules >/dev/null
+* * * * * root /usr/local/sbin/freesense-firewall schedules >/dev/null

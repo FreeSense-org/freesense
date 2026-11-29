@@ -1,0 +1,48 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+/* High availability configuration sync, run each minute: roll back a received firewall policy the sender never confirmed,
+ * then send this node's configuration when it changed since the last delivery. */
+
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\System\Ha\HaAutoSync;
+use FreeSense\System\Ha\HaStandbyState;
+use FreeSense\System\Ha\HaStandbyWatch;
+use FreeSense\System\Ha\HaSyncService;
+use FreeSense\System\Ha\HaSyncSettings;
+use FreeSense\System\Ha\HaSyncStatus;
+use FreeSense\System\LocalAdministrator;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+if ($argc !== 2 || $argv[1] !== 'run') {
+	fwrite(STDERR, "Usage: freesense-ha-sync run\n");
+	exit(64);
+}
+openlog('freesense-ha-sync', LOG_PID, LOG_DAEMON);
+try {
+	LocalAdministrator::requireFreeBsd();
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	// One run at a time: a synchronization can outlast the minute.
+	$lock = fopen('/var/run/freesense-ha-sync.lock', 'ce');
+	if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
+		exit(0);
+	}
+	if ((new HaStandbyState())->read()['verify'] !== null) {
+		$restored = HaStandbyWatch::standard($store)->expire(time());
+		if ($restored !== null) {
+			syslog(LOG_CRIT, $restored);
+		}
+	}
+	$document = $store->document();
+	if (HaSyncSettings::read($document)->syncEnabled()) {
+		$sent = (new HaAutoSync(HaSyncService::standard($store), new HaSyncStatus()))->run($document, time());
+		if ($sent !== null) {
+			syslog(LOG_NOTICE, $sent);
+		}
+	}
+} catch (Throwable) {
+	// Native diagnostics and configuration stay out of the log.
+	syslog(LOG_ERR, 'The configuration synchronization run failed.');
+	exit(1);
+}

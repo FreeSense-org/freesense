@@ -10,6 +10,8 @@ use DOMXPath;
 use FreeSense\Network\VirtualIp\CarpStatus;
 use FreeSense\Dhcp\Dhcp6Settings;
 use FreeSense\Dhcp\RelaySettings;
+use FreeSense\Dhcp\ScopeSettings;
+use FreeSense\Dhcp\ServerInterfaces;
 use FreeSense\Network\Interfaces\InterfaceBinding;
 use FreeSense\Network\IpLiteral;
 use FreeSense\Network\Routing\Ipv6Router;
@@ -34,6 +36,8 @@ use Throwable;
  * - "ICMPv6 operation" (1.2), once an interface has an IPv6 type: unreachable, packet too big and neighbor
  *   solicitation/advertisement from and to anyone. The per-link neighbor rules only cover the link-local and configured
  *   prefixes, and a DHCPv6 address is a /128, so global neighbors were never resolved;
+ * - "allow access to DHCP server" (1.2) on every interface with an enabled DHCPv4 server: the client broadcasts and
+ *   renewals in, the server replies out;
  * - "allow access to DHCPv6 server" (1.2) on every interface that serves or relays DHCPv6: the client messages to the
  *   link-local and multicast addresses, which no other rule passes (Kea and dhcrelay6 use ordinary sockets);
  * - non-quick passes before the user rules, as in 1.2, so any later decision (a floating block too) wins: everything the firewall host itself sends (from its own
@@ -96,6 +100,11 @@ final readonly class HostDefaults {
 		}
 		$input = ['apipa' => $path->query('/*/system/no_apipa_block')->length === 0, 'ipv6' => $ipv6, 'routes' => $routes,
 			'antispoof' => $antispoof, 'bypass' => $bypass, 'bogons' => BogonTables::devices($doc)];
+		// Only present when something is served, as for DHCPv6.
+		$servers = self::dhcp4Servers($doc);
+		if ($servers !== []) {
+			$input['dhcp4'] = $servers;
+		}
 		$served = $ipv6 ? self::dhcp6Devices($doc) : [];
 		// Only present when something is served, so generations without DHCPv6 keep their journal form.
 		if ($served !== []) {
@@ -126,6 +135,23 @@ final readonly class HostDefaults {
 		return self::fromInput($input);
 	}
 
+	/** @return list<array{device:string,address:string}> internal interfaces with an enabled DHCPv4 server */
+	private static function dhcp4Servers(DOMDocument $doc): array {
+		$servers = [];
+		try {
+			$settings = ScopeSettings::all($doc);
+			foreach (ServerInterfaces::offered($doc) as $role => $facts) {
+				if (($settings[$role] ?? null)?->enabled) {
+					$servers[] = ['device' => $facts['device'], 'address' => $facts['address']];
+				}
+			}
+		} catch (Throwable) {
+			// Settings that do not resolve against the interfaces serve nothing.
+			return [];
+		}
+		return $servers;
+	}
+
 	/** @return list<string> devices with an enabled DHCPv6 server or DHCPv6 relay */
 	private static function dhcp6Devices(DOMDocument $doc): array {
 		$devices = [];
@@ -144,7 +170,14 @@ final readonly class HostDefaults {
 
 	public static function fromInput(mixed $input): self {
 		$keys = ['apipa', 'ipv6', 'routes', 'antispoof', 'bypass', 'bogons'];
-		$optional = ['dhcp6', 'icmp6', 'carp', 'vxlan'];
+		$optional = ['dhcp4', 'dhcp6', 'icmp6', 'carp', 'vxlan'];
+		foreach (is_array($input) && array_key_exists('dhcp4', $input) ? (array)$input['dhcp4'] : [] as $server) {
+			if (!is_array($server) || array_keys($server) !== ['device', 'address'] || !is_string($server['device'])
+				|| !InterfaceBinding::validDevice($server['device']) || preg_match(self::NAME, $server['device']) !== 1
+				|| !is_string($server['address']) || filter_var($server['address'], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
+				throw new InvalidArgumentException('Invalid DHCP server permit.');
+			}
+		}
 		foreach (is_array($input) && array_key_exists('vxlan', $input) ? (array)$input['vxlan'] : [] as $permit) {
 			if (!is_array($permit) || array_keys($permit) !== ['device', 'family', 'from', 'to', 'port'] || !is_string($permit['device'])
 				|| !InterfaceBinding::validDevice($permit['device']) || preg_match(self::NAME, $permit['device']) !== 1
@@ -162,6 +195,8 @@ final readonly class HostDefaults {
 			|| !is_array($input['antispoof']) || !array_is_list($input['antispoof']) || count($input['antispoof']) > 64
 			|| !is_array($input['bypass']) || !array_is_list($input['bypass']) || count($input['bypass']) > 256
 			|| !is_array($input['bogons']) || !array_is_list($input['bogons']) || count($input['bogons']) > 64
+			|| (array_key_exists('dhcp4', $input) && (!is_array($input['dhcp4']) || !array_is_list($input['dhcp4']) || $input['dhcp4'] === []
+				|| count($input['dhcp4']) > 64))
 			|| (array_key_exists('dhcp6', $input) && (!is_array($input['dhcp6']) || !array_is_list($input['dhcp6']) || $input['dhcp6'] === [] || count($input['dhcp6']) > 64))) {
 			throw new InvalidArgumentException('Invalid automatic host rules.');
 		}
@@ -240,6 +275,13 @@ final readonly class HostDefaults {
 		if ($this->input['icmp6'] ?? false) {
 			foreach (['unreach', 'toobig', 'neighbrsol', 'neighbradv'] as $type) {
 				$lines[] = "pass$pass quick inet6 proto ipv6-icmp from any to any icmp6-type $type keep state label \"fs:icmp6\"";
+			}
+		}
+		foreach ($this->input['dhcp4'] ?? [] as ['device' => $device, 'address' => $address]) {
+			foreach (["in$pass quick on $device inet proto udp from any port = 68 to 255.255.255.255 port = 67",
+				"in$pass quick on $device inet proto udp from any port = 68 to $address port = 67",
+				"out$pass quick on $device inet proto udp from $address port = 67 to any port = 68"] as $rule) {
+				$lines[] = "pass $rule label \"fs:dhcp\"";
 			}
 		}
 		foreach ($this->input['dhcp6'] ?? [] as $device) {

@@ -5,7 +5,7 @@ import {button, el} from './ui.js';
 import {icon} from './icons.js';
 import {message as translated} from './language.js';
 
-export async function applyChanges(content, {operations, operation, api, signal, applied}) {
+export async function applyChanges(content, {operations, operation, api, signal, applied, changedText}) {
 	const descriptor = operations?.[operation];
 	if (!descriptor) return;
 	const send = body => api.request(descriptor.path, {method: descriptor.method, command: operation, body, signal});
@@ -23,7 +23,7 @@ export async function applyChanges(content, {operations, operation, api, signal,
 	if (signal.aborted || !state?.changed) return;
 	const text = el('span', state.error
 		? translated('The saved configuration cannot be applied: {reason}', {reason: state.error})
-		: translated('The firewall configuration has been changed. The changes must be applied for them to take effect.'));
+		: changedText ?? translated('The firewall configuration has been changed. The changes must be applied for them to take effect.'));
 	// The state is carried by the words, the glyph and the colour: pending, applied and failed never look alike.
 	const show = (tone, glyph) => {
 		box.className = 'fs-apply-changes alert theme-' + tone;

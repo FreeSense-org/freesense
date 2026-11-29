@@ -28,7 +28,8 @@ final class SystemNameServers {
 	public static function forDiagnostics(DOMDocument $doc, ?array $observed = null): array {
 		$xp = new DOMXPath($doc);
 		$values = [];
-		if ($xp->evaluate('boolean(/freesense/unbound/enable)') && $xp->evaluate('string(/freesense/system/dnslocalhost)') !== 'remote') {
+		if (($xp->evaluate('boolean(/freesense/unbound/enable)') || Forwarder\ForwarderConfig::servesLocalhost($doc))
+			&& $xp->evaluate('string(/freesense/system/dnslocalhost)') !== 'remote') {
 			$values = ['127.0.0.1', '::1'];
 		}
 		if ($xp->evaluate('boolean(/freesense/system/dnsallowoverride)')) {

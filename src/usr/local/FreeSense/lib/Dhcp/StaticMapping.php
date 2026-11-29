@@ -9,7 +9,7 @@ use FreeSense\Dns\DhcpRegistration;
 use FreeSense\Validation\InvalidField;
 use FreeSense\Validation\TextFormat;
 
-/** One LAN client identity and its optional address and host label. */
+/** One client identity on an interface and its optional address and host label. */
 final readonly class StaticMapping implements \JsonSerializable {
 	public const int MAX_ROWS = 128;
 	public const array FIELDS = [
@@ -22,7 +22,8 @@ final readonly class StaticMapping implements \JsonSerializable {
 	];
 
 	private function __construct(public string $id, public ?string $mac, public ?string $clientId, public ?string $address,
-		public ?string $hostname, public ?string $description, public ?string $registrationDomain, public ?string $registrationPolicy) {}
+		public ?string $hostname, public ?string $description, public ?string $registrationDomain, public ?string $registrationPolicy,
+		public array $options = []) {}
 
 	public static function mac(string $value): ?string {
 		$mac = strtolower(str_replace('-', ':', $value));
@@ -61,21 +62,29 @@ final readonly class StaticMapping implements \JsonSerializable {
 		if ($domain !== null && $values['hostname'] !== null) {
 			DhcpRegistration::name($values['hostname'], $domain);
 		}
-		return new self($id, $values['mac'] === null ? null : self::mac($values['mac']),
+		$row = new self($id, $values['mac'] === null ? null : self::mac($values['mac']),
 			$values['clientId'] === null ? null : self::clientId($values['clientId']), $values['address'],
-			$values['hostname'] === null ? null : strtolower($values['hostname']), $values['description'], $domain, $policy === 'default' ? null : $policy);
+			$values['hostname'] === null ? null : strtolower($values['hostname']), $values['description'], $domain, $policy === 'default' ? null : $policy,
+			array_filter(ScopeOptions::validate($fields, ScopeOptions::MAPPING), static fn(mixed $value): bool => $value !== '' && $value !== [] && $value !== false));
+		if (isset($row->options['staticArpEntry']) && ($row->mac === null || $row->address === null)) {
+			throw new InvalidField($row->mac === null ? 'mac' : 'address', 'A static ARP table entry needs both a MAC address and an IP address.');
+		}
+		return $row;
 	}
 
 	public static function fromXml(DOMElement $element): self {
 		$fields = [];
 		foreach (XmlFields::elements($element) as $node) {
 			$key = $node->tagName;
+			if (ScopeOptions::element($key, ScopeOptions::MAPPING) !== null) {
+				continue;
+			}
 			if (($key !== 'id' && $key !== 'registrationPolicy' && !isset(self::FIELDS[$key])) || array_key_exists($key, $fields)) {
 				throw new InvalidField('id', 'Unexpected or repeated static mapping field.');
 			}
 			$fields[$key] = XmlFields::text($node);
 		}
-		return self::fromFields($fields['id'] ?? '', $fields);
+		return self::fromFields($fields['id'] ?? '', $fields + ScopeOptions::read($element, ScopeOptions::MAPPING));
 	}
 
 	public function jsonSerialize(): array {
@@ -83,15 +92,31 @@ final readonly class StaticMapping implements \JsonSerializable {
 		foreach (['registrationDomain', 'registrationPolicy'] as $field) {
 			if ($values[$field] === null) { unset($values[$field]); }
 		}
+		if ($values['options'] === []) { unset($values['options']); }
 		return $values;
 	}
 
+	/** Every set field by its command name. */
 	public function fields(): array {
-		return array_filter(get_object_vars($this), static fn($value): bool => $value !== null);
+		$values = get_object_vars($this);
+		unset($values['options']);
+		return array_filter($values, static fn($value): bool => $value !== null) + $this->options;
+	}
+
+	/** Write this mapping into an empty `staticmap` element: the 2.0 identity names, then the pinned option names. */
+	public function writeTo(DOMElement $node): void {
+		foreach (array_diff_key($this->fields(), $this->options) as $key => $value) {
+			$node->appendChild($node->ownerDocument->createElement($key))->textContent = $value;
+		}
+		ScopeOptions::write(new XmlEdit($node), $this->options);
 	}
 
 	public function kea(): array {
 		$identity = $this->mac !== null ? ['hw-address'=>$this->mac] : ['client-id'=>$this->clientId];
-		return $identity + array_filter(['ip-address'=>$this->address, 'hostname'=>$this->hostname], static fn($v): bool => $v !== null);
+		$entry = $identity + array_filter(['ip-address'=>$this->address, 'hostname'=>$this->hostname], static fn($v): bool => $v !== null);
+		$data = ScopeOptions::kea($this->options);
+		if ($data !== []) { $entry['option-data'] = $data; }
+		if (isset($this->options['netboot'], $this->options['filename'])) { $entry['boot-file-name'] = $this->options['filename']; }
+		return KeaCustomConfig::merge($entry, KeaCustomConfig::decode($this->options['customKeaConfig'] ?? '', 'customKeaConfig'));
 	}
 }

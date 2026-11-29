@@ -38,13 +38,19 @@ final readonly class ResolverOptionsForm implements SystemCommand {
 				$fields['dnssecstripped']['trueUnavailable'] = ResolverOptions::HARDEN_REQUIRES_DNSSEC;
 			}
 		}
-		$fields[ResolverOptions::MANUAL_ACCESS] = ['type'=>'boolean','required'=>false,'label'=>'Disable auto-added access control'];
+		foreach (['qname-minimisation' => 'Query Name Minimization', 'qname-minimisation-strict' => 'Strict Query Name Minimization',
+			ResolverOptions::MANUAL_ACCESS => 'Disable auto-added access control', ResolverOptions::NO_HOST_ENTRIES => 'Disable Auto-added Host Entries',
+			'use_caps' => 'Experimental Bit 0x20 Support', 'dns64_enable' => 'DNS64 Support', 'allow_dns64_for_localhost' => 'DNS64 for Localhost'] as $key => $label) {
+			$fields[$key] = ['type' => 'boolean', 'required' => false, 'label' => $label];
+		}
+		$fields['dns64_prefix'] = ['type' => 'string', 'required' => false, 'maxBytes' => 49, 'label' => 'DNS64 Prefix'];
 		foreach (ResolverOptions::TUNING as $key => [$label, , $choices]) {
 			$field = $choices === null ? ['type' => 'integer', 'min' => 0, 'max' => 2147483647] : ['type' => 'enum', 'choices' => $choices];
 			$fields[$key] = $field + ['required' => false, 'label' => $label];
 		}
 		$schema = ['method' => 'PUT', 'path' => self::PATH, 'encoding' => 'json', 'fields' => $fields,
-			'choiceLabels' => ['log_verbosity' => ResolverOptions::LOG_LEVELS],
+			'choiceLabels' => ['log_verbosity' => ResolverOptions::LOG_LEVELS, 'edns_buffer_size' => ResolverOptions::EDNS_SIZES,
+				'infra_keep_probing' => ['enabled' => 'Enabled', 'disabled' => 'Disabled']],
 			'checks' => [['kind' => 'ordered', 'field' => 'cache_max_ttl', 'other' => 'cache_min_ttl']]];
 		$schema['maxRequestBytes'] = FormInput::limits($schema)[0];
 		return $schema;

@@ -5,6 +5,7 @@ namespace FreeSense\Firewall\Automatic;
 
 use DOMDocument;
 use FreeSense\Network\Dhcp6\Dhcp6ClientSettings;
+use FreeSense\Network\Interfaces\ApplianceTopology;
 use FreeSense\Network\Interfaces\InterfaceBinding;
 use FreeSense\Network\Interfaces\StaticIpv6;
 use FreeSense\Network\Interfaces\StfTunnel;
@@ -25,7 +26,7 @@ final readonly class NeighborDiscovery {
 	 * @param list<array{device:string,prio:?int}> $clients the DHCPv6/SLAAC client links of the dynamic form
 	 * @param list<array{device:string,type:string,relay:?string}> $tunnels the 6rd/6to4 interfaces (proto 41 permits on the parent)
 	 */
-	private function __construct(public string $lanDevice, private string $lanNetwork,
+	private function __construct(public ?string $lanDevice, private string $lanNetwork,
 		public string $wanDevice, private string $wanNetwork, private array $clients = [], private array $tunnels = []) {}
 
 	public static function fromDocument(DOMDocument $doc): ?self {
@@ -46,6 +47,15 @@ final readonly class NeighborDiscovery {
 		}
 		if ($clients === [] && $tunnels === []) {
 			return null;
+		}
+		if (ApplianceTopology::of($doc)->single) {
+			// One interface: the client links only, no LAN to discover neighbours on.
+			try {
+				$wan = InterfaceBinding::forRole($doc, 'wan')->device;
+			} catch (InvalidArgumentException) {
+				return null;
+			}
+			return new self(null, self::DYNAMIC, $wan, self::DYNAMIC, $clients, $tunnels);
 		}
 		try {
 			$lan = InterfaceBinding::forRole($doc, 'lan')->device;
@@ -74,8 +84,17 @@ final readonly class NeighborDiscovery {
 		if (is_array($input)) {
 			unset($input['clients'], $input['tunnels']);
 		}
-		if (!is_array($input) || count($input) !== 2 || !isset($input['lan'], $input['wan'])) {
+		if (!is_array($input) || count($input) !== 2 || !array_key_exists('lan', $input) || !isset($input['wan'])) {
 			throw new InvalidArgumentException('Invalid IPv6 discovery policy.');
+		}
+		if ($input['lan'] === null) {
+			$link = $input['wan'];
+			if (!is_array($link) || !is_string($link['device'] ?? null) || !InterfaceBinding::validDevice($link['device'])
+				|| ($link['network'] ?? null) !== self::DYNAMIC || count($link) !== 2 || $clients === null
+				|| !self::validClients($clients, null, $tunnels !== []) || !self::validTunnels($tunnels)) {
+				throw new InvalidArgumentException('Invalid IPv6 discovery policy.');
+			}
+			return new self(null, self::DYNAMIC, $link['device'], self::DYNAMIC, $clients, $tunnels);
 		}
 		foreach ($input as $link) {
 			if (!is_array($link) || count($link) !== 2 || !is_string($link['device'] ?? null)
@@ -111,7 +130,7 @@ final readonly class NeighborDiscovery {
 		return true;
 	}
 
-	private static function validClients(mixed $clients, string $lan, bool $tunnels = false): bool {
+	private static function validClients(mixed $clients, ?string $lan, bool $tunnels = false): bool {
 		if (!is_array($clients) || !array_is_list($clients) || ($clients === [] && !$tunnels) || count($clients) > self::MAX_CLIENTS) {
 			return false;
 		}
@@ -128,7 +147,7 @@ final readonly class NeighborDiscovery {
 	}
 
 	public function input(): array {
-		$input = ['lan' => ['device' => $this->lanDevice, 'network' => $this->lanNetwork],
+		$input = ['lan' => $this->lanDevice === null ? null : ['device' => $this->lanDevice, 'network' => $this->lanNetwork],
 			'wan' => ['device' => $this->wanDevice, 'network' => $this->wanNetwork]];
 		if (!$this->dynamic()) {
 			return $input;
@@ -138,7 +157,8 @@ final readonly class NeighborDiscovery {
 
 	public function render(DefaultRuleLogging $logging = new DefaultRuleLogging()): string {
 		$log = $logging->passModifier();
-		$links = ['lan' => [$this->lanDevice, $this->lanNetwork], 'wan' => [$this->wanDevice, $this->wanNetwork]];
+		$links = ($this->lanDevice === null ? [] : ['lan' => [$this->lanDevice, $this->lanNetwork]])
+			+ ['wan' => [$this->wanDevice, $this->wanNetwork]];
 		foreach ($this->clients as $client) {
 			if (!in_array($client['device'], [$this->lanDevice, $this->wanDevice], true)) {
 				$links[] = [$client['device'], self::DYNAMIC];

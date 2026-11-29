@@ -1,0 +1,93 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+// Captive portal runtime. `broker` is the supervised service; the other commands run from boot, cron and the console.
+use FreeSense\CaptivePortal\Portal\PortalBroker;
+use FreeSense\CaptivePortal\PortalConfig;
+use FreeSense\CaptivePortal\Runtime\PortalDatabase;
+use FreeSense\CaptivePortal\Runtime\SessionManager;
+use FreeSense\CaptivePortal\Service\PortalRuntime;
+use FreeSense\CaptivePortal\Service\PortalService;
+use FreeSense\Config\ConfigurationStore;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+
+$usage = "usage: freesense-portal apply [ZONE] [--boot] | stop | prune | resolve | status | disconnect ZONE SESSION | disconnect-all ZONE\n"
+	. "       freesense-portal voucher-test ZONE CODE... | voucher-expire ZONE CODE...\n";
+$command = $argv[1] ?? '';
+$arguments = array_slice($argv, 2);
+$boot = in_array('--boot', $arguments, true);
+$arguments = array_values(array_diff($arguments, ['--boot']));
+try {
+	if (PHP_OS !== 'FreeBSD' || !function_exists('posix_geteuid') || posix_geteuid() !== 0) {
+		throw new RuntimeException('Run as root on FreeSense.');
+	}
+	$store = new ConfigurationStore('/cf/conf');
+	if (!is_file('/cf/conf/config.xml')) exit(0);
+	$zone = $arguments[0] ?? '';
+	switch ($command) {
+		case 'broker':
+			PortalBroker::serve($store);
+		case 'apply':
+			// Without an enabled or previously started zone there is nothing to create or stop.
+			if (!is_dir(PortalService::RUN . '/control') && !is_file(PortalDatabase::DIRECTORY . '/portal.sqlite')
+				&& !array_any(PortalConfig::zones($store->document()), static fn(DOMElement $element): bool => PortalConfig::has($element, 'enable'))) {
+				echo "No captive portal zone is enabled.\n";
+				break;
+			}
+			$result = PortalService::forStore($store)->apply($zone === '' ? null : $zone, $boot);
+			echo $result['message'], "\n";
+			break;
+		case 'stop':
+			PortalService::forStore($store)->stop();
+			break;
+		case 'prune':
+		case 'resolve':
+			// Nothing to do before a zone was ever started.
+			if (!is_dir(PortalService::RUN . '/control')) break;
+			PortalService::forStore($store)->{$command}();
+			break;
+		case 'status':
+			$status = is_dir(PortalService::RUN . '/control') ? PortalService::forStore($store)->status() : [];
+			// One line for the service list; a zone whose listener is down counts as not running.
+			$running = $status !== [] && !in_array(false, $status, true);
+			echo $running ? "Captive portal running.\n" : "Captive portal stopped.\n";
+			exit($running ? 0 : 1);
+		case 'disconnect':
+		case 'disconnect-all':
+			$runtime = PortalRuntime::forStore($store);
+			$doc = $store->document();
+			PortalConfig::zone($doc, $zone);
+			if ($command === 'disconnect-all') {
+				echo $runtime->sessions->disconnectAll($doc, $zone, SessionManager::CAUSE_ADMIN, 'DISCONNECT'), " session(s) ended.\n";
+				break;
+			}
+			$row = $runtime->sessions->find($zone, $arguments[1] ?? '') ?? throw new RuntimeException('No such session.');
+			$runtime->sessions->disconnect($doc, $zone, $row, SessionManager::CAUSE_ADMIN);
+			break;
+		case 'voucher-test':
+		case 'voucher-expire':
+			$runtime = PortalRuntime::forStore($store);
+			$doc = $store->document();
+			PortalConfig::zone($doc, $zone);
+			$codes = implode(' ', array_slice($arguments, 1));
+			if ($command === 'voucher-test') {
+				foreach ($runtime->vouchers->redeem($doc, $zone, $codes, time(), true)['lines'] as $line) echo $line, "\n";
+				break;
+			}
+			foreach ($runtime->vouchers->expire($doc, $zone, $codes) as $voucher) {
+				foreach ($runtime->sessions->sessions($zone) as $row) {
+					if ($row['username'] === $voucher) $runtime->sessions->disconnect($doc, $zone, $row, SessionManager::CAUSE_PREEMPTED);
+				}
+				echo "$voucher expired\n";
+			}
+			break;
+		default:
+			fwrite(STDERR, $usage);
+			exit(64);
+	}
+} catch (Throwable $error) {
+	fwrite(STDERR, 'freesense-portal: ' . $error->getMessage() . "\n");
+	exit(1);
+}

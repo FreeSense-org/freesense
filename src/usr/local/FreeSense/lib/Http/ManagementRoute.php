@@ -39,6 +39,10 @@ enum ManagementRoute {
 	case PortForwardScript;
 	case OneToOneScript;
 	case OneToOneMappings;
+	case NptScript;
+	case NatListScript;
+	case ShaperCommonScript;
+	case NptMappings;
 	case OutboundMappingScript;
 	case OutboundMappings;
 	case RoutesScript;
@@ -112,6 +116,7 @@ enum ManagementRoute {
 	case LiveScript;
 	case LiveChartScript;
 	case ApplyChangesScript;
+	case RecordListScript;
 	case UplotScript;
 	case UplotStyles;
 	case LiveChartStyles;
@@ -155,6 +160,7 @@ enum ManagementRoute {
 	case DnsDomainsScript;
 	case ConfigurationHistory;
 	case ConfigurationHistoryScript;
+	case BackupFileScript;
 	case GatewayStatus;
 	case ServiceInventory;
 	case ServiceInventoryScript;
@@ -165,7 +171,8 @@ enum ManagementRoute {
 	case DhcpLeasesScript;
 	case DnsHost;
 	case DnsResolverScript;
-	case LanDhcp;
+	case DhcpServer;
+	case DhcpServerScript;
 	case DhcpMappings;
 	case DhcpRegistration;
 	case DhcpMappingEditor;
@@ -191,6 +198,7 @@ enum ManagementRoute {
 	case InterfaceDevicesScript;
 	case NicSettingsStyles;
 	case InterfaceIpv6Script;
+	case InterfaceLinkScript;
 	case AccountUsers;
 	case AccountUser;
 	case AccountGroups;
@@ -201,6 +209,7 @@ enum ManagementRoute {
 	case CertificatesScript;
 	case CertificatesStyles;
 	case PackagesScript;
+	case CaptivePortalScript;
 	case LiveTicket;
 	case Login;
 	case Logout;
@@ -215,12 +224,19 @@ enum ManagementRoute {
 		CoreRoutes::class,
 		Accounts\AccountsRoutes::class,
 		Backup\BackupRoutes::class,
+		CaptivePortal\CaptivePortalRoutes::class,
 		Certificates\CertificatesRoutes::class,
 		Dhcp\DhcpRoutes::class,
 		Diagnostics\DiagnosticsRoutes::class,
 		Dns\DnsRoutes::class,
+		Dns\ForwarderRoutes::class,
+		DynamicDns\DynamicDnsRoutes::class,
+		WakeOnLan\WakeOnLanRoutes::class,
 		Firewall\FirewallRoutes::class,
 		Interfaces\InterfacesRoutes::class,
+		IgmpProxy\IgmpProxyRoutes::class,
+		Snmp\SnmpRoutes::class,
+		Upnp\UpnpRoutes::class,
 		Ipsec\IpsecRoutes::class,
 		Logs\LogsRoutes::class,
 		Ntp\NtpRoutes::class,

@@ -77,8 +77,9 @@ checkLock($open([], []) === [true, 0, []], 'A damaged configuration must not blo
 
 // The installed console on both physical terminals applies the lock before the first menu and before every choice.
 $script = file_get_contents(dirname(__DIR__) . '/src/usr/local/sbin/freesense-console');
-checkLock(str_contains($script, 'new ConsoleLock($store, new BcryptHasher(), posix_getppid() === 1,') && substr_count($script, '$unlock();') === 3
-	&& str_contains($script, "['ttyu0', 'ttyv0']"), 'The console does not apply the lock.');
+checkLock(str_contains($script, 'new ConsoleLock($store, new BcryptHasher(), $session->menuProtectable(posix_getppid()),')
+	&& substr_count($script, '$unlock();') === 3 && FreeSense\Console\ConsoleSession::fromArgument('ttyv0')->menuProtectable(1)
+	&& FreeSense\Console\ConsoleSession::fromArgument('ttyu0')->menuProtectable(1), 'The console does not apply the lock.');
 
 array_map(unlink(...), array_filter(glob($directory . '/{,.}*', GLOB_BRACE), is_file(...)));
 echo "ConsoleLockTest passed\n";

@@ -6,6 +6,7 @@ namespace FreeSense\Auth\Accounts;
 use Closure;
 use FreeSense\Config\ConfigurationHistory;
 use FreeSense\Config\ConfigurationStore;
+use FreeSense\System\SetupGuide\SetupGuideMarker;
 
 /**
  * The one way a whole configuration replaces the running one (WebUI and CLI import, CLI, console and USB restore). On the
@@ -32,12 +33,19 @@ final readonly class ConfigurationReplacement {
 	 * @throws AccountsNotApplied
 	 */
 	public function replace(Closure $next, ?Closure $beforeCommit = null): array {
+		// A replaced configuration is a configured one: the first-run Setup Guide no longer opens by itself. This runs once the new
+		// text is accepted; a caller that leaves the system unconfigured (factory reset) marks it again in its own step.
+		$marker = new SetupGuideMarker($this->store->directory);
+		$beforeCommit = static function () use ($marker, $beforeCommit): void {
+			$marker->clear();
+			if ($beforeCommit !== null) $beforeCommit();
+		};
 		if ($this->accounts !== null) {
 			return $this->accounts->replaceConfiguration($next, $beforeCommit);
 		}
 		return $this->store->exchange(static function (string $current, ConfigurationHistory $history, Closure $commit) use ($next, $beforeCommit): array {
 			$xml = $next($current, $history);
-			if ($beforeCommit !== null) $beforeCommit();
+			$beforeCommit();
 			$commit($xml);
 			return [];
 		});

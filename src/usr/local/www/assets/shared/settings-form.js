@@ -147,10 +147,10 @@ export function listEditor(name, spec, initial, availableRoles, roleDevices, rol
 			widget = {caption, read: () => item.type === 'boolean' ? input.checked : item.type === 'integer' ? input.valueAsNumber : input.value};
 			cells = [holder.firstElementChild];
 		}
-		const up = iconButton('arrow-up', 'Move up', () => { list.insertBefore(entry, entry.previousElementSibling); renumber(); });
-		const down = iconButton('arrow-down', 'Move down', () => { list.insertBefore(entry.nextElementSibling, entry); renumber(); });
+		const up = iconButton('arrow-up', translated('Move up'), () => { list.insertBefore(entry, entry.previousElementSibling); renumber(); });
+		const down = iconButton('arrow-down', translated('Move down'), () => { list.insertBefore(entry.nextElementSibling, entry); renumber(); });
 		up.dataset.up = ''; down.dataset.down = '';
-		entry = repeatRow(cells, up, down, iconButton('delete', 'Remove', () => { entry.remove(); renumber(); }, 'danger'));
+		entry = repeatRow(cells, up, down, iconButton('delete', translated('Remove'), () => { entry.remove(); renumber(); }, 'danger'));
 		rows.set(entry, widget);
 		list.append(entry);
 		if (refresh) renumber();
@@ -181,7 +181,7 @@ function localized(spec) {
 // Core and Optional operations share field collection, transport, error display and authorization descriptors.
 // `textareas`: names of string fields edited as multi-line text (keys, custom options).
 export function settingsForm(target, {operation, descriptor, values, title, submit, api, signal, saved, advanced, fieldEditors, sections = [],
-	alwaysSubmit = [], accordion, textareas = [], danger = false, collapse = false}) {
+	alwaysSubmit = [], accordion, textareas = [], danger = false, collapse = false, hidden = {}}) {
 	const section = el('section');
 	section.append(el('h2', title));
 	const form = el('form');
@@ -253,6 +253,8 @@ export function settingsForm(target, {operation, descriptor, values, title, subm
 	for (const [name, described] of Object.entries(descriptor.fields)) {
 		const spec = localized(described);
 		if (replace && name === advanced.replace) continue;
+		// `hidden`: submitted from the caller's value without a control; an undefined value of an optional field is left out.
+		if (Object.hasOwn(hidden, name)) { computed[name] = hidden[name]; continue; }
 		const errorId = operation + '-' + name + '-error';
 		const grouped = details && advanced.fields.includes(name);
 		const sectionGroup = fieldGroups.get(name);
@@ -366,7 +368,7 @@ export function settingsForm(target, {operation, descriptor, values, title, subm
 			controls.set(name, input);
 			input.setAttribute('aria-describedby', errorId);
 			labeled(content, spec.label ?? (name === 'file' ? 'File' : name), input);
-			if (spec.required !== false && spec.type !== 'boolean' && !spec.sensitive) input.closest('[data-field]').dataset.required = '';
+			if (spec.required !== false && spec.type !== 'boolean' && !spec.sensitive && spec.minBytes !== 0) input.closest('[data-field]').dataset.required = '';
 			if (spec.type === 'file' && spec.maxBytes) {
 				const limit = spec.multiple ? 'Up to ' + spec.maxFiles + ' files, ' + capacity(spec.maxBytes) + ' each, ' +
 					capacity(spec.maxTotalBytes ?? spec.maxBytes) + ' total.' : 'Maximum file size ' + capacity(spec.maxBytes) + '.';
@@ -442,6 +444,12 @@ export function editorDialog({host, signal}, build) {
 	if (heading) dialog.labelBy(heading);
 	dialog.open();
 	return dialog;
+}
+
+/** A System descriptor carries no field help; a page adds its own one-line texts (English, translated by settingsForm). */
+export function withHelp(descriptor, help) {
+	return {...descriptor, fields: Object.fromEntries(Object.entries(descriptor.fields).map(([name, spec]) =>
+		[name, Object.hasOwn(help, name) ? {...spec, help: help[name]} : spec]))};
 }
 
 /** The buttons above a record list (Add and friends), right-aligned. */

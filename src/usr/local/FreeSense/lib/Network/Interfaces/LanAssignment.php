@@ -39,6 +39,10 @@ final readonly class LanAssignment {
 			}
 			return $matches[0] ?? $parent->appendChild($doc->createElement($name));
 		};
+		// With a LAN the appliance is a router again: an earlier single-interface choice does not survive it.
+		foreach ($path->query('/freesense/interfaces/wan/' . ApplianceTopology::MARKER) as $marker) {
+			$marker->parentNode->removeChild($marker);
+		}
 		$lan = $child($child($doc->documentElement, 'interfaces'), 'lan');
 		// Selecting the physical NIC replaces a prior logical device override.
 		foreach ($path->query('./device', $lan) as $override) {

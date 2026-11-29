@@ -78,6 +78,9 @@ enum TextFormat: string {
 	case Ipv4UnicastSelector = 'ipv4UnicastSelector';
 	case Ipv4RemoteSelector = 'ipv4RemoteSelector';
 	case OutboundIpv4Match = 'outboundIpv4Match';
+	case NatSelector = 'natSelector';
+	case NatSelectorAny = 'natSelectorAny';
+	case NatTargetAny = 'natTargetAny';
 	case Ipv4ForwardableMulticast = 'ipv4ForwardableMulticast';
 	case Ipv6ForwardableMulticast = 'ipv6ForwardableMulticast';
 	case Ipv4LinkMulticast = 'ipv4LinkMulticast';
@@ -164,6 +167,9 @@ enum TextFormat: string {
 			self::Ipv4UnicastSelector => 'unicast IPv4 host or aligned subnet',
 			self::Ipv4RemoteSelector => 'any or a unicast IPv4 host or aligned subnet',
 			self::OutboundIpv4Match => 'any, an IPv4 host or aligned network, or @AddressAlias',
+			self::NatSelector => 'any, an IPv4 host or aligned network, @AddressAlias, self, address:role or network:role',
+			self::NatSelectorAny => 'any, an IPv4 or IPv6 host or aligned network, @AddressAlias, self, address:role or network:role',
+			self::NatTargetAny => 'an IPv4 or IPv6 address, @AddressAlias or address:role',
 			self::Ipv4HostNetworkOrAlias => 'IPv4 host, aligned IPv4 network or @AddressAlias',
 			self::Ipv4ForwardableMulticast => 'IPv4 multicast group beyond the local link',
 			self::Ipv6ForwardableMulticast => 'IPv6 multicast group beyond the local link',
@@ -240,7 +246,7 @@ enum TextFormat: string {
 			case self::DiskDevice:
 				return preg_match('/\A[a-z]{2,8}[0-9]{1,3}\z/', $text) === 1;
 			case self::PfTableName:
-				return preg_match('/\Afs20a_[0-9a-f]{24}\z/', $text) === 1;
+				return preg_match('/\A(?:fs20a_[0-9a-f]{24}|sshguard|virusprot)\z/', $text) === 1;
 			case self::StateRuleNumbers:
 				if ($text === '' || strlen($text) > 549) {
 					return false;
@@ -261,6 +267,14 @@ enum TextFormat: string {
 				return $text === 'any' || self::Ipv4UnicastSelector->accepts($text);
 			case self::OutboundIpv4Match:
 				return $text === 'any' || self::Ipv4HostNetworkOrAlias->accepts($text);
+			case self::NatSelector:
+				return $text === '' || $text === 'self' || preg_match('/\A(?:network|address):(?:wan|lan|opt[1-9][0-9]{0,28})\z/', $text) === 1
+					|| self::OutboundIpv4Match->accepts($text);
+			case self::NatSelectorAny:
+				return self::NatSelector->accepts($text) || self::IpHostOrNetwork->accepts($text) || self::IpNetwork->accepts($text);
+			case self::NatTargetAny:
+				return $text === '' || preg_match('/\Aaddress:(?:wan|lan|opt[1-9][0-9]{0,28})\z/', $text) === 1
+					|| (str_starts_with($text, '@') ? self::AliasName->accepts(substr($text, 1)) : self::Ip->accepts($text));
 			case self::Ipv4HostNetworkOrAlias:
 				return str_starts_with($text, '@') ? self::AliasName->accepts(substr($text, 1)) : self::Ipv4HostOrNetwork->accepts($text);
 			case self::Ipv4HostOrNetwork:

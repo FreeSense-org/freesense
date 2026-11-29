@@ -84,14 +84,14 @@ export function ipv6Values(state) {
 	return {...(state.ipv6Settings ?? {})};
 }
 
-function row(form, name) {
+export function row(form, name) {
 	const control = form.querySelector('[name="' + name + '"], [data-computed="' + name + '"]');
 	// A member of a pinned group answers with the group's row, not its own check field.
 	return control?.closest('[data-ipv6-group-row]') ?? control?.closest('[data-field]') ?? null;
 }
 
 // Merge the rows of a pinned group into the first one: one label, the controls side by side, each with its own accessible name.
-function group(form, label, names) {
+export function group(form, label, names) {
 	const rows = names.map(name => row(form, name)).filter(Boolean);
 	if (rows.length < 2) return;
 	const [first, ...rest] = rows;

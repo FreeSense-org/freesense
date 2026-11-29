@@ -32,12 +32,12 @@ $request = static function(string $path,?string $operation=null,array $body=[]) 
 	return json_decode($result,true,flags:JSON_THROW_ON_ERROR)['data'];
 };
 $catalog = $request('lan/mappings');
-$revision = ['revision'=>$catalog['revision']];
+$revision = ['interface'=>'lan','revision'=>$catalog['revision']];
 $existing = $catalog['mappings'][0]['id'] ?? null;
 $record = ['mac'=>'02:00:00:00:00:01','hostname'=>'hall','address'=>'192.0.2.99','registrationDomain'=>'floor.test'];
 switch ($action) {
 	case 'create':
-		$request('lan/mappings','createDhcpMapping',['hostname'=>'printer','address'=>'192.0.2.100','mac'=>$record['mac']]+$revision);
+		$request('mappings','createDhcpMapping',['hostname'=>'printer','address'=>'192.0.2.100','mac'=>$record['mac']]+$revision);
 		break;
 	case 'enable':
 		$request('registration','saveDhcpRegistration',['revision'=>$request('registration')['revision'],'enabled'=>true]);
@@ -49,13 +49,13 @@ switch ($action) {
 		if ($action === 'override') {
 			$request('registration','saveDhcpRegistration',['revision'=>$request('registration')['revision'],'enabled'=>false]);
 		}
-		$request('lan/mappings/edit','editDhcpMapping',['id'=>$existing]+$record+$revision);
+		$request('mappings/edit','editDhcpMapping',['id'=>$existing]+$record+$revision);
 		break;
 	case 'collision':
-		$request('lan/mappings/edit','editDhcpMapping',['id'=>$existing,'hostname'=>'catalog','registrationDomain'=>'lab.test','registrationPolicy'=>'enable']+$record+$revision);
+		$request('mappings/edit','editDhcpMapping',['id'=>$existing,'hostname'=>'catalog','registrationDomain'=>'lab.test','registrationPolicy'=>'enable']+$record+$revision);
 		break;
 	case 'delete':
-		$request('lan/mappings/remove','removeDhcpMapping',['id'=>$existing]+$revision);
+		$request('mappings/remove','removeDhcpMapping',['id'=>$existing]+$revision);
 		break;
 	default: exit(64);
 }

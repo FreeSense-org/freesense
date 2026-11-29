@@ -15,6 +15,14 @@ use RuntimeException;
 final readonly class TargetConfiguration {
 	public const string CONFIG_DIRECTORY = '/cf/conf/freesense';
 	public const array CONSOLES = ['video', 'serial', 'both'];
+	/** The rc.conf of every appliance apart from its name and what its disks need; the cloud images use it too. */
+	public const array APPLIANCE_RC = ['sshd_enable' => 'NO', 'nuageinit_enable' => 'NO',
+		'firstboot_pkg_upgrade_enable' => 'NO', 'network_interfaces' => 'lo0', 'ifconfig_DEFAULT' => 'NOAUTO', 'ipv6_network_interfaces' => 'none',
+		'ntpd_enable' => 'NO', 'ntpdate_enable' => 'NO', 'local_unbound_enable' => 'NO', 'inetd_enable' => 'NO', 'sendmail_enable' => 'NONE',
+		'dumpdev' => 'NO', 'syslogd_flags' => '-ss', 'freesense_config_enable' => 'YES', 'rc_startmsgs' => 'YES', 'defaultroute_delay' => '0',
+		'freesense_routing_enable' => 'YES', 'gateway_enable' => 'NO', 'pf_enable' => 'NO',
+		// The scponly package's rc script has no default of its own, and rc warns at every boot without one.
+		'scponlyc_enable' => 'NO'];
 
 	/** Either settings and an administrator hash (a new installation) or a saved configuration to restore, never both. */
 	public function __construct(private StoragePlan $plan, private ?FirstBootSettings $settings, private ?string $adminHash,
@@ -72,11 +80,7 @@ final readonly class TargetConfiguration {
 	/** @return array<string, string> */
 	public function rc(): array {
 		return ['hostname' => $this->restoreXml !== null ? InstallConfiguration::restoredName($this->restoreXml) : $this->settings->hostname . '.'
-			. $this->settings->domain, 'sshd_enable' => 'NO', 'nuageinit_enable' => 'NO',
-			'firstboot_pkg_upgrade_enable' => 'NO', 'network_interfaces' => 'lo0', 'ifconfig_DEFAULT' => 'NOAUTO', 'ipv6_network_interfaces' => 'none',
-			'ntpd_enable' => 'NO', 'ntpdate_enable' => 'NO', 'local_unbound_enable' => 'NO', 'inetd_enable' => 'NO', 'sendmail_enable' => 'NONE',
-			'dumpdev' => 'NO', 'syslogd_flags' => '-ss', 'freesense_config_enable' => 'YES', 'rc_startmsgs' => 'YES', 'defaultroute_delay' => '0',
-			'freesense_routing_enable' => 'YES', 'gateway_enable' => 'NO', 'pf_enable' => 'NO'] + $this->plan->rc;
+			. $this->settings->domain] + self::APPLIANCE_RC + $this->plan->rc;
 	}
 
 	/** The physical consoles run the FreeSense console; every other terminal stays off. */
@@ -98,7 +102,7 @@ final readonly class TargetConfiguration {
 	}
 
 	/** @param array<string, string> $values */
-	private static function assignments(array $values): string {
+	public static function assignments(array $values): string {
 		$text = '';
 		foreach ($values as $key => $value) {
 			if (preg_match('/\A[A-Za-z0-9_.]+\z/D', $key) !== 1 || preg_match('/\A[A-Za-z0-9_.\/,:-]*\z/D', $value) !== 1) {

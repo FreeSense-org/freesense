@@ -44,10 +44,12 @@ enum PfOptionsForm: string implements SystemCommand {
 			'statepolicy' => 'Firewall State Policy', 'disablereplyto' => 'Disable reply-to on WAN rules',
 			'bypassstaticroutes' => 'Bypass firewall rules for traffic on the same interface',
 				'no_apipa_block' => 'Disable blocking of IPv4 link-local', 'bogonsinterval' => 'Update Frequency',
+				'disable_auto_floating_states' => 'Disable state-policy override for IPsec rules',
+				'disablevpnrules' => 'Disable Auto-added VPN rules', 'disablenegate' => 'Disable Negate rules',
 				'maxmss_enable' => 'Enable MSS clamping on VPN traffic',
 			'maxmss' => 'Maximum MSS', 'vpn_scrubnodf' => 'Clear invalid DF bits on VPN traffic',
 				'vpn_fragment_reassemble' => 'Reassemble IP fragments on VPN traffic', 'natreflection' => 'NAT Reflection mode for port forwards',
-				'enablebinatreflection' => 'Enable NAT Reflection for 1:1 NAT',
+				'reflectiontimeout' => 'Reflection Timeout', 'allow_nat64_prefix_override' => 'NAT64 Prefix Override', 'enablebinatreflection' => 'Enable NAT Reflection for 1:1 NAT',
 			'enablenatreflectionhelper' => 'Enable automatic outbound NAT for Reflection',
 				'aliasesresolveinterval' => 'Aliases Hostnames Resolve Interval',
 				'checkaliasesurlcert' => 'Verify HTTPS certificates when downloading alias URLs'];

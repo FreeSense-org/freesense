@@ -10,6 +10,7 @@ use DOMDocument;
 use DomainException;
 use FreeSense\Auth\ApiPermission;
 use FreeSense\Config\ConfigurationStore;
+use FreeSense\Network\Interfaces\Dhcp4ClientSettings;
 use FreeSense\Network\Interfaces\InterfaceAssignments;
 use FreeSense\Network\Interfaces\InterfaceIpv6Settings;
 use FreeSense\Network\Interfaces\InterfaceSettings;
@@ -45,7 +46,7 @@ enum InterfaceSettingsForm: string implements SystemCommand {
 			'gateway' => ['type' => 'string', 'required' => true, 'minBytes' => 0, 'maxBytes' => 15, 'label' => 'IPv4 Upstream Gateway'],
 			'blockpriv' => ['type' => 'boolean', 'required' => true, 'label' => 'Block private networks and loopback addresses'],
 			'blockbogons' => ['type' => 'boolean', 'required' => true, 'label' => 'Block bogon networks'],
-		] + self::ipv6Fields() + self::pppFields();
+		] + self::ipv6Fields() + self::pppFields() + self::linkFields() + self::dhcp4Fields();
 		$schema = ['method' => 'PUT', 'path' => $this->path(), 'encoding' => 'json', 'fields' => $fields];
 		$schema['maxRequestBytes'] = FormInput::limits($schema)[0];
 		return $schema;
@@ -71,6 +72,31 @@ enum InterfaceSettingsForm: string implements SystemCommand {
 				'hour' => $m('Reset hour', 2, 'digitsOrEmpty'), 'minute' => $m('Reset minute', 2, 'digitsOrEmpty'), 'date' => $m('Reset date', 10),
 				'preset' => ['type' => 'enum', 'required' => false, 'choices' => ['', 'monthly', 'weekly', 'daily', 'hourly'], 'label' => 'cron based reset']]],
 		];
+	}
+
+	/** Link Settings of the pinned page. Optional: a save without them keeps the stored values. */
+	public static function linkFields(): array {
+		$text = static fn(string $label, int $max): array => ['type' => 'string', 'required' => false, 'maxBytes' => $max, 'label' => $label];
+		return ['spoofmac' => $text('MAC Address', 17), 'mtu' => $text('MTU', 5), 'mss' => $text('MSS', 5), 'mediaopt' => $text('Speed and Duplex', 96)];
+	}
+
+	/** DHCP Client Configuration and Lease Requirements and Requests of the pinned page, with its element names. */
+	public static function dhcp4Fields(): array {
+		$labels = ['adv_dhcp_config_advanced' => 'Advanced Configuration (DHCPv4)', 'adv_dhcp_config_file_override' => 'Configuration Override (DHCPv4)',
+			'dhcpvlanenable' => 'Enable dhcpclient VLAN Priority tagging', 'dhcphostname' => 'Hostname', 'alias-address' => 'Alias IPv4 address',
+			'alias-subnet' => 'Alias subnet bits', 'dhcprejectfrom' => 'Reject leases from', 'adv_dhcp_pt_values' => 'Presets', 'adv_dhcp_pt_timeout' => 'Timeout',
+			'adv_dhcp_pt_retry' => 'Retry', 'adv_dhcp_pt_select_timeout' => 'Select timeout', 'adv_dhcp_pt_reboot' => 'Reboot',
+			'adv_dhcp_pt_backoff_cutoff' => 'Backoff cutoff', 'adv_dhcp_pt_initial_interval' => 'Initial interval', 'adv_dhcp_send_options' => 'Send options',
+			'adv_dhcp_request_options' => 'Request options', 'adv_dhcp_required_options' => 'Require options', 'adv_dhcp_option_modifiers' => 'Option modifiers',
+			'adv_dhcp_config_file_override_path' => 'Configuration File Override', 'dhcpcvpt' => 'DHCP VLAN Priority'];
+		$fields = [];
+		foreach (Dhcp4ClientSettings::FLAGS as $name) {
+			$fields[$name] = ['type' => 'boolean', 'required' => false, 'label' => $labels[$name]];
+		}
+		foreach (Dhcp4ClientSettings::TEXTS as $name => $max) {
+			$fields[$name] = ['type' => 'string', 'required' => false, 'maxBytes' => $max, 'label' => $labels[$name]];
+		}
+		return $fields;
 	}
 
 	/** The IPv6 Configuration Type and the DHCP6, SLAAC and Track IPv6 Interface fields, with the pinned 1.2 names and labels. */

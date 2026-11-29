@@ -175,7 +175,7 @@ export function validFormat(text, format) {
 	if (format === 'configurationRevision') return typeof text === 'string' && text.length === 20 && /^cfg-[0-9a-f]{16}$/.test(text);
 	if (format === 'stateSearch') return validFormat(text, 'printableLine');
 	if (format === 'diskDevice') return typeof text === 'string' && /^[a-z]{2,8}[0-9]{1,3}$/.test(text);
-	if (format === 'pfTableName') return typeof text === 'string' && /^fs20a_[0-9a-f]{24}$/.test(text);
+	if (format === 'pfTableName') return typeof text === 'string' && /^(?:fs20a_[0-9a-f]{24}|sshguard|virusprot)$/.test(text);
 	if (format === 'stateRuleNumbers') {
 		const numbers = text.split(',');
 		return numbers.length <= 50 && new Set(numbers).size === numbers.length &&
@@ -214,6 +214,11 @@ export function validFormat(text, format) {
 		return last < 224 * 2 ** 24 && (last < 127 * 2 ** 24 || start >= 128 * 2 ** 24);
 	}
 	if (format === 'outboundIpv4Match') return text === 'any' || validFormat(text, 'ipv4HostNetworkOrAlias');
+	if (format === 'natSelector') return text === '' || text === 'self' || /^(?:network|address):(?:wan|lan|opt[1-9][0-9]{0,28})$/.test(text)
+		|| validFormat(text, 'outboundIpv4Match');
+	if (format === 'natSelectorAny') return validFormat(text, 'natSelector') || validFormat(text, 'ipHostOrNetwork') || validFormat(text, 'ipNetwork');
+	if (format === 'natTargetAny') return text === '' || /^address:(?:wan|lan|opt[1-9][0-9]{0,28})$/.test(text)
+		|| (text.startsWith('@') ? validFormat(text.slice(1), 'aliasName') : validFormat(text, 'ip'));
 	if (format === 'ipv4HostNetworkOrAlias') return text.startsWith('@') ? validFormat(text.slice(1), 'aliasName') : validFormat(text, 'ipv4HostOrNetwork');
 	if (format === 'connectedHost') return validFormat(text, 'ipv4ConnectedHost') || validFormat(text, 'ipv6Routed64');
 	if (format === 'routedPeerPrefix') {

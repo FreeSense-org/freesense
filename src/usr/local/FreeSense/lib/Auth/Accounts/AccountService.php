@@ -13,6 +13,7 @@ use FreeSense\Auth\SessionKeys;
 use FreeSense\Config\ConfigurationDocument;
 use FreeSense\Config\ConfigurationHistory;
 use FreeSense\Config\ConfigurationStore;
+use FreeSense\System\Ha\HaSyncPassword;
 use FreeSense\System\Ssh\SshTwoFactorService;
 use FreeSense\Validation\InvalidField;
 use FreeSense\Web\UserProfiles;
@@ -210,7 +211,7 @@ final readonly class AccountService implements AccountOperations {
 		$hash = $password === '' ? null : $this->hasher->hash($password);
 		$profile = [];
 		$result = $this->transact(function (AccountDocument $accounts, DOMDocument $document) use ($caller, $revision, $existing, $name, $descr,
-			$expires, $disabled, $groups, $keys, $hash, $ipsecChange, $history, $certificate, &$profile): string {
+			$expires, $disabled, $groups, $keys, $hash, $ipsecChange, $history, $certificate, $password, &$profile): string {
 			self::requireRevision($accounts, $revision);
 			$snapshot = $accounts->snapshot();
 			$was = $existing === '' ? null : $existing;
@@ -234,6 +235,7 @@ final readonly class AccountService implements AccountOperations {
 				$accounts->linkCertificate($name, $this->certs()->issue($document, $name, $certificate, ($this->clock)()));
 			}
 			$accounts->setMemberships($uid, $groups);
+			HaSyncPassword::remember($document, $name, $password);
 			$profile = [$was === null ? null : UserProfiles::owner($was, $snapshot->user($was)['uid'] ?: null), UserProfiles::owner($name, $uid !== '' ? $uid : null)];
 			return ($was === null ? 'Created' : 'Saved') . " user {$name}.";
 		});
@@ -437,7 +439,7 @@ final readonly class AccountService implements AccountOperations {
 			throw new InvalidField('new', implode(' ', $errors));
 		}
 		$hash = $this->hasher->hash($new);
-		return $this->transact(function (AccountDocument $accounts) use ($caller, $current, $hash): string {
+		return $this->transact(function (AccountDocument $accounts, DOMDocument $document) use ($caller, $current, $hash, $new): string {
 			$user = $accounts->user($caller->name);
 			if ($user === null) {
 				$this->refuse(new Refusal(409, 'Your account is not a local user, so its password cannot be changed here.'));
@@ -447,6 +449,7 @@ final readonly class AccountService implements AccountOperations {
 			}
 			$accounts->saveUser($user['name'], ['name' => $user['name'], 'descr' => $user['descr'], 'expires' => $user['expires'],
 				'disabled' => $user['disabled'], 'keys' => $user['keys'], 'hash' => $hash]);
+			HaSyncPassword::remember($document, $user['name'], $new);
 			return 'Your password was changed.';
 		});
 	}
@@ -463,7 +466,7 @@ final readonly class AccountService implements AccountOperations {
 			throw new InvalidField('new', implode(' ', $errors));
 		}
 		$hash = $this->hasher->hash($password);
-		return $this->transact(function (AccountDocument $accounts, DOMDocument $document) use ($uid, $hash): string {
+		return $this->transact(function (AccountDocument $accounts, DOMDocument $document) use ($uid, $hash, $password): string {
 			AdministratorAccount::ensure($document, $uid);
 			$user = null;
 			foreach ($accounts->users() as $candidate) {
@@ -477,7 +480,41 @@ final readonly class AccountService implements AccountOperations {
 			$accounts->saveUser($user['name'], ['name' => $user['name'], 'descr' => $user['descr'], 'expires' => '',
 				'disabled' => false, 'keys' => $user['keys'], 'hash' => $hash]);
 			$accounts->revokeKeys($user['name']);
+			HaSyncPassword::remember($document, $user['name'], $password);
 			return 'The administrator password was set.';
+		});
+	}
+
+	/**
+	 * The Setup Guide finishes in one commit: the caller's settings changes together with an optional new password for the
+	 * administrator (UID 0), under the same password rules, hash and OS accounts as any password change. Sessions and keys stay.
+	 * The caller authorizes inside `$change`, which runs under the configuration lock.
+	 * @param callable(DOMDocument):void $change
+	 * @return array{message:string,revision:string}
+	 */
+	public function changeWithAdministratorPassword(?string $password, callable $change): array {
+		$hash = null;
+		if ($password !== null) {
+			$name = AdministratorAccount::name($this->store->document());
+			if (($errors = $this->policy->errors($name, $password)) !== []) {
+				throw new InvalidField('password', implode(' ', $errors));
+			}
+			$hash = $this->hasher->hash($password);
+		}
+		return $this->transact(function (AccountDocument $accounts, DOMDocument $document) use ($change, $hash, $password): string {
+			$change($document);
+			if ($hash === null) {
+				return 'The settings were saved.';
+			}
+			foreach ($accounts->users() as $user) {
+				if ($user['uid'] === '0') {
+					$accounts->saveUser($user['name'], ['name' => $user['name'], 'descr' => $user['descr'], 'expires' => $user['expires'],
+						'disabled' => $user['disabled'], 'keys' => $user['keys'], 'hash' => $hash]);
+					HaSyncPassword::remember($document, $user['name'], $password);
+					return 'The settings and the administrator password were saved.';
+				}
+			}
+			throw new \RuntimeException('The configuration has no administrator to receive the password.');
 		});
 	}
 

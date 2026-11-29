@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace FreeSense\Console;
 
 use Closure;
+use DOMDocument;
 use DOMXPath;
+use DomainException;
+use FreeSense\Network\Interfaces\SingleInterface;
+use InvalidArgumentException;
 use FreeSense\Config\ConfigurationDocument;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Network\Diagnostics\SnapshotCollector;
@@ -14,6 +18,8 @@ use FreeSense\Network\Interfaces\LanAssignment;
 /* Physical console commands operate on the configuration through its locking store. */
 final class ApplianceConsole {
 	private bool $confirmPoweroff = false;
+	/** @var ?array{0: string, 1: string, 2: ?string} device, address and gateway of an unconfirmed single-interface assignment */
+	private ?array $pendingSingle = null;
 
 	public function __construct(
 		private readonly ConfigurationStore $store,
@@ -35,8 +41,16 @@ final class ApplianceConsole {
 			}
 			return 'Shutdown cancelled.';
 		}
+		if ($this->pendingSingle !== null) {
+			$pending = $this->pendingSingle;
+			$this->pendingSingle = null;
+			return $line === 'SINGLE' ? $this->assignSingle(...$pending) : 'Single-interface assignment cancelled.';
+		}
 		if ($line === 'status') {
 			return $this->status();
+		}
+		if (preg_match('/^single\s+(\S+)(?:\s+(\S+))?(?:\s+(\S+))?$/D', $line, $match)) {
+			return $this->reviewSingle($match[1], $match[2] ?? 'dhcp', $match[3] ?? null);
 		}
 		if (preg_match('/^lan\s+(\S+)$/D', $line, $match)) {
 			return $this->assignLan($match[1]);
@@ -45,7 +59,31 @@ final class ApplianceConsole {
 			$this->confirmPoweroff = true;
 			return 'Type POWER OFF to shut down this appliance. Any other input cancels.';
 		}
-		return 'Commands: status | lan <device> | poweroff';
+		return 'Commands: status | lan <device> | single <device> [dhcp|address/prefix [gateway]] | poweroff';
+	}
+
+	/** The 1.2 assignment without a LAN: show what goes, then require the confirmation. */
+	private function reviewSingle(string $device, string $address, ?string $gateway): string {
+		if (LanAssignment::present($device, $this->interfaces) === null) {
+			return 'Refused: select a present interface from status.';
+		}
+		$doc = ConfigurationDocument::parse($this->store->read());
+		$removed = SingleInterface::removes($doc);
+		try {
+			SingleInterface::apply($doc, $device, $address, $gateway);
+		} catch (InvalidArgumentException | DomainException $error) {
+			return 'Refused: ' . $error->getMessage();
+		}
+		$this->pendingSingle = [$device, $address, $gateway];
+		return implode("\n", ["Single-interface appliance on $device ($address" . ($gateway === null ? '' : ", gateway $gateway") . ').',
+			$removed === [] ? 'Nothing is removed.' : 'Removed: ' . implode(', ', $removed) . '.',
+			'The WebUI and Secure Shell are passed from private networks only; add WAN rules for anything else.',
+			'Type SINGLE to save. Any other input cancels.']);
+	}
+
+	private function assignSingle(string $device, string $address, ?string $gateway): string {
+		$this->store->editDocument(static fn(DOMDocument $doc) => SingleInterface::apply($doc, $device, $address, $gateway));
+		return "Saved the single-interface assignment of $device. It takes effect at the next start (option 5).";
 	}
 
 	private function status(): string {

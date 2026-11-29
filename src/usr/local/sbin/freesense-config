@@ -12,6 +12,11 @@ use FreeSense\Config\Import\ImportedConfiguration;
 use FreeSense\Config\Import\ImportRefused;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Config\FirstBootProvisioning;
+use FreeSense\Firewall\Activation\ManagementChange;
+use FreeSense\Management\ManagementSources;
+use FreeSense\Management\WebUiLifecycle;
+use FreeSense\Management\WebUiSettings;
+use FreeSense\Network\Interfaces\SingleInterface;
 use FreeSense\Network\Interfaces\InterfaceAddresses;
 use FreeSense\Network\Interfaces\InterfaceBinding;
 use FreeSense\Network\Interfaces\LanAddress;
@@ -19,6 +24,9 @@ use FreeSense\Network\Diagnostics\SnapshotCollector;
 use FreeSense\Network\Interfaces\WanAddress;
 use FreeSense\System\CommandOutput;
 use FreeSense\System\Ntp\NtpService;
+use FreeSense\System\Packages\PackageRepositories;
+use FreeSense\System\Packages\PackageRepositoryFiles;
+use FreeSense\System\SetupGuide\SetupGuideMarker;
 use FreeSense\System\Ssh\SshTwoFactorService;
 
 require dirname(__DIR__) . '/FreeSense/autoload.php';
@@ -27,11 +35,17 @@ const LINK_EVENTS_READY = '/var/run/freesense-config.ready';
 const WITHOUT = '--without-unsupported';
 
 $action = $argv[1] ?? '';
-if ($action === 'assign-opt' ? $argc !== 4 : ($action === 'linkup' ? $argc !== 3
-	: ($action === 'import' ? $argc !== 2 && ($argc !== 3 || $argv[2] !== WITHOUT)
-	: ($argc !== 2 || !in_array($action, ['init', 'backup', 'restore', 'apply-lan', 'apply-wan', 'apply-opt'], true))))) {
+if (!match ($action) {
+	'assign-opt' => $argc === 4,
+	'assign-single' => $argc === 4 || $argc === 5,
+	'management-sources' => $argc >= 2,
+	'linkup' => $argc === 3,
+	'import' => $argc === 2 || ($argc === 3 && $argv[2] === WITHOUT),
+	'init', 'backup', 'restore', 'apply-lan', 'apply-wan', 'apply-opt' => $argc === 2,
+	default => false,
+}) {
 	fwrite(STDERR,
-		"Usage: freesense-config init|backup|restore|apply-lan|apply-wan|apply-opt\n       freesense-config import [--without-unsupported]\n       freesense-config assign-opt optN device\n       freesense-config linkup device\n");
+		"Usage: freesense-config init|backup|restore|apply-lan|apply-wan|apply-opt\n       freesense-config import [--without-unsupported]\n       freesense-config assign-opt optN device\n       freesense-config assign-single device dhcp|address/prefix [gateway]\n       freesense-config management-sources [network ...]\n       freesense-config linkup device\n");
 	exit(64);
 }
 try {
@@ -45,12 +59,15 @@ try {
 	$store = new ConfigurationStore($directory);
 	switch ($action) {
 		case 'init':
+			// A configuration that did not exist is a new installation: its first sign-in opens the Setup Guide.
+			$fresh = !is_file($directory . '/config.xml');
 			$store->initialize();
+			if ($fresh) (new SetupGuideMarker($directory))->mark();
 			$accounts = new AccountService($store, new AccountOs());
 			// Only the appliance's own configuration may remove accounts it does not name.
 			$synchronize = static function () use ($accounts, $store): void {
 				foreach ($accounts->synchronizeAccounts(ConfigurationReplacement::appliance($store)) as $warning) {
-					fwrite(STDERR, "WARNING: $warning\n");
+					fwrite(STDERR, "WARNING: Accounts: $warning\n");
 				}
 			};
 			(new FirstBootProvisioning($directory, $store, new SnapshotCollector(), $synchronize))->consume();
@@ -62,10 +79,37 @@ try {
 			}
 			// A restored or imported configuration decides which SSH logins ask for a code.
 			$warning = SshTwoFactorService::standard()?->tryApply($store);
-			if ($warning !== null) fwrite(STDERR, "WARNING: $warning\n");
+			if ($warning !== null) fwrite(STDERR, "WARNING: SSH two-factor: $warning\n");
+			// pkg reads files rendered from the configuration: a restored or imported one has none until they are written.
+			try {
+				$repositories = new PackageRepositories($store->document());
+				(new PackageRepositoryFiles())->apply($repositories->all(), $repositories->freebsdEnabled());
+			} catch (RuntimeException $error) {
+				fwrite(STDERR, 'WARNING: Custom package repositories: ' . $error->getMessage() . "\n");
+			}
 			break;
 		case 'assign-opt':
 			$store->editDocument(static fn(DOMDocument $doc) => InterfaceBinding::assignOpt($doc, $argv[2], $argv[3]));
+			break;
+		case 'assign-single':
+			// A single-interface appliance (planning/single-interface.md): the 1.2 console assignment without a LAN.
+			if (!isset((new SnapshotCollector())->collect()->devices[$argv[2]])) {
+				throw new InvalidArgumentException("The network device {$argv[2]} is not present.");
+			}
+			$store->editDocument(static function (DOMDocument $doc) use ($argv): void {
+				foreach (SingleInterface::removes($doc) as $line) {
+					echo 'Removed: ', $line, "\n";
+				}
+				SingleInterface::apply($doc, $argv[2], $argv[3], $argv[4] ?? null);
+			});
+			echo "Saved the single-interface assignment. It takes effect at the next start.\n";
+			break;
+		case 'management-sources':
+			// The networks a single-interface appliance accepts the WebUI and Secure Shell from without a rule.
+			$store->editDocument(static fn(DOMDocument $doc) => WebUiSettings::setSources($doc, array_slice($argv, 2)));
+			$change = ManagementChange::forStore($store);
+			echo implode(' ', ManagementSources::of($store->document())), "\n",
+				(new WebUiLifecycle($store, $change->review(...), $change->apply(...), $change->confirmedPermit(...)))->adopt(), "\n";
 			break;
 		case 'apply-lan':
 		case 'apply-wan':

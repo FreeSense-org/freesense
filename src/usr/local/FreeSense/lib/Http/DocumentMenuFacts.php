@@ -28,7 +28,7 @@ final readonly class DocumentMenuFacts implements MenuFacts {
 	/**
 	 * What the generated tab strips filter on: the IPv4 mode (`static` with its prefix length, or the configured keyword), the IPv6 mode
 	 * (`static` for a global or unique-local address, `track6`, the keyword, or `none`) and whether the interface is wireless.
-	 * @return array{ipv4:string,prefix4:int,ipv6:string,wireless:bool}
+	 * @return array{ipv4:string,prefix4:int,ipv6:string,wireless:bool,unserved?:true}
 	 */
 	private function addressing(\DOMNode $node): array {
 		$field = static fn(string $name): string => trim($node->getElementsByTagName($name)->item(0)?->textContent ?? '');
@@ -40,7 +40,7 @@ final readonly class DocumentMenuFacts implements MenuFacts {
 			'prefix4' => $prefix,
 			'ipv6' => filter_var($v6, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false && !str_starts_with(strtolower($v6), 'fe80:') ? 'static' : ($v6 === '' ? 'none' : $v6),
 			'wireless' => $node->getElementsByTagName('wireless')->length > 0,
-		];
+		] + ($node->getElementsByTagName('enable')->length > 0 && $field('upstream4') === '' && $field('gateway') === '' ? [] : ['unserved' => true]);
 	}
 
 	public function interfaces(): array {

@@ -93,7 +93,31 @@ final readonly class IpsecPolicy {
 				$pools[] = ['device' => $devices['wan'], 'network' => $pool];
 			}
 		}
-		return self::fromInput(['ike' => $ike, 'natt' => $natT, 'peers' => $peers, 'nat' => $nat, 'pools' => $pools]);
+		return self::fromInput(['ike' => $ike, 'natt' => $natT, 'peers' => $peers, 'nat' => $nat, 'pools' => $pools]
+			+ (self::needsFloatingStates($ipsec, $xpath) ? ['floating' => true] : []));
+	}
+
+	/**
+	 * 1.2 uses floating states for the IPsec tab rules when VTI or transport tunnels exist, the filter mode is "enc", the
+	 * global policy is interface bound and "Disable state-policy override for IPsec rules" is not set (upstream #15430).
+	 */
+	private static function needsFloatingStates(IpsecSection $ipsec, DOMXPath $xpath): bool {
+		if ($xpath->evaluate('boolean(/*/system/disable_auto_floating_states)') || $xpath->evaluate('string(/*/system/statepolicy)') === 'floating'
+			|| !in_array($xpath->evaluate('string(/*/ipsec/filtermode)'), ['', 'enc'], true)) {
+			return false;
+		}
+		foreach ($ipsec->phase2() as $p2) {
+			$p1 = $ipsec->phase1ById(IpsecSection::str($p2, 'ikeid'));
+			if ($p1 !== null && !IpsecSection::flag($p1, 'disabled') && !IpsecSection::flag($p2, 'disabled')
+				&& in_array(IpsecSection::str($p2, 'mode'), ['transport', 'vti'], true)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	public function floatingStates(): bool {
+		return isset($this->input['floating']);
 	}
 
 	private static function outboundMode(DOMXPath $xpath): string {
@@ -115,7 +139,8 @@ final readonly class IpsecPolicy {
 	}
 
 	public static function fromInput(mixed $value): self {
-		if (!is_array($value) || array_keys($value) !== ['ike', 'natt', 'peers', 'nat', 'pools']) {
+		if (!is_array($value) || (array_keys($value) !== ['ike', 'natt', 'peers', 'nat', 'pools']
+			&& (array_keys($value) !== ['ike', 'natt', 'peers', 'nat', 'pools', 'floating'] || $value['floating'] !== true))) {
 			throw new InvalidArgumentException('Invalid confirmed IPsec firewall input.');
 		}
 		$port = static fn(mixed $p): bool => is_string($p) && ctype_digit($p) && (int)$p >= 1 && (int)$p <= 65535;

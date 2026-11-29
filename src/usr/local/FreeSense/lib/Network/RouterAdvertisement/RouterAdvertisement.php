@@ -195,7 +195,7 @@ final readonly class RouterAdvertisement {
 			$servers = $mirrored;
 		} elseif (!$options->mirrorDhcp6 && $dns !== []) {
 			$servers = $dns;
-		} elseif ($path->query('/freesense/unbound/enable')->length > 0) {
+		} elseif ($path->query('/freesense/unbound/enable')->length > 0 || \FreeSense\Dns\Forwarder\ForwarderConfig::listensOn($doc, $role)) {
 			if ($network !== self::TRACKED && $role === 'lan') {
 				try {
 					$lan = StaticIpv6::fromDocument($doc)?->lan;

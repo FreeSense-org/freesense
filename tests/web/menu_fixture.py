@@ -81,7 +81,8 @@ def tabs(permissions, conditions=DEFAULT_CONDITIONS, interfaces=(), registered=(
                 items.append(entry | ({"related": item["related"]} if item.get("related") else {}))
         kind = group.get("generated")
         for interface in interfaces if kind else ():
-            keep = {"rules": True, "static": interface.get("ipv4") == "static" and interface.get("prefix4", 0) < 31,
+            keep = {"rules": True, "static": interface.get("ipv4") == "static" and interface.get("prefix4", 0) < 31
+                    and interface["id"] != "wan" and not interface.get("unserved"),
                     "ipv6-dhcp": interface.get("ipv6") in ("static", "track6"), "ipv6-ra": interface.get("ipv6") in ("static", "track6", "none"),
                     "wireless": bool(interface.get("wireless"))}[kind]
             if not keep:
@@ -90,7 +91,9 @@ def tabs(permissions, conditions=DEFAULT_CONDITIONS, interfaces=(), registered=(
             if "template" in group and not held and group.get("portedFor") is None:
                 continue
             if held and interface["id"] in group.get("portedFor", [interface["id"]]):
-                items.append({"label": interface["label"], "path": group["template"].replace("{id}", interface["id"]), "ported": True})
+                path = group["template"].replace("{id}", interface["id"])
+                related = [path + page for page in group.get("subPages", [])]
+                items.append({"label": interface["label"], "path": path, "ported": True} | ({"related": related} if related else {}))
             else:
                 items.append({"label": interface["label"], "path": None, "ported": False, "hint": "Not ported yet"})
         if items:
@@ -101,6 +104,7 @@ def tabs(permissions, conditions=DEFAULT_CONDITIONS, interfaces=(), registered=(
 # The catalogue pages (lib/Http/Pages/*) as the session lists them: id, path, title, module, subPaths, read flag, edit flag.
 CATALOGUE = [
     ("general-setup", "/system/general", "General Setup", "/assets/system/general-setup.js", [], "generalSetup", None),
+    ("setup-guide", "/system/setup-guide", "Setup Guide", "/assets/system/setup-guide.js", [], "setupGuide", None),
     ("system-advanced-network", "/system/advanced/network", "Networking", "/assets/system/advanced-network.js", [], "advancedNetwork", None),
     ("system-advanced-performance", "/system/advanced/performance", "Performance", "/assets/system/performance.js", [], "advancedPerformance", None),
     ("system-advanced-misc", "/system/advanced/miscellaneous", "Miscellaneous", "/assets/system/misc.js", [], "gatewayLoadBalancing", None),
@@ -133,6 +137,7 @@ CATALOGUE = [
     ("system-restapi-explorer", "/system/rest-api/explorer", "API Explorer", "/assets/system/rest-api-explorer.js", [], "restApi", None),
     ("diagnostics-crash-reporter", "/diagnostics/crash-reporter", "Crash Reporter", "/assets/diagnostics/crash-reporter.js", ["/file/{id}"],
      "crashReporter", None),
+    ("firewall-schedules", "/firewall/schedules", "Schedules", "/assets/firewall/schedules.js", [], "schedules", None),
     ("virtual-ips", "/firewall/virtual-ips", "Virtual IPs", "/assets/firewall/virtual-ips.js", ["/edit", "/edit/{id}"], "virtualIps",
      "virtualIpEditor"),
     ("interface-assignments", "/interfaces/assignments", "Interface Assignments", "/assets/interfaces/assignments.js", [], "assignments", None),
@@ -145,6 +150,8 @@ CATALOGUE = [
     ("interfaces-gifs", "/interfaces/gifs", "GIFs", "/assets/interfaces/gifs.js", ["/edit", "/edit/{id}"], "gifs", None),
     ("interfaces-vxlans", "/interfaces/vxlans", "VXLANs", "/assets/interfaces/vxlans.js", ["/edit", "/edit/{id}"], "vxlans", None),
     ("interface-settings", "/interfaces/settings", "Interfaces", "/assets/interfaces/interface.js", [], "wan", None),
+    ("diagnostics-backup", "/diagnostics/backup", "Backup & Restore", "/assets/diagnostics/backup.js", [], "backup", None),
+    ("diagnostics-backup-remote", "/diagnostics/backup/remote", "Remote Backup", "/assets/diagnostics/backup-remote.js", [], "backup", None),
     ("dns-host-overrides", "/services/dns/host-overrides", "Host Overrides", "/assets/services/dns-hosts.js", ["/edit", "/edit/{id}"],
      "resolver", "dnsHostEditor"),
 ]
@@ -161,6 +168,7 @@ TAB_GROUP_OF = {**{page: "system-advanced" for page in ("system-advanced-network
                 "system-usermanager-settings": "system-usermanager", "system-authservers": "system-usermanager", **{page: "system-restapi" for page in ("system-restapi-settings", "system-restapi-listeners",
                                                                                     "system-restapi-guide", "system-restapi-explorer")},
                 "interface-assignments": "interfaces", "dns-host-overrides": "services-dnsresolver",
+                "diagnostics-backup": "diagnostics-backup", "diagnostics-backup-remote": "diagnostics-backup",
                 **{"interfaces-" + name: "interfaces" for name in ("vlans", "bridges", "laggs", "qinqs", "ppps", "gres", "gifs", "vxlans")}}
 
 

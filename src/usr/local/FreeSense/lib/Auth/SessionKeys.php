@@ -108,8 +108,9 @@ final readonly class SessionKeys {
 	private function read(): array {
 		$bytes = PrivateFile::read($this->directory . '/' . self::ACTIVITY, 262144);
 		$stored = $bytes === null ? [] : json_decode($bytes, true);
-		return is_array($stored) ? array_filter($stored, static fn(mixed $time, mixed $id): bool => is_int($time) && is_string($id)
-			&& preg_match('/\A[0-9a-f]{12}\z/', $id) === 1, ARRAY_FILTER_USE_BOTH) : [];
+		// PHP turns a key ID of digits only into an integer array key.
+		return is_array($stored) ? array_filter($stored, static fn(mixed $time, int|string $id): bool => is_int($time)
+			&& preg_match('/\A[0-9a-f]{12}\z/', (string)$id) === 1, ARRAY_FILTER_USE_BOTH) : [];
 	}
 
 	private function activity(array $set, array $forget): void {

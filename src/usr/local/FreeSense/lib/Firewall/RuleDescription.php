@@ -12,6 +12,8 @@ final readonly class RuleDescription {
 	private const int LABEL_BYTES = 63;
 	public string $suffix;
 	public ?int $tracker;
+	/** The packet filter label of the rule, shared by rules with the same description. */
+	public string $label;
 
 	private function __construct(public string $text, public ?string $id) {
 		$this->tracker = $id === null ? null : self::tracker($id);
@@ -24,7 +26,8 @@ final readonly class RuleDescription {
 			while (preg_match('//u', $label) !== 1) { $label = substr($label, 0, -1); }
 			$label .= $fingerprint;
 		}
-		$this->suffix = ' label "descr=' . $label . '"' . ($this->tracker === null ? '' : ' ridentifier ' . $this->tracker);
+		$this->label = 'descr=' . $label;
+		$this->suffix = ' label "' . $this->label . '"' . ($this->tracker === null ? '' : ' ridentifier ' . $this->tracker);
 	}
 
 	public static function fromFields(array $fields, ?string $id = null): ?self {

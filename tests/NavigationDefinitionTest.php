@@ -50,7 +50,7 @@ foreach (PageCatalog::standard()->pages as $page) {
 }
 $flags = [];
 foreach (['gateways', 'staticRoutes', 'gatewayGroups', 'userManager', 'groupManager', 'ownPassword', 'allApiKeys', 'ownApiKeys', 'packages', 'nicSettings',
-	'interfaceGroups', 'aliases', 'portForwards', 'oneToOne', 'nat', 'firewall', 'configurationHistory', 'states', 'sourceTracking', 'resetStates',
+	'interfaceGroups', 'aliases', 'portForwards', 'oneToOne', 'nat', 'npt', 'firewall', 'configurationHistory', 'states', 'sourceTracking', 'resetStates',
 	'firewallLogs', 'liveFirewallLogs', 'firewallLogSummary', 'logDisplay', 'gatewayStatus', 'gatewayGroupStatus', 'resolver', 'dnsAccessLists',
 	'dnsAdvanced', 'dhcp', 'dhcpSettings', 'routerAdvertisement'] as $flag) {
 	$flags[$flag] = true;
@@ -79,7 +79,7 @@ $some = $definition->tabs(['gateways' => true], $facts, [$all[0]]);
 navCheck(tabLabels($some, 'system-routing') === ['Gateways'], 'Tabs the identity may not open are removed.');
 navCheck(!isset($some['system-advanced']) || tabLabels($some, 'system-advanced') === [], 'A group without any tab for the identity is dropped or empty.');
 $none = $definition->tabs([], $facts, []);
-navCheck(!isset($none['system-routing']) && isset($none['firewall-shaper']) && !isset($none['system-bootenv']), 'Without grants only the greyed groups remain.');
+navCheck(!isset($none['system-routing']) && !isset($none['firewall-shaper']) && isset($none['firewall-aliases']) && !isset($none['system-bootenv']), 'Without grants only the greyed groups remain.');
 
 // Generated groups: one tab per interface, filtered by what the page lists.
 navCheck(tabLabels($tabs, 'firewall-rules-interfaces') === ['Floating', 'WAN', 'Office LAN', 'Guests'], 'Firewall rules: Floating, then every interface.');

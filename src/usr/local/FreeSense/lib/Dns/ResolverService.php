@@ -25,6 +25,10 @@ final readonly class ResolverService {
 	public function check(ResolverConfig $config): string {
 		if ($config->dnssec) DnssecTrust::prepare();
 		$body = $config->render($this->directory);
+		if ($config->tlsFiles !== []) {
+			PrivateFile::replace($this->directory . '/tls.pem', $config->tlsFiles[0]);
+			PrivateFile::replace($this->directory . '/tls.key', $config->tlsFiles[1]);
+		}
 		if (str_contains($body, '  include: "' . \FreeSense\Dhcp\LeaseRegistration::INCLUDE . '"')) {
 			(new \FreeSense\Dhcp\LeaseRegistration())->ensureInclude();
 		}

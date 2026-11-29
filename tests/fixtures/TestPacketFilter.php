@@ -13,6 +13,7 @@ final class TestPacketFilter implements FsFirewallBackend {
 	public int $loads = 0;
 	public int $preparations = 0;
 	public array $retiredLabels = [];
+	public array $endedSchedules = [];
 
 	public function retireLeaseStates(SavedCandidate $previous, array $effectiveNative): void {
 		assert(!$previous->leaseClosed && $previous->leaseLabel !== null && FsFilterFingerprint::same($effectiveNative, $this->native));
@@ -23,6 +24,15 @@ final class TestPacketFilter implements FsFirewallBackend {
 		if ($this->fault === 'after-retire') {
 			throw new Error('Simulated interruption after native state retirement.');
 		}
+	}
+
+	public function retireScheduleStates(string $label): int {
+		assert(preg_match('/\Afs_sched_[0-9a-f]{16}\z/D', $label) === 1);
+		if ($this->fault === 'schedule-states') {
+			throw new RuntimeException('Simulated state retirement failure.');
+		}
+		$this->endedSchedules[] = $label;
+		return 1;
 	}
 
 	public function __construct() {
@@ -48,6 +58,11 @@ final class TestPacketFilter implements FsFirewallBackend {
 		if ($candidate->tables !== []) {
 			$wanted['tables'] = FsFilterFingerprint::tablesFor($candidate);
 		}
+		if (($candidate->portal?->etherRows() ?? []) !== []) {
+			$wanted['ether_sha256'] = FsFilterFingerprint::ethernet($candidate->portal->etherRows());
+		}
+		// As the native parser: with all packet filtering disabled the confirmed state of the generation is PF off.
+		$wanted['enabled'] = !$candidate->pfOptions->filterDisabled;
 		return $operation($wanted, fn(array $before, bool $enable = false): array => $this->load($wanted, $before, $enable));
 	}
 	public function nativeForText(string $candidate): array {
@@ -62,6 +77,9 @@ final class TestPacketFilter implements FsFirewallBackend {
 	private function load(array $wanted, array $expectedBefore, bool $enable): array {
 		verifyActivation($expectedBefore === $this->native && $enable === !$this->native['enabled'], 'Incorrect native load precondition.');
 		++$this->loads;
+		if ($this->fault === 'refuse-ether' && isset($wanted['ether_sha256'])) {
+			throw new RuntimeException('Native Ethernet refusal.');
+		}
 		if ($this->fault === 'refuse') {
 			throw new RuntimeException('Native refusal.');
 		}

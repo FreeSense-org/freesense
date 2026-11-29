@@ -74,12 +74,9 @@ final class RoutingConverter implements SectionConverter {
 			}
 		}
 		// The WAN's own gateway is the built-in System default.
-		if ($role === 'wan' && $address === ImportContext::text($wan, $family === 4 ? 'upstream4' : 'upstream6')
-			&& ImportContext::text($item, 'monitor') === '' && !ImportContext::has($item, 'force_down')) {
+		if ($role === 'wan' && $address === ImportContext::text($wan, $family === 4 ? 'upstream4' : 'upstream6')) {
 			$context->gateways[$name] = 'wan' . $family;
-			if (ImportContext::text($item, 'weight') !== '' || array_any(self::NUMBERS, static fn(string $key): bool => ImportContext::text($item, $key) !== '')) {
-				$context->note("Gateway \"$name\" is the WAN default gateway; its weight and monitoring thresholds are not carried over.");
-			}
+			$this->wanDefault($context, $item, $name, $address);
 			return;
 		}
 		$id = self::id('gateway', $index);
@@ -87,6 +84,25 @@ final class RoutingConverter implements SectionConverter {
 		if (ImportContext::text($item, 'descr') !== '') {
 			$row['description'] = ImportContext::plain(ImportContext::text($item, 'descr'), 128);
 		}
+		$row += self::monitoring($item);
+		try {
+			$stored = RouteGateway::row($row);
+			$node = $this->record($context, 'gateway', $stored);
+			$document = $this->document($context);
+			StaticRouting::definitions($document);
+			RoutingLinks::fromDocument($document)->gateway($stored);
+			$context->gateways[$name] = $id;
+		} catch (InvalidArgumentException | InvalidField | DomainException $error) {
+			if (isset($node)) {
+				$node->remove();
+			}
+			$context->unsupported("Gateway \"$name\" is not imported: " . rtrim($error->getMessage(), '.') . '.');
+		}
+	}
+
+	/** @return array<string,mixed> the monitoring settings and weight of a 1.2 gateway, in 2.0 row keys */
+	private static function monitoring(DOMElement $item): array {
+		$row = [];
 		if (ImportContext::text($item, 'monitor') !== '') {
 			$row['monitor'] = ImportContext::text($item, 'monitor');
 		}
@@ -105,18 +121,30 @@ final class RoutingConverter implements SectionConverter {
 				$row[$key] = (int)$value;
 			}
 		}
+		return $row;
+	}
+
+	/** The WAN gateway's weight, monitoring settings and description stay in its 1.2 item (DynamicGatewaySettings::wan()). */
+	private function wanDefault(ImportContext $context, DOMElement $item, string $name, string $address): void {
+		if (DynamicGatewaySettings::wan($this->document($context), str_contains($address, ':') ? 6 : 4) !== []) {
+			return;
+		}
+		$row = self::monitoring($item);
 		try {
-			$stored = RouteGateway::row($row);
-			$node = $this->record($context, 'gateway', $stored);
-			$document = $this->document($context);
-			StaticRouting::definitions($document);
-			RoutingLinks::fromDocument($document)->gateway($stored);
-			$context->gateways[$name] = $id;
-		} catch (InvalidArgumentException | InvalidField | DomainException $error) {
-			if (isset($node)) {
-				$node->remove();
+			if (isset($row['weight'])) {
+				RouteGateway::weight($row['weight']);
 			}
-			$context->unsupported("Gateway \"$name\" is not imported: " . rtrim($error->getMessage(), '.') . '.');
+			$stored = GatewayMonitorSettings::row(array_diff_key($row, ['weight' => true]), (string)inet_ntop((string)inet_pton($address)));
+			if (isset($stored['monitor'])) {
+				RoutingLinks::fromDocument($this->document($context))->requireNotLocal($stored['monitor'], 'monitor');
+			}
+		} catch (InvalidArgumentException | InvalidField $error) {
+			$context->unsupported("Gateway \"$name\": its monitor settings are not applied: " . rtrim($error->getMessage(), '.') . '.');
+			return;
+		}
+		// A plain item says nothing the built-in gateway does not.
+		if ($stored !== [] || ($row['weight'] ?? 1) > 1 || ImportContext::text($item, 'descr') !== '') {
+			$context->targetSection('gateways')->appendChild($context->target->importNode($item, true));
 		}
 	}
 

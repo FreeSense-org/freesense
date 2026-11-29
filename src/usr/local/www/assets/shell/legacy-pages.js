@@ -7,7 +7,7 @@ import {applyChanges} from '../shared/apply-changes.js';
 import {style, labeled, fieldHelp} from '../shared/ui.js';
 import {ipv6Bytes} from '../shared/formats.js';
 import {RequestError} from '../shared/commands.js';
-import {editorDialog, listToolbar, settingsForm} from '../shared/settings-form.js';
+import {editorDialog, listToolbar, multiselectField, settingsForm} from '../shared/settings-form.js';
 import {button, iconButton, rowActions} from '../shared/ui.js';
 import {message as translated} from '../shared/language.js';
 import {dhcpReturnStatus, editableRule, firewallForms, ruleInterfaceLabel, ruleOwner} from '../firewall/rules.js';
@@ -89,6 +89,8 @@ function firewall(ctx, data, editable = false) {
 			if (rule.gateway_group) value.append(node('small', 'Gateway group', 'quiet'));
 			return value;
 		};
+		const scheduled = listed.some(({rule}) => rule.sched);
+		const schedule = r => !r.sched ? '' : r.sched + (data.schedules?.[r.sched] === undefined ? '' : data.schedules[r.sched].active ? ' · Active now' : ' · Not active now');
 		const tagged = listed.some(({rule}) => rule.tag || rule.tagged);
 		const packetTags = r => [r.tag ? 'Set ' + r.tag : '', r.tagged ? (r.nottagged ? 'Match except ' : 'Match ') + r.tagged : ''].filter(Boolean).join(' · ');
 		const description = r => {
@@ -107,13 +109,13 @@ function firewall(ctx, data, editable = false) {
 		const result = node('div');
 		const render = () => result.replaceChildren(table(
 			['Order', 'Interface', 'Action', ...(directions ? ['Traffic direction'] : []), 'Family', 'Protocol', 'Source', 'Destination',
-				...(hasRouting ? ['Gateway'] : []), 'Enabled', ...(tagged ? ['Packet tagging'] : []), ...(descriptions ? ['Description'] : [])],
+				...(hasRouting ? ['Gateway'] : []), 'Enabled', ...(scheduled ? ['Schedule'] : []), ...(tagged ? ['Packet tagging'] : []), ...(descriptions ? ['Description'] : [])],
 			listed.filter(({rule}) => !filter.value || ruleOwner(rule) === filter.value)
 				.map(({rule: r, order}) => [order, r.traffic === 'floating' ? (
 					r.interfaces.map(role => ruleInterfaceLabel(role, data.groupNames)).join(', ') || 'All interfaces') : ruleInterfaceLabel(
 					ruleOwner(r), data.groupNames), r.action, ...(directions ? [traffic(r)] : []),
 					r.family === 'inet6' ? 'IPv6' : 'IPv4', protocol(r), match(r, 'source'), match(r, 'destination'),
-						...(hasRouting ? [routing(r)] : []), r.enabled ? 'Yes' : 'No', ...(tagged ? [packetTags(r)] : []),
+						...(hasRouting ? [routing(r)] : []), r.enabled ? 'Yes' : 'No', ...(scheduled ? [schedule(r)] : []), ...(tagged ? [packetTags(r)] : []),
 						...(descriptions ? [description(r)] : [])])));
 		render();
 		filter.addEventListener('change', render);
@@ -188,7 +190,28 @@ async function dnsResolver(ctx, edit, permissions) {
 	if (state.service) {
 		const serviceForm = forms?.operations?.saveResolverService;
 		if (serviceForm) {
-			settingsForm(content, {operation: 'saveResolverService', descriptor: serviceForm, values: state.service, alwaysSubmit: ['dnssec', 'regdhcp', 'regdhcpstatic'],
+			// The pinned help of the interface selections (services_unbound.php).
+			const helped = Object.fromEntries(Object.entries({
+				interfaces: 'Addresses that answer clients; queries to other addresses are discarded. All listens on every address.',
+				outgoing: 'Interfaces used to reach other name servers. All uses any interface.',
+				strictout: 'Refuse recursive queries when none of the selected Outgoing Network Interfaces is available.',
+				port: 'Leave blank for port 53 unless another service needs it.',
+				tls: 'Answer clients over SSL/TLS too. It works best with specific interface bindings.',
+				certificate: 'The server certificate of the SSL/TLS service; its chain is added.',
+				tlsPort: 'Leave blank for port 853.',
+				zoneType: 'The local-zone type of the system domain. Transparent is the default.',
+				regovpnclients: 'Register the common name of connected OpenVPN clients.',
+			}).map(([name, help]) => [name, {...serviceForm.fields[name], help}]));
+			settingsForm(content, {operation: 'saveResolverService', descriptor: {...serviceForm, fields: {...serviceForm.fields, ...helped}}, values: state.service,
+				alwaysSubmit: Object.keys(serviceForm.fields).filter(name => name !== 'revision'),
+				fieldEditors: {byName: {interfaces: multiselectField(), outgoing: multiselectField()}},
+				sections: [
+					{title: 'General settings', icon: 'dns', description: 'Whether the resolver runs and where it answers.',
+						fields: ['enabled', 'interfaces', 'outgoing', 'strictout', 'dnssec']},
+					{title: 'Registration', icon: 'dhcp', description: 'Names the resolver learns from other services.', fields: ['regdhcp', 'regdhcpstatic', 'regovpnclients']},
+					{title: 'Listening and SSL/TLS', icon: 'settings', disclosure: true, description: 'Ports, the SSL/TLS service for clients and the system domain.',
+						fields: ['port', 'tls', 'certificate', 'tlsPort', 'zoneType']},
+				],
 				title: 'General settings', submit: 'Save service settings', api, signal,
 				saved: () => showPage(false, 'Resolver service settings saved.')});
 			// The pinned DHCP Registration and Static DHCP options (services_unbound.php), help under each box.
@@ -202,7 +225,8 @@ async function dnsResolver(ctx, edit, permissions) {
 				if (row) fieldHelp(row, text);
 			}
 		} else {
-			content.append(facts([['Listen on', state.service.listenLan ? 'Loopback and LAN' : 'Loopback'], ['DNSSEC', state.service.dnssec ? 'Enabled' : 'Disabled']]));
+			content.append(facts([['Network Interfaces', state.service.interfaces.join(', ')], ['Outgoing Network Interfaces', state.service.outgoing.join(', ')],
+				['DNSSEC', state.service.dnssec ? 'Enabled' : 'Disabled']]));
 		}
 	}
 	const descriptor = forms?.operations?.saveDnsForwarders;
@@ -222,47 +246,26 @@ async function dnsResolver(ctx, edit, permissions) {
 		section.append(list.children.length ? list : node('p', 'No upstream servers: names are resolved from the DNS root servers.', 'quiet'));
 		content.append(section);
 	}
+	const custom = forms?.operations?.saveResolverCustom;
+	if (custom && state.custom) {
+		const {textArea} = await import('../services/dhcpv6.js');
+		if (signal.aborted) return;
+		settingsForm(content, {operation: 'saveResolverCustom', descriptor: custom, values: state.custom, alwaysSubmit: ['customOptions'],
+			sections: [{title: 'Custom options', icon: 'tunables', disclosure: true,
+				description: 'Extra directives. Those that load files or code, or change sockets, are refused.', fields: ['revision', 'customOptions']}],
+			fieldEditors: {byName: {customOptions: textArea('Custom options')}},
+			title: 'Custom options', submit: 'Save custom options', api, signal,
+			saved: () => showPage(false, 'Custom options saved.')});
+	}
 	const apply = forms?.operations?.applyResolver;
 	if (apply) settingsForm(content, {operation: 'applyResolver', descriptor: apply, values: {}, title: 'Apply Changes', submit: 'Apply Changes',
 		api, signal, saved: receipt => showPage(false, receipt.message ?? 'The changes have been applied successfully.')});
 }
 
-async function lanDhcp(ctx, edit) {
+async function dhcpServer(ctx, edit, role) {
 	const {content, api, signal, permissions, facts, node, showPage} = scope(ctx);
-	const [state, forms] = await Promise.all([api.request('/api/v1/services/dhcp/lan', {signal}),
-		edit ? api.request('/api/v1/forms', {signal}) : null]);
-	if (signal.aborted) return;
-	if (typeof state?.enabled !== 'boolean' || typeof state.revision !== 'string' || !Array.isArray(state.dns)
-		|| !['auto', 'none', 'explicit'].includes(state.routerMode)) throw new Error('Invalid LAN DHCP settings.');
-	content.append(facts([['Saved DHCP setting', state.enabled ? 'Enabled' : 'Disabled'],
-		['LAN device', state.device ?? 'Unassigned'], ['Saved LAN address', state.cidr ?? 'Unconfigured']]));
-	if (edit) {
-		const mappings = node('a', 'Static Mappings'); mappings.href = '/services/dhcp/lan/mappings'; mappings.dataset.page = '';
-		content.append(mappings);
-		if (permissions.dhcpSettings) {
-			const settings = node('a', 'DHCP Settings'); settings.href = '/services/dhcp/settings'; settings.dataset.page = '';
-			content.append(settings);
-		}
-	}
-	const descriptor = forms?.operations?.saveLanDhcp;
-	if (descriptor) {
-		content.append(node('p', 'Disabling DHCP retains the saved pool. Apply the changes to update the running service.', 'quiet'));
-		settingsForm(content, {operation: 'saveLanDhcp', descriptor, values: state, title: 'LAN address pool', submit: 'Save DHCP settings',
-			api, signal, saved: () => showPage(false, 'DHCP settings saved. Apply the changes to serve them, and the DNS resolver if registration settings changed.')});
-		const apply = forms.operations.applyDhcp;
-		if (apply) settingsForm(content, {operation: 'applyDhcp', descriptor: apply, values: {}, title: 'Apply Changes', submit: 'Apply Changes',
-			api, signal, saved: receipt => showPage(false, receipt.message ?? 'The changes have been applied successfully.')});
-	} else if (state.from && state.to) {
-		const section = node('section');
-		section.append(node('h2', 'Saved pool settings'));
-		section.append(facts([['Address range', state.from + ' – ' + state.to],
-			['Router', {auto: 'Automatic', none: 'None', explicit: state.gateway}[state.routerMode]],
-			['DNS servers', state.dns.join(', ') || 'Automatic'], ['Default lease', state.defaultLease + ' seconds'],
-			['Maximum lease', state.maxLease + ' seconds']]));
-		content.append(section);
-	} else {
-		content.append(node('p', 'No address pool is configured.', 'quiet'));
-	}
+	const {dhcpServerPage, roleOf} = await import('../services/dhcp-server.js');
+	await dhcpServerPage({content, api, signal, permissions, facts, node, showPage}, role ?? roleOf(location.pathname), edit);
 }
 
 function packageCollection(ctx, slug, values, available) {
@@ -386,8 +389,7 @@ const views = new Map([
 		['/services/dns/access-lists', 'Access Lists'],
 	['/services/dns/access-lists/edit', 'Add access list'], ['/services/dns/domain-overrides', 'Domain Overrides'],
 		['/services/dns/domain-overrides/edit', 'Add domain override'], ['/services/dns/advanced', 'Advanced Resolver Settings'],
-	['/services/dhcp/settings', 'DHCP Settings'], ['/services/dhcp/lan/mappings', 'Static Mappings'],
-		['/services/dhcp/lan/mappings/edit', 'Add static mapping'], ['/system/routing/gateways', 'Gateways'],
+	['/services/dhcp/settings', 'DHCP Settings'], ['/system/routing/gateways', 'Gateways'],
 	['/system/routing/gateways/edit', 'Edit gateway'], ['/system/routing/groups', 'Gateway Groups'],
 		['/system/routing/groups/edit', 'Edit Gateway Group'], ['/system/routing/routes', 'Static Routes'],
 	['/system/routing/routes/edit', 'Edit static route'], ['/interfaces/groups', 'Interface Groups'], ['/interfaces/groups/edit', 'Edit interface group'],
@@ -403,7 +405,8 @@ const views = new Map([
 		['/status/logs/firewall/live', 'Live firewall log'],
 	['/status/logs/firewall/summary', 'Firewall log summary'], ['/firewall/nat/port-forwards', 'Port forwards'],
 		['/firewall/nat/one-to-one', '1:1 NAT'], ['/firewall/nat/outbound', 'Outbound NAT'],
-	['/services/dns', 'DNS resolver'], ['/services/dhcp/lan', 'LAN DHCP'], ['/interfaces/wan', 'WAN IPv4'], ['/interfaces/ipv6', 'Static IPv6'],
+		['/firewall/nat/npt', 'NPt'],
+	['/services/dns', 'DNS resolver'], ['/interfaces/wan', 'WAN IPv4'], ['/interfaces/ipv6', 'Static IPv6'],
 	['/interfaces/nic-settings', 'NIC Settings'], ['/interfaces/nic-settings/profile', 'NIC Settings'], ['/system/user-manager', 'User Manager'],
 		['/system/user-manager/groups', 'User Manager'],
 	['/system/user-manager/password', 'User Password Manager'], ['/packages', 'Packages'],
@@ -416,12 +419,15 @@ const editTitles = [
 	[/^\/system\/routing\/gateways\/edit\/[a-f0-9]{32}$/, 'Edit gateway'],
 	[/^\/system\/routing\/routes\/edit\/[a-f0-9]{32}$/, 'Edit static route'],
 	[/^\/system\/routing\/groups\/edit\/[a-f0-9]{32}$/, 'Edit Gateway Group'],
-	[/^\/services\/dhcp\/lan\/mappings\/edit\/[a-f0-9]{32}$/, 'Edit static mapping'],
+	[/^\/services\/dhcp\/(?:lan|opt[1-9][0-9]{0,8})$/, 'DHCP Server'],
+	[/^\/services\/dhcp\/(?:lan|opt[1-9][0-9]{0,8})\/mappings$/, 'Static Mappings'],
+	[/^\/services\/dhcp\/(?:lan|opt[1-9][0-9]{0,8})\/mappings\/edit$/, 'Add static mapping'],
+	[/^\/services\/dhcp\/(?:lan|opt[1-9][0-9]{0,8})\/mappings\/edit\/[a-f0-9]{32}$/, 'Edit static mapping'],
 ];
 
 /** @returns {string|undefined} the title of a page that is not in the catalogue */
 export function legacyTitle(path, search = '') {
-	if (path === '/services/dhcp/lan/mappings/edit' && new URLSearchParams(search).has('reservation')) return 'Edit static mapping';
+	if (/^\/services\/dhcp\/(?:lan|opt[1-9][0-9]{0,8})\/mappings\/edit$/.test(path) && new URLSearchParams(search).has('reservation')) return 'Edit static mapping';
 	return views.get(path) ?? editTitles.find(([pattern]) => pattern.test(path))?.[1];
 }
 
@@ -753,6 +759,13 @@ register(['1:1 NAT'], async (ctx) => {
 	await oneToOnePage(content, api, signal, permissions, selected, (message, id) => showPage(false, message, id), table);
 });
 
+register(['NPt'], async (ctx) => {
+	const {content, api, signal, permissions, showPage} = scope(ctx);
+	if (!permissions.npt && !permissions.nptEditor) throw new RequestError(403);
+	const {nptPage} = await import('../firewall/npt.js');
+	await nptPage(content, api, signal, permissions, (message, id) => showPage(false, message, id));
+});
+
 register(['Outbound NAT'], async (ctx) => {
 	const {content, api, signal, permissions, selected, table, showPage} = scope(ctx);
 	if (!permissions.nat && !permissions.outboundEditor) throw new RequestError(403);
@@ -835,17 +848,18 @@ register(['DHCP Settings'], async (ctx) => {
 	const [state, registry] = await Promise.all([api.request('/api/v1/services/dhcp/registration', {signal}), api.request('/api/v1/forms', {signal})]);
 	if (!signal.aborted) {
 		content.append(facts([['Early DNS registration', state.enabled ? 'Enabled' : 'Disabled'], ['System domain', state.systemDomain]]));
-		content.append(node('p', 'Publish saved reservations with a fixed IP address and hostname before clients obtain a lease. LAN and mapping settings can override this default.'));
-		const descriptor = registry.operations.saveDhcpRegistration;
-		if (descriptor) settingsForm(content, {operation:'saveDhcpRegistration', descriptor, values:state, title:'Early DNS Registration',
-			submit:'Save registration settings', api, signal, saved:()=>showPage(false, 'Registration settings saved. Apply the DNS resolver to publish these changes.')});
+		const server = registry.operations.saveDhcpSettings;
+		if (server) {
+			const {serverSettings} = await import('../services/dhcp-server.js');
+			if (!signal.aborted) serverSettings(content, server, state.server, api, signal, text => showPage(false, text));
+		}
 	}
 });
 
-register(['LAN DHCP'], async (ctx) => {
+register(['DHCP Server'], async (ctx) => {
 	const {permissions} = scope(ctx);
 	if (!permissions.dhcp) throw new RequestError(403);
-	await lanDhcp(ctx, true);
+	await dhcpServer(ctx, true);
 });
 
 register(['Packages'], async (ctx) => {
@@ -895,7 +909,7 @@ const overviewThen = [
 		await dnsResolver(ctx, false, permissions);
 	}],
 	[permissions => permissions.dhcp, async (ctx) => {
-		await lanDhcp(ctx, false);
+		await dhcpServer(ctx, false, 'lan');
 	}],
 	[permissions => permissions.ipv6, async (ctx) => {
 		await staticIpv6(ctx, false);

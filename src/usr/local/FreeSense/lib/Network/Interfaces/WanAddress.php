@@ -26,7 +26,14 @@ final readonly class WanAddress {
 		private SnapshotCollector $collector = new SnapshotCollector(),
 		private Closure $command = CommandOutput::read(...),
 		private NetworkFacts $facts = new SystemInfo(),
+		/** @var list<string> devices whose present address is about to be replaced */
+		private array $releasing = [],
 	) {}
+
+	/** For a change that moves these devices in the same run: their present addresses are no overlap. */
+	public function releasing(array $devices): self {
+		return new self($this->store, $this->collector, $this->command, $this->facts, $devices);
+	}
 
 	/** Saved management values and a revision restricted to the WAN assignment and IPv4 policy. */
 	public static function draft(DOMDocument $doc): array {
@@ -73,7 +80,8 @@ final readonly class WanAddress {
 		if ($prefix === null && $gateway !== null) {
 			throw new InvalidArgumentException('DHCP obtains the default gateway from its lease.');
 		}
-		if ($prefix !== null) {
+		// A single-interface appliance may have no gateway at all (1.2); its address is then applied like an optional one.
+		if ($prefix !== null && ($gateway !== null || !ApplianceTopology::of($doc)->single)) {
 			self::checkGateway($address, $prefix, $gateway);
 		}
 		$interfaces = self::child($doc->documentElement, 'interfaces', true);
@@ -87,7 +95,7 @@ final readonly class WanAddress {
 			throw new InvalidField('device', 'The selected device differs from the current WAN assignment.');
 		}
 		$this->present($device, $address, $prefix);
-		foreach (['ipaddr' => $address, 'subnet' => $prefix, 'upstream4' => $gateway ?? 'dhcp'] as $name => $value) {
+		foreach (['ipaddr' => $address, 'subnet' => $prefix, 'upstream4' => $gateway ?? ($prefix === null ? 'dhcp' : null)] as $name => $value) {
 			$binding->field($name);
 			$element = self::child($wan, $name, $value !== null);
 			if ($value === null) {
@@ -109,6 +117,9 @@ final readonly class WanAddress {
 
 			\FreeSense\Firewall\GatewayRuleRoutes::requireWanOwners($this->store,$doc);
 			$observed = $this->present($device, $address, $prefix);
+			foreach ((new LinkApplier($this->command))->apply($doc, 'wan', $this->collector->collect()->devices) as $note) {
+				$stage === null ? syslog(LOG_WARNING, 'freesense: ' . $note) : $stage($note);
+			}
 			$runtime = new Ipv4AddressRuntime('WAN', $this->collector, $this->command);
 			$table = new IpDefaultRoute($this->command, facts: $this->facts);
 			$route = $table->current();
@@ -121,14 +132,17 @@ final readonly class WanAddress {
 			if ($prefix !== null && $observed !== [] && $observed !== [['address' => $address, 'prefix' => (int)$prefix]]) {
 				throw new RuntimeException('The WAN has a different live address configuration.');
 			}
-			$runtime->apply($device, $address, $prefix, $observed, $stage, $dhcp);
+			$client = $prefix === null ? Dhcp4ClientConfig::standard()->write($doc, 'wan', $device,
+				(string)($this->collector->collect()->devices[$device]['mac'] ?? ''))['arguments'] : [];
+			$runtime->apply($device, $address, $prefix, $prefix === null ? Dhcp4ClientSettings::withoutAlias($doc, 'wan', $observed) : $observed,
+				$stage, $dhcp, $client);
 			if ($prefix === null) {
 				$route = $table->current();
 				if ($route !== null && $route['device'] !== $device) {
 					throw new RuntimeException('The IPv4 default route does not use the selected DHCP uplink.');
 				}
 				$devices = $this->collector->collect()->devices;
-				$observed = $devices[$device]['inet'] ?? [];
+				$observed = Dhcp4ClientSettings::withoutAlias($doc, 'wan', $devices[$device]['inet'] ?? []);
 				if ($route === null || count($observed) !== 1 || $observed[0]['prefix'] === null) {
 					return 'WAN DHCP client started. Still waiting for an IPv4 address and default route.';
 				}
@@ -161,6 +175,9 @@ final readonly class WanAddress {
 		}
 		[$device, $address, $prefix, $gateway] = $selection;
 		$inet = self::primaryEntries($devices, $device, $prefix);
+		if ($prefix === null) {
+			$inet = Dhcp4ClientSettings::withoutAlias($doc, 'wan', $inet);
+		}
 		$table = new IpDefaultRoute($command, facts: $facts);
 		$route = $table->current();
 		$selected = $prefix !== null && DefaultGatewaySelection::owned($doc, 4) !== null;
@@ -216,7 +233,7 @@ final readonly class WanAddress {
 			throw new InvalidField('device', 'Select a present, non-loopback WAN device.');
 		}
 		if ($prefix !== null) {
-			self::checkLiveSubnets($devices, $device, $address, (int)$prefix);
+			self::checkLiveSubnets(array_diff_key($devices, array_flip($this->releasing)), $device, $address, (int)$prefix);
 		}
 		return self::primaryEntries($devices, $device, $prefix);
 	}
@@ -231,6 +248,7 @@ final readonly class WanAddress {
 	}
 
 	private static function checkCoexistence(DOMDocument $doc, string $address, ?string $prefix): void {
+		// As 1.2, DHCP clients may run on any interface; only one of them takes the default route (DhcpDefaultRoute).
 		$path = new DOMXPath($doc);
 		if ($path->query('/freesense/interfaces/wan/gateway')->length > 0) {
 			throw new InvalidArgumentException('Another IPv4 gateway selection is configured.');
@@ -240,9 +258,6 @@ final readonly class WanAddress {
 			throw new InvalidArgumentException('A DHCP WAN owns the IPv4 default route. Set the default gateway to Automatic first.');
 		}
 		foreach ($path->query('/freesense/interfaces/*[not(self::wan)]/ipaddr') as $field) {
-			if (strcasecmp(trim($field->textContent), 'dhcp') === 0) {
-				throw new InvalidArgumentException('Another interface is configured to obtain routes by DHCP.');
-			}
 			if ($prefix !== null && filter_var($field->textContent, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
 				$otherPrefix = $path->query('../subnet', $field);
 				if ($otherPrefix->length !== 1) {

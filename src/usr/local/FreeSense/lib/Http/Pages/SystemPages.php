@@ -19,6 +19,8 @@ use FreeSense\Http\Accounts\AuthSettingsForm;
 use FreeSense\Http\Accounts\AuthSettingsPage;
 use FreeSense\Http\System\GeneralSetupForm;
 use FreeSense\Http\System\GeneralSetupPage;
+use FreeSense\Http\System\SetupGuideForm;
+use FreeSense\Http\System\SetupGuidePage;
 use FreeSense\Http\System\MiscSettingsForm;
 use FreeSense\Http\System\MiscSettingsPage;
 use FreeSense\Http\System\NotificationForm;
@@ -46,6 +48,9 @@ final class SystemPages {
 	/** @return list<PageDefinition> */
 	public static function definitions(): array {
 		return [
+			new PageDefinition('setup-guide', SetupGuideForm::PAGE, 'Setup Guide', 'System', null,
+				ApiPermission::SetupGuide, null, '/assets/system/setup-guide.js',
+				SetupGuideForm::class, SetupGuidePage::class),
 			new PageDefinition('general-setup', GeneralSetupForm::PAGE, 'General Setup', 'System', null,
 				ApiPermission::GeneralSetup, null, '/assets/system/general-setup.js',
 				GeneralSetupForm::class, GeneralSetupPage::class),

@@ -14,6 +14,7 @@ use FreeSense\Firewall\GatewayRuleRoutes;
 use FreeSense\Firewall\Activation\PolicyActivation;
 use FreeSense\Firewall\RuleListJson;
 use FreeSense\Firewall\Activation\SavedCandidate;
+use FreeSense\Firewall\Activation\ScheduleEnforcer;
 use FreeSense\Firewall\Activation\StoredPolicy;
 use FreeSense\System\LocalAdministrator;
 
@@ -22,10 +23,10 @@ require dirname(__DIR__) . '/FreeSense/autoload.php';
 $verb = $argv[1] ?? '';
 $counts = ['preview' => 2, 'list' => 2, 'save' => 3, 'preview-saved' => 2, 'check' => 2, 'nat' => 2, 'nat-set' => 4, 'nat-mappings' => 2, 'nat-replace' => 3,
 	'one-to-one' => 2, 'one-to-one-replace' => 3,
-	'refresh-hostnames' => 2, 'poll-hostnames' => 2, 'schedule-hostnames' => 2, 'reconcile-gateways' => 2, 'status' => 2, 'apply' => 3, 'rollback' => 3, 'recover' => 2];
+	'refresh-hostnames' => 2, 'poll-hostnames' => 2, 'schedule-hostnames' => 2, 'reconcile-gateways' => 2, 'schedules' => 2, 'status' => 2, 'apply' => 3, 'rollback' => 3, 'recover' => 2];
 if (($counts[$verb] ?? 0) !== $argc) {
 	fwrite(STDERR, "Usage: freesense-firewall preview|list|save REVISION|preview-saved|check|nat|nat-set REVISION MODE"
-		. "|nat-mappings|nat-replace REVISION|one-to-one|one-to-one-replace REVISION|status|apply CHECKED_SHA256|rollback ACTIVE_SHA256|recover|reconcile-gateways|refresh-hostnames|poll-hostnames|schedule-hostnames\n");
+		. "|nat-mappings|nat-replace REVISION|one-to-one|one-to-one-replace REVISION|status|apply CHECKED_SHA256|rollback ACTIVE_SHA256|recover|reconcile-gateways|refresh-hostnames|poll-hostnames|schedule-hostnames|schedules\n");
 	exit(64);
 }
 // PHP stream warnings can contain private configuration paths.
@@ -62,6 +63,11 @@ try {
 			LocalAdministrator::requireFreeBsd();
 			$result = ['active_sha256'=>PolicyActivation::forStore($store)->reconcileHostnames(
 				$verb === 'poll-hostnames' ? \FreeSense\Firewall\Aliases\HostnameAliasTimer::due(...) : null)];
+			break;
+		case 'schedules':
+			// The per-minute run of etc/cron.d/freesense-firewall-schedules.
+			LocalAdministrator::requireFreeBsd();
+			$result = ScheduleEnforcer::forStore($store)->run();
 			break;
 		case 'reconcile-gateways':
 			LocalAdministrator::requireFreeBsd();

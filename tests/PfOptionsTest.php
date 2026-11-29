@@ -337,7 +337,7 @@ optCheck($forwardPolicy->reflect($pureOnly) === "rdr on em1 inet proto tcp from 
 optCheck($forwardPolicy->reflect(new NatReflection(true, false, true)) === "rdr on em1 inet proto tcp from any to 198.51.100.2 port 443 -> 192.0.2.50 port 8443\n"
 	. "no nat on em1 inet from (em1) to 192.0.2.0/24\nnat on em1 inet proto tcp from 192.0.2.0/24 to 192.0.2.50 port 8443 -> (em1)\n", 'The helper adds the outbound translation.');
 $mappings = OneToOneMappings::normalize([['id' => str_repeat('b', 32), 'enabled' => true, 'external' => '198.51.100.60', 'internal' => '192.0.2.60', 'destination' => 'any']]);
-$oneToOne = OneToOnePolicy::fromInput(['lan_device' => 'em1', 'lan_cidr' => '192.0.2.1/24', 'wan_device' => 'em0', 'wan_cidr' => '198.51.100.2/24', 'entries' => $mappings]);
+$oneToOne = OneToOnePolicy::fromInput(['lan_device' => 'em1', 'lan_cidr' => '192.0.2.1/24', 'wan_device' => 'em0', 'wan_cidr' => '198.51.100.2/24', 'reflect' => [['em1', '192.0.2.0/24', false]], 'entries' => $mappings]);
 optCheck($oneToOne->reflect($pureOnly) === '' && $oneToOne->reflect(new NatReflection(false, true, false)) === "rdr on em1 inet from any to 198.51.100.60 -> 192.0.2.60 bitmask\n"
 	&& str_ends_with($oneToOne->reflect(new NatReflection(false, true, true)), "nat on em1 inet from 192.0.2.0/24 to 192.0.2.60 -> (em1)\n"), 'Reflection for 1:1 NAT.');
 // Compiled into the policy: reflection follows the redirects, filter text is rewritten, default text is unchanged.
@@ -374,15 +374,28 @@ optCheck(str_contains($reflectDoc->saveXML(), '<disablenatreflection>yes</disabl
 	&& !PfOptionsConfig::options($reflectDoc)->reflection->portForwards, 'Disabled reflection is stored as disablenatreflection.');
 PfOptionsConfig::save($reflectDoc, ['maxmss_enable' => false, 'statepolicy' => 'if-bound'] + PfOptionsConfig::draft($reflectDoc));
 optCheck(!str_contains($reflectDoc->saveXML(), 'maxmss') && !str_contains($reflectDoc->saveXML(), 'statepolicy'), 'Disabling the MSS clamp removes both elements.');
-// An imported NAT + Proxy choice (neither element) shows as disabled, compiles to nothing and is not rewritten by an unrelated save.
+// Without any element reflection stays off (2.0 default), and an unrelated save does not add one.
 $proxy = ConfigurationDocument::parse('<freesense format="2.0"><system><enablebinatreflection>yes</enablebinatreflection></system></freesense>');
-optCheck(PfOptionsConfig::draft($proxy)['natreflection'] === 'disable' && !PfOptionsConfig::options($proxy)->reflection->portForwards, 'NAT + Proxy reads as disabled.');
+optCheck(PfOptionsConfig::draft($proxy)['natreflection'] === 'disable' && !PfOptionsConfig::options($proxy)->reflection->portForwards, 'Absent elements read as disabled.');
 $proxyBefore = $proxy->saveXML();
 PfOptionsConfig::save($proxy, ['maximumstates' => '9000'] + PfOptionsConfig::draft($proxy));
 optCheck(!str_contains($proxy->saveXML(), 'disablenatreflection') && !str_contains($proxy->saveXML(), 'purenat')
 	&& str_contains($proxy->saveXML(), '<maximumstates>9000</maximumstates>') && $proxyBefore !== $proxy->saveXML(),
 	'An unrelated save leaves the reflection elements alone.');
-optField(static fn() => PfOptionsConfig::save($reflectDoc, ['natreflection' => 'proxy'] + PfOptionsConfig::draft($reflectDoc)), 'natreflection');
+optField(static fn() => PfOptionsConfig::save($reflectDoc, ['natreflection' => 'both'] + PfOptionsConfig::draft($reflectDoc)), 'natreflection');
+PfOptionsConfig::save($reflectDoc, ['natreflection' => 'proxy', 'reflectiontimeout' => '30'] + PfOptionsConfig::draft($reflectDoc));
+$chosen = PfOptionsConfig::options($reflectDoc)->reflection;
+optCheck($chosen->mode() === 'proxy' && $chosen->timeout === 30 && str_contains($reflectDoc->saveXML(), '<enablenatreflectionproxy>yes</enablenatreflectionproxy>')
+	&& !str_contains($reflectDoc->saveXML(), 'disablenatreflection'), 'NAT + Proxy and its timeout are saved.');
+// NAT + Proxy: a loopback relay per port, a redirect to it and its permit.
+$mode = new NatReflection(proxy: true, timeout: 30);
+optCheck($forwardPolicy->reflect($mode) === "rdr on em1 inet proto tcp from any to 198.51.100.2 port 443 tag FS_PFREFLECT -> 127.0.0.1 port 19000\n"
+	&& $forwardPolicy->reflectionPasses($mode) === "pass in quick on em1 inet proto tcp from any to 127.0.0.1 port 19000 tagged FS_PFREFLECT keep state\n"
+	&& $forwardPolicy->reflectionPasses($pureOnly) === '', 'NAT + Proxy redirects to the loopback relay and permits it.');
+$listeners = $forwardPolicy->proxyListeners($mode);
+optCheck(count($listeners) === 1 && str_contains(FreeSense\Firewall\Nat\ReflectionProxy::configuration($listeners, 30),
+	"server = /usr/bin/nc\n\tserver_args = -w 30 192.0.2.50 8443\n"), 'The relay connects to the target.');
+PfOptionsConfig::save($reflectDoc, ['natreflection' => 'disable', 'reflectiontimeout' => ''] + PfOptionsConfig::draft($reflectDoc));
 optField(static fn() => PfOptionsConfig::save($reflectDoc, ['statepolicy' => 'sticky'] + PfOptionsConfig::draft($reflectDoc)), 'statepolicy');
 foreach (['575', '65536', '12x', '0'] as $badMss) {
 	optField(static fn() => PfOptionsConfig::save($reflectDoc, ['maxmss_enable' => true, 'maxmss' => $badMss] + PfOptionsConfig::draft($reflectDoc)), 'maxmss');

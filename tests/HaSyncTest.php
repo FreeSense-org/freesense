@@ -17,6 +17,9 @@ use FreeSense\System\Ha\HaPeerFailure;
 use FreeSense\System\Ha\HaPeerResponse;
 use FreeSense\System\Ha\HaPeerTarget;
 use FreeSense\System\Ha\HaPeerTransport;
+use FreeSense\System\Ha\HaPolicyGate;
+use FreeSense\System\Ha\HaStandbyState;
+use FreeSense\System\Ha\HaStandbyWatch;
 use FreeSense\System\Ha\HaSyncApplier;
 use FreeSense\System\Ha\HaSyncReceiver;
 use FreeSense\System\Ha\HaSyncService;
@@ -57,7 +60,7 @@ const HA_CONFIG = '<freesense format="2.0"><system><hostname>fw</hostname><user>
 	. '<user><name>alice</name><uid>2000</uid></user><group><name>admins</name><member>0</member></group><nextuid>2001</nextuid><nextgid>2000</nextgid>'
 	. '<authserver><refid>s1</refid></authserver></system>'
 	. '<interfaces><lan><enable/><if>em0</if></lan><opt1><enable/><if>em1</if></opt1></interfaces>'
-	. '<aliases><alias><name>hosts</name></alias><alias><name>nets</name></alias></aliases><filter><rule><type>pass</type><descr>one</descr></rule><separator/><rule><type>block</type></rule></filter>'
+	. '<aliases><alias><name>hosts</name></alias><alias><name>nets</name></alias></aliases><firewall><rule action="pass" description="one"/><rule action="block"/></firewall><filter><bypassstaticroutes/></filter>'
 	. '<nat><outbound><mode>automatic</mode></outbound></nat><staticroutes><route><network>10.9.0.0/24</network></route></staticroutes><other>keep</other></freesense>';
 
 /** A peer that answers like the real management API, by running the receive command against a second store. */
@@ -69,6 +72,9 @@ final class HaFakePeer implements HaPeerTransport {
 	public int $loginStatus = 200;
 	public string $refuse = '';
 	public ?HaSyncApplier $applier = null;
+	public ?HaStandbyWatch $watch = null;
+	/** @var list<string> */
+	public array $confirmed = [];
 
 	public function __construct(private ConfigurationStore $store) {
 		$this->fingerprint = str_repeat('ab', 32);
@@ -90,6 +96,12 @@ final class HaFakePeer implements HaPeerTransport {
 			return $this->reply(200, ['data' => ['revoked' => true]]);
 		}
 		haCheck(($headers['Authorization'] ?? '') === 'Bearer fsk_' . str_repeat('a', 12) . '_' . str_repeat('B', 43), 'The command carries the session key.');
+		if ($path === HaSyncService::CONFIRM_PATH) {
+			$values = FormInput::read(['CONTENT_TYPE' => 'application/json'], HaSyncForm::Confirm->schema(), $body);
+			$answer = HaSyncForm::Confirm->execute($this->store, $values, static fn() => null, watch: $this->watch);
+			$this->confirmed[] = $values['sha'];
+			return $this->reply(200, ['data' => $answer]);
+		}
 		haCheck(($headers['X-FreeSense-Command'] ?? '') === HaSyncService::RECEIVE_COMMAND && $path === HaSyncService::RECEIVE_PATH
 			&& $method === 'PUT', 'The command is the registered receive command.');
 		if ($this->refuse !== '') {
@@ -105,6 +117,36 @@ final class HaFakePeer implements HaPeerTransport {
 
 	private function reply(int $status, array $json): HaPeerResponse {
 		return new HaPeerResponse($status, json_encode($json, JSON_THROW_ON_ERROR), $this->fingerprint);
+	}
+}
+
+/** A standby firewall: what runs is the digest of the saved firewall sections that were last activated. */
+final class HaFakeGate implements HaPolicyGate {
+	public string $active;
+	public int $activations = 0;
+
+	public function __construct(private ConfigurationStore $store) {
+		$this->active = $this->saved();
+	}
+
+	private function saved(): string {
+		$document = $this->store->document();
+		return hash('sha256', implode('', array_map(static fn(string $tag): string => haSection($document, $tag), ['firewall', 'aliases', 'nat'])));
+	}
+
+	public function state(): array {
+		return ['clean' => $this->saved() === $this->active, 'fingerprint' => $this->saved(), 'active' => $this->active, 'previous' => null];
+	}
+
+	public function activate(): array {
+		++$this->activations;
+		$previous = $this->active;
+		$this->active = $this->saved();
+		return ['sha' => $this->active, 'previous' => $previous === $this->active ? null : $previous];
+	}
+
+	public function rollback(string $sha, string $previous): void {
+		$this->active = $previous;
 	}
 }
 
@@ -155,8 +197,10 @@ $open = static function (string $dir, string $xml = HA_CONFIG): ConfigurationSto
 $body = static fn(array $over = []): array => $over + ['pfsyncenabled' => false, 'pfsyncinterface' => '', 'pfhostid' => '', 'pfsyncpeerip' => '',
 	'synchronizetoip' => '', 'synctlsinsecure' => false,
 	'syncpeerpin' => '', 'username' => '', 'password' => '', 'adminsync' => false, 'synchronizeusers' => false, 'synchronizeauthservers' => false, 'synchronizecerts' => false,
-	'synchronizerules' => false, 'synchronizealiases' => false, 'synchronizenat' => false, 'synchronizestaticroutes' => false, 'synchronizevirtualip' => false,
-	'synchronizedhcpd' => false, 'synchronizednsforwarder' => false];
+	'synchronizerules' => false, 'synchronizeschedules' => false, 'synchronizealiases' => false, 'synchronizenat' => false, 'synchronizestaticroutes' => false, 'synchronizevirtualip' => false,
+	'synchronizedhcpd' => false, 'synchronizednsforwarder' => false, 'synchronizeipsec' => false, 'synchronizeopenvpn' => false, 'synchronizedhcrelay' => false,
+	'synchronizekea6' => false, 'synchronizedhcrelay6' => false, 'synchronizewol' => false, 'synchronizetrafficshaper' => false,
+	'synchronizetrafficshaperlimiter' => false, 'synchronizecaptiveportal' => false];
 $submit = static function (ConfigurationStore $store, HaSyncForm $form, array $values, ?HaSyncService $service = null, ?PfsyncService $pfsync = null,
 	?Closure $authorize = null) use ($body): array {
 	$fields = $form === HaSyncForm::Save ? $body($values) : $values;
@@ -177,12 +221,12 @@ $reject = static function (callable $run, int $status, ?string $field = null, ?s
 
 // 1. Catalogue: the pinned switches, the built ones, and the part layout.
 $catalogue = SyncSections::standard();
-haCheck(count($catalogue->all()) === 20 && count($catalogue->built()) === 10, 'Twenty pinned switches, ten with a feature in this release.');
-haCheck(array_keys($catalogue->all())[0] === 'synchronizeusers' && $catalogue->find('synchronizecaptiveportal') !== null
-	&& !$catalogue->find('synchronizeipsec')->built(), 'Pinned names and order; IPsec has no parts yet.');
-foreach ($catalogue->built() as $section) {
+haCheck(count($catalogue->all()) === 20, 'Twenty pinned switches.');
+haCheck(array_keys($catalogue->all())[0] === 'synchronizeusers' && $catalogue->find('synchronizecaptiveportal') !== null, 'Pinned names and order.');
+foreach ($catalogue->all() as $section) {
+	haCheck($section->parts !== [], "{$section->flag} sends something.");
 	foreach ($section->parts as [$parent, $tag]) {
-		haCheck(preg_match('/\A[a-z_]{0,16}\z/', $parent) === 1 && preg_match('/\A[a-z_0-9]{1,16}\z/', $tag) === 1, 'Part names are plain element names.');
+		haCheck(preg_match('/\A[a-z_]{0,16}\z/', $parent) === 1 && preg_match('/\A[a-z_0-9]{1,24}\z/', $tag) === 1, 'Part names are plain element names.');
 	}
 }
 
@@ -251,7 +295,7 @@ try {
 	$schema = HaSyncForm::Save->schema($store->document());
 	haCheck(array_keys($schema['fields']) === ['revision', 'pfsyncenabled', 'pfsyncinterface', 'pfhostid', 'pfsyncpeerip', 'synchronizetoip',
 		'synctlsinsecure', 'syncpeerpin', 'username', 'password', 'adminsync',
-		...array_keys($catalogue->built())] && $schema['fields']['pfsyncinterface']['choices'] === ['', 'lan', 'opt1']
+		...array_keys($catalogue->all())] && $schema['fields']['pfsyncinterface']['choices'] === ['', 'lan', 'opt1']
 			&& $schema['fields']['password']['sensitive'] === true, 'The save schema lists every option; the password is sensitive.');
 
 	// 4. Importer: the pinned hasync section of a 1.2 configuration survives the import.
@@ -260,14 +304,14 @@ try {
 	$importedDoc = new DOMDocument();
 	$importedDoc->loadXML($imported['xml']);
 	$read = HaSyncSettings::read($importedDoc);
-	haCheck(in_array('hasync', $imported['report']['imported'], true) && $read->pfsyncEnabled && $read->syncToIp === '192.0.2.9' && $read->sections === ['synchronizerules']
-		&& str_contains(haSection($importedDoc, 'hasync'), '<synchronizeipsec>on</synchronizeipsec>'), 'A 1.2 hasync section imports; flags of missing features stay in the file.');
+	haCheck(in_array('hasync', $imported['report']['imported'], true) && $read->pfsyncEnabled && $read->syncToIp === '192.0.2.9' && $read->sections === ['synchronizerules', 'synchronizeipsec']
+		&& str_contains(haSection($importedDoc, 'hasync'), '<synchronizeipsec>on</synchronizeipsec>'), 'A 1.2 hasync section imports with its switches.');
 
 	// 5. SyncPayload: build, strict decode, apply.
 	$source = new DOMDocument();
 	$source->loadXML(HA_CONFIG);
-	$payload = SyncPayload::build($source, ['synchronizerules', 'synchronizealiases', 'synchronizeusers', 'synchronizeipsec', 'bogus'], false);
-	haCheck($payload->flags() === ['synchronizerules', 'synchronizealiases', 'synchronizeusers'], 'Only built, known switches are sent.');
+	$payload = SyncPayload::build($source, ['synchronizerules', 'synchronizealiases', 'synchronizeusers', 'bogus'], false);
+	haCheck($payload->flags() === ['synchronizerules', 'synchronizealiases', 'synchronizeusers'], 'Only known switches are sent.');
 	$array = $payload->toArray();
 	haCheck(!str_contains($array['sections']['synchronizeusers'][0], '<name>admin</name>')
 		&& str_contains($array['sections']['synchronizeusers'][0], 'alice'), 'The administrator is not sent unless admin sync is on.');
@@ -283,30 +327,31 @@ try {
 	};
 	$decodeFails(['version' => 2] + $array, 'wrong version');
 	$decodeFails($array + ['extra' => 1], 'unknown key');
-	$decodeFails(['sections' => ['synchronizeipsec' => []]] + $array, 'unbuilt switch');
+	$decodeFails(['sections' => ['synchronizeipsec' => []]] + $array, 'no parts');
 	$decodeFails(['sections' => ['gateways' => ['<x/>']]] + $array, 'unknown switch');
-	$decodeFails(['sections' => ['synchronizerules' => ['<filter/>', '']]] + $array, 'wrong part count');
-	$decodeFails(['sections' => ['synchronizerules' => ['<aliases/>']]] + $array, 'element outside the part');
-	$decodeFails(['sections' => ['synchronizerules' => ['<filter a="1"/>']]] + $array, 'attribute');
-	$decodeFails(['sections' => ['synchronizerules' => ['<!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><filter>&e;</filter>']]] + $array, 'doctype and entity');
-	$decodeFails(['sections' => ['synchronizerules' => ['<filter><!-- c --></filter>']]] + $array, 'comment');
-	$decodeFails(['sections' => ['synchronizerules' => ['<filter><?php x ?></filter>']]] + $array, 'processing instruction');
-	$decodeFails(['sections' => ['synchronizerules' => ['<filter>']]] + $array, 'malformed');
-	$decodeFails(['sections' => ['synchronizerules' => [str_repeat('<filter/>', 200000)]]] + $array, 'too many elements');
-	$decodeFails(['sections' => ['synchronizerules' => ['<filter>' . str_repeat('a', SyncPayload::MAX_BYTES) . '</filter>']]] + $array, 'too large');
+	$decodeFails(['sections' => ['synchronizerules' => ['<firewall/>', '']]] + $array, 'wrong part count');
+	$rulesText = static fn(string $text): array => ['sections' => ['synchronizerules' => [$text, '', '', '', '']]] + $array;
+	$decodeFails($rulesText('<aliases/>'), 'element outside the part');
+	$decodeFails($rulesText('<firewall a="1"/>'), 'attribute');
+	$decodeFails($rulesText('<!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><firewall>&e;</firewall>'), 'doctype and entity');
+	$decodeFails($rulesText('<firewall><!-- c --></firewall>'), 'comment');
+	$decodeFails($rulesText('<firewall><?php x ?></firewall>'), 'processing instruction');
+	$decodeFails($rulesText('<firewall>'), 'malformed');
+	$decodeFails($rulesText(str_repeat('<firewall/>', 200000)), 'too many elements');
+	$decodeFails($rulesText('<firewall>' . str_repeat('a', SyncPayload::MAX_BYTES) . '</firewall>'), 'too large');
 	$decodeFails(['adminsync' => 'yes'] + $array, 'adminsync type');
-	$decodeFails(['sections' => ['synchronizerules' => ['<filter>' . str_repeat('<a>', 40) . str_repeat('</a>', 40) . '</filter>']]] + $array, 'too deep');
+	$decodeFails($rulesText('<firewall>' . str_repeat('<a>', 40) . str_repeat('</a>', 40) . '</firewall>'), 'too deep');
 
 	$target = new DOMDocument();
 	$target->loadXML(HA_CONFIG . '');
 	$targetXml = str_replace('<aliases><alias><name>hosts</name></alias><alias><name>nets</name></alias></aliases>', '<aliases><alias><name>old</name></alias></aliases>', HA_CONFIG);
 	$target->loadXML($targetXml);
-	$restBefore = haRest($target, ['aliases', 'filter', 'system']);
+	$restBefore = haRest($target, ['aliases', 'firewall', 'filter', 'interface_groups', 'schedules', 'system']);
 	$applied = SyncPayload::decode($array)->apply($target);
 	haCheck($applied === ['synchronizerules', 'synchronizealiases', 'synchronizeusers'], 'Apply reports the switches it applied.');
-	haCheck(haSection($target, 'aliases') === haSection($source, 'aliases') && haSection($target, 'filter') === haSection($source, 'filter'),
+	haCheck(haSection($target, 'aliases') === haSection($source, 'aliases') && haSection($target, 'firewall') === haSection($source, 'firewall'),
 		'The parts are replaced with the sender\'s elements, in order.');
-	haCheck(haRest($target, ['aliases', 'filter', 'system']) === $restBefore, 'Sections that are not part of a switch are not touched.');
+	haCheck(haRest($target, ['aliases', 'firewall', 'filter', 'interface_groups', 'schedules', 'system']) === $restBefore, 'Sections that are not part of a switch are not touched.');
 	$system = haSection($target, 'system');
 	haCheck(str_contains($system, '<hostname>fw</hostname>') && str_contains($system, 'hash-a') && str_contains($system, 'alice') && str_contains($system, '<authserver>'),
 		'Users sync replaces users, keeps the receiver\'s own administrator and every other system child.');
@@ -361,7 +406,8 @@ try {
 	$transport->applier = new HaSyncApplier(static function (callable $receive) use ($peer, &$applied): array {
 		$applied[] = 'accounts';
 		return $peer->editDocument($receive);
-	}, []);
+	}, [], $gate = new HaFakeGate($peer), $standby = new HaStandbyState($senderDir . '/ha-standby.json'), null, static fn() => null);
+	$transport->watch = new HaStandbyWatch($gate, $standby, static fn() => null);
 	$statusFile = $senderDir . '/ha-status.json';
 	$clock = 1800000000;
 	$service = new HaSyncService(new HaPeerClient($transport), new HaSyncStatus($statusFile), static fn(): int => $clock);
@@ -380,13 +426,14 @@ try {
 	$synced = $submit($sender, HaSyncForm::Sync, ['revision' => $revision($sender)], $service);
 	haCheck($synced['sections'] === ['synchronizeusers', 'synchronizerules', 'synchronizealiases', 'synchronizenat']
 		|| count($synced['sections']) === 4, 'Sync now sends the selected sections.');
-	haCheck(count($synced['applied']) === 4 && $synced['pending'] === ['synchronizerules', 'synchronizealiases', 'synchronizenat'] && $applied === ['accounts']
-		&& $synced['results']['synchronizeusers']['state'] === HaSyncApplier::APPLIED && $synced['results']['synchronizerules']['state'] === HaSyncApplier::SAVED
-		&& $synced['results']['synchronizerules']['message'] === HaSyncApplier::SAVED_ONLY['synchronizerules']
-		&& $synced['message'] === 'The configuration was sent and saved on the other firewall.',
-			'The peer applies users with the accounts, saves the firewall sections for review and reports each section.');
+	haCheck(count($synced['applied']) === 4 && $synced['pending'] === [] && $applied === ['accounts']
+		&& $synced['results']['synchronizeusers']['state'] === HaSyncApplier::APPLIED && $synced['results']['synchronizerules']['state'] === HaSyncApplier::APPLIED
+		&& $synced['results']['synchronizerules']['message'] === HaSyncApplier::ACTIVATED && $synced['message'] === HaSyncService::SENT
+		&& $gate->activations === 1, 'The peer applies users with the accounts, activates the firewall sections once and reports each section.');
+	haCheck($transport->confirmed === [$gate->active] && $standby->read()['verify'] === null,
+		'The sender reaches the peer again, which keeps the activated policy.');
 	haCheck(haSection($peer->document(), 'aliases') === haSection($sender->document(), 'aliases') && haSection($peer->document(), 'nat') === haSection($sender->document(), 'nat')
-		&& haSection($peer->document(), 'filter') === haSection($sender->document(), 'filter'), 'The peer now holds the sender\'s aliases, NAT and rules.');
+		&& haSection($peer->document(), 'firewall') === haSection($sender->document(), 'firewall'), 'The peer now holds the sender\'s aliases, NAT and rules.');
 	haCheck(str_contains(haSection($peer->document(), 'system'), 'hash-a') && !str_contains(haSection($peer->document(), 'staticroutes'), 'x'),
 		'The peer keeps its own administrator.');
 	$status = (new HaSyncStatus($statusFile))->read();
@@ -394,8 +441,8 @@ try {
 		&& $status['fingerprint'] === $transport->fingerprint
 		&& !str_contains((string)file_get_contents($statusFile), HA_PASSWORD), 'The status records the last test and sync and never the password.');
 	$page = (new HaSyncPage(new HaSyncStatus($statusFile)))->read($sender, $sender->document(), HaSyncForm::PATH)->packet()['body']['data'];
-	haCheck($page['status']['lastSuccess'] === $clock && $page['sending'] === true && $page['unavailableSections'] === 10
-		&& count($page['sections']) === 10 && $page['synchronizerules'] === true
+	haCheck($page['status']['lastSuccess'] === $clock && $page['sending'] === true && count($page['sections']) === 20 && $page['synchronizerules'] === true
+		&& $page['status']['sync']['results']['synchronizerules']['state'] === HaSyncApplier::APPLIED && array_key_exists('received', $page)
 		&& $page['passwordSet'] === true && !str_contains(json_encode($page), HA_PASSWORD)
 			&& $page['interfaces'] === [['role' => 'lan', 'device' => 'em0'], ['role' => 'opt1', 'device' => 'em1']],
 			'The page read carries values, choices and status, no secret.');
@@ -496,17 +543,20 @@ try {
 	$applier = new HaSyncApplier(static function (callable $receive) use ($applyStore, &$accounts): array {
 		++$accounts;
 		return $applyStore->editDocument($receive);
-	}, $owners);
+	}, $owners, null, new HaStandbyState($applyDir . '/ha-standby.json'), null, static fn() => null);
 	$servicesDoc = new DOMDocument();
 	$servicesDoc->loadXML('<freesense format="2.0"><system><user><name>admin</name><uid>0</uid><bcrypt-hash>hash-s</bcrypt-hash></user></system>'
 		. '<dhcpd><lan><enable/></lan></dhcpd><unbound><enable/></unbound><staticroutes/><gateways/><ca><refid>c1</refid></ca></freesense>');
 	$servicesJson = SyncPayload::build($servicesDoc, ['synchronizedhcpd', 'synchronizednsforwarder', 'synchronizestaticroutes', 'synchronizecerts'], false)->json();
+	$guide = new \FreeSense\System\SetupGuide\SetupGuideMarker($applyStore->directory);
+	$guide->mark();
 	$receipt = $applier->receive($applyStore, new HaSyncReceiver(), $servicesJson, static fn() => null);
-	haCheck($ran === ['dhcpd:saved', 'routes', 'dns'] || $ran === ['dhcpd:saved', 'dns', 'routes'], 'Each owner runs once, after the commit.');
+	haCheck(!$guide->pending(), 'A node configured by its peer still opens the Setup Guide.');
+	haCheck($ran === ['routes', 'dns', 'dhcpd:saved'], 'Each owner runs once, after the commit, in dependency order.');
 	haCheck($accounts === 0 && $receipt['results']['synchronizedhcpd'] === ['state' => HaSyncApplier::APPLIED, 'message' => 'The DHCP server runs with the received settings.']
 		&& $receipt['results']['synchronizednsforwarder'] === ['state' => HaSyncApplier::FAILED, 'message' => HaSyncApplier::FAILURE]
 		&& $receipt['results']['synchronizecerts']['state'] === HaSyncApplier::SAVED && !str_contains(json_encode($receipt), 'unbound-checkconf')
-		&& $receipt['pending'] === array_values(array_diff($receipt['applied'], ['synchronizedhcpd', 'synchronizestaticroutes'])),
+		&& $receipt['pending'] === ['synchronizecerts', 'synchronizednsforwarder'],
 			'Applied, failed and saved sections are reported without native diagnostics.');
 	$ran = [];
 	$before = $applyStore->read();
@@ -524,7 +574,7 @@ try {
 		&& str_contains($applyStore->read(), 'hash-s'), 'Users are received inside the account transaction.');
 	$failingAccounts = new HaSyncApplier(static function (): array {
 		throw new RuntimeException('pw failed');
-	}, $owners);
+	}, $owners, null, new HaStandbyState($applyDir . '/ha-standby.json'), null, static fn() => null);
 	$before = $applyStore->read();
 	try {
 		$failingAccounts->receive($applyStore, new HaSyncReceiver(), $usersJson, static fn() => null);

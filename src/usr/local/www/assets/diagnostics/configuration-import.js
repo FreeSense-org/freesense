@@ -42,19 +42,26 @@ export async function configurationImportPage(content, api, signal) {
 	file.name = 'file';
 	file.accept = '.xml,text/xml,application/xml';
 	labeled(choose, message(check.fields.file.label), file);
+	const password = el('input');
+	password.type = 'password';
+	password.name = 'decrypt_password';
+	password.autocomplete = 'new-password';
+	labeled(choose, message(check.fields.decrypt_password.label), password);
 	const start = style(el('button', message('Check file')), 'button');
 	start.type = 'submit';
-	choose.append(errorOutput('file'), errorOutput(), footer(start));
+	choose.append(errorOutput('file'), errorOutput('decrypt_password'), errorOutput(), footer(start));
 	const picker = card(message('Configuration file'));
 	picker.append(choose);
 	content.append(picker, result);
 	let uploaded = null;
+	let secret = '';
 	file.addEventListener('change', () => result.replaceChildren(), {signal});
 	registerForm(choose, {descriptor: check, signal, async execute(body) {
 		result.replaceChildren();
 		const report = await api.request(check.path, {method: check.method, command: 'checkConfigurationImport', body, signal});
 		if (signal.aborted) return;
 		uploaded = body.get('file');
+		secret = password.value;
 		show(report);
 	}});
 
@@ -97,6 +104,7 @@ export async function configurationImportPage(content, api, signal) {
 			async execute() {
 				const body = new FormData();
 				body.append('file', uploaded);
+				if (secret) body.append('decrypt_password', secret);
 				body.append('digest', report.digest);
 				body.append('revision', report.revision);
 				body.append('without_unsupported', report.needsContinue ? 'true' : 'false');

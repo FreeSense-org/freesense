@@ -289,7 +289,11 @@ sd($diagnostic->read(TableFilter::fromInput(['table' => $constB]), $labels)['tab
 $empty = new TableDiagnostic(new PfTables(null, new FakePfFacts()));
 sd($empty->read(TableFilter::fromInput([]), [])['table'] === null && $empty->read(TableFilter::fromInput([]), [])['tables'] === [], 'No tables is an empty picker, not an error.');
 sdThrows(InvalidField::class, static fn() => $diagnostic->read(TableFilter::fromInput(['table' => 'fs20a_ffffffffffffffffffffffff']), []), 'An unlisted table was selected.');
-foreach ([['table' => 'sshguard'], ['table' => "$constA\n"], ['table' => 'FS12A_0123456789ABCDEF01234567'], ['table' => '-f'], ['limit' => '1001'],
+// The two tables rules fill at run time are listed by name (1.2 Diagnostics > Tables); other foreign names are not.
+foreach (['sshguard', 'virusprot'] as $runtimeTable) {
+	sd(TableFilter::fromInput(['table' => $runtimeTable])->table === $runtimeTable, "A run time table is selectable: $runtimeTable.");
+}
+foreach ([['table' => 'foreign'], ['table' => 'bogons'], ['table' => "$constA\n"], ['table' => 'FS12A_0123456789ABCDEF01234567'], ['table' => '-f'], ['limit' => '1001'],
 	['filter' => "x\ty"], ['all' => '1']] as $bad) {
 	sdThrows(InvalidArgumentException::class, static fn() => TableFilter::fromInput($bad), 'Accepted an invalid table query: ' . json_encode($bad));
 }
@@ -396,7 +400,11 @@ $refuse(SmartTestForm::START, '[]', 400);
 $refuse(SmartTestForm::START, ['device' => 'da0', 'type' => 'long'], 415, '', ['CONTENT_TYPE' => 'text/plain']);
 $refuse(SmartTestForm::START, ['device' => 'da0', 'type' => 'long'], 413, '', ['CONTENT_LENGTH' => (string)($commands[SmartTestForm::START]->schema()['maxRequestBytes'] + 1)]);
 sd($request(TableChangeForm::REMOVE, ['table' => $loose, 'entry' => '2001:db8::/32']) === ['table' => $loose, 'entry' => '2001:db8::/32'], 'A valid removal request changed.');
-foreach ([[['table' => 'sshguard', 'entry' => '192.0.2.1'], 'table'], [['table' => $loose, 'entry' => 'example.org'], 'entry'],
+// The operator unblocks hosts from the two run time tables; no other foreign table can be changed.
+foreach (['sshguard', 'virusprot'] as $runtimeTable) {
+	sd($request(TableChangeForm::REMOVE, ['table' => $runtimeTable, 'entry' => '192.0.2.1'])['table'] === $runtimeTable, "Removal from $runtimeTable.");
+}
+foreach ([[['table' => 'foreign', 'entry' => '192.0.2.1'], 'table'], [['table' => $loose, 'entry' => 'example.org'], 'entry'],
 	[['table' => $loose, 'entry' => '192.0.2.1/24'], 'entry'],
 	[['table' => $loose, 'entry' => '192.0.2.1 -f'], 'entry'], [['table' => $loose], 'entry']] as [$body, $field]) {
 	$refuse(TableChangeForm::REMOVE, $body, 422, $field);

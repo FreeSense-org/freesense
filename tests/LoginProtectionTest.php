@@ -63,7 +63,8 @@ $facts->tables = [['name' => $owned, 'anchor' => '', 'flags' => ['const', 'activ
 $runtime = new FsFilterRuntime(facts: $facts);
 $flags = (new ReflectionMethod($runtime, 'tableFlags'))->invoke($runtime);
 lpCheck(array_keys($flags) === [$owned], 'The sshguard table is left out of the readback: ' . json_encode($flags));
-lpCheck(FsFilterRuntime::EXTERNAL_TABLES === ['sshguard', 'bogons', 'bogonsv6'], 'Only sshguard and the bogon lists are externally owned.');
+lpCheck(FsFilterRuntime::EXTERNAL_TABLES === ['sshguard', 'bogons', 'bogonsv6', 'virusprot'],
+	'Only sshguard, the bogon lists and the connection rate table are externally owned.');
 foreach ([[['name' => 'foreign', 'anchor' => '', 'flags' => ['active']]], [['name' => 'sshguard', 'anchor' => 'other', 'flags' => ['active']]]] as $tables) {
 	$facts->tables = $tables;
 	try {

@@ -19,11 +19,12 @@ use InvalidArgumentException;
 /**
  * An approved IPv4 translation program. An empty historical input is the original single automatic rule from the LAN to
  * the WAN. As in 1.2, automatic and hybrid mode also translate every other internal network, and every uplink beside the
- * WAN (`extra`: [device, network] pairs); mappings can name the uplink they apply to (`interfaces`: role => device), and a
- * WAN without IPv4 has no base rule (`base` false).
+ * WAN (`extra`: [device, network] pairs); mappings can name the interface they apply to or select (`interfaces`: role => device), and a
+ * WAN without IPv4 has no base rule (`base` false). Automatic rules are IPv4 only, as in 1.2.
  */
 final readonly class OutboundNat {
 	public const array MODES = ['disabled', 'automatic', 'hybrid', 'manual'];
+	public const string LOOPBACK_NETWORK = '127.0.0.0/8';
 	public AliasTables $tables;
 	private string $text;
 
@@ -39,18 +40,19 @@ final readonly class OutboundNat {
 		if ($rows !== $mappings || in_array(false, array_column($rows, 'enabled'), true)) {
 			throw new InvalidArgumentException('Noncanonical or disabled outbound mapping in the confirmed generation.');
 		}
-		$this->tables = new AliasTables($addresses, $rows, $ports);
+		$this->tables = new AliasTables($addresses, array_merge([], ...array_map(OutboundMapping::aliasRecords(...), $rows)), $ports);
 		foreach ($addresses as $name => $members) {
-			if (!array_any($members, static fn(string $member): bool => IpLiteral::ipv4HostOrNetwork($member) !== null)) {
-				throw new InvalidArgumentException("The confirmed IPv4 outbound mapping has no IPv4 member in $name.");
+			if (!array_any($members, static fn(string $member): bool => IpLiteral::parse($member) !== null)) {
+				throw new InvalidArgumentException("The confirmed outbound mapping has no address in $name.");
 			}
 		}
 		$text = '';
 		OutboundMappings::requireClauseLimit($rows, $this->tables->portSets);
+		$roles = static fn(string $role): string => $role === 'wan' ? $device
+			: ($interfaces[$role] ?? throw new InvalidArgumentException('A mapping names an interface that is not bound.'));
 		foreach ($rows as $fields) {
-			$role = $fields['interface'] ?? 'wan';
-			$target = $role === 'wan' ? $device : ($interfaces[$role] ?? throw new InvalidArgumentException('A mapping names an interface that is not an uplink.'));
-			foreach (OutboundMapping::fromFields($fields)->lines($target, $this->tables) as $line) {
+			self::requireMembers($fields, $addresses);
+			foreach (OutboundMapping::fromFields($fields)->lines($roles($fields['interface'] ?? 'wan'), $this->tables, $roles) as $line) {
 				$text .= $line;
 			}
 		}
@@ -63,6 +65,23 @@ final readonly class OutboundNat {
 			}
 		}
 		$this->text = $text;
+	}
+
+	/** A confirmed alias must still hold an address of every family its mapping translates. */
+	private static function requireMembers(array $fields, array $addresses): void {
+		foreach (['source', 'destination', 'target'] as $side) {
+			$name = str_starts_with($fields[$side] ?? '', '@') ? substr($fields[$side], 1) : null;
+			if ($name === null) {
+				continue;
+			}
+			foreach (OutboundMapping::fromFields($fields)->families() as $family) {
+				$version = $family === 'inet6' ? 6 : 4;
+				if (!array_any($addresses[$name] ?? [], static fn(string $member): bool => IpLiteral::parse($member)?->version() === $version
+					|| $member === \FreeSense\Firewall\Aliases\UrlTables::EXTERNAL)) {
+					throw new InvalidArgumentException("The confirmed IPv$version outbound mapping has no IPv$version member in $name.");
+				}
+			}
+		}
 	}
 
 	private static function validExtra(array $extra): bool {
@@ -85,7 +104,7 @@ final readonly class OutboundNat {
 	 * @param array<string, array{inet?: array}> $interfaces observed devices
 	 */
 	public function lacksAddress(array $interfaces, ?string $dhcpDevice): bool {
-		if (!$this->base && !array_any($this->mappings, static fn(array $row): bool => ($row['interface'] ?? 'wan') === 'wan')) {
+		if (!$this->base && !array_any($this->mappings, static fn(array $row): bool => ($row['interface'] ?? 'wan') === 'wan' && ($row['family'] ?? 'inet') !== 'inet6')) {
 			// Nothing translates to the WAN address (a WAN without IPv4).
 			return false;
 		}
@@ -155,11 +174,16 @@ final readonly class OutboundNat {
 				$authorize($doc);
 			}
 			$current = OutboundMappings::draft($doc);
-			return array_diff_key(OutboundMappings::save($doc, $revision, $mode, $current['mappings']), ['mappings' => true]);
+			$rows = $current['mappings'];
+			// 1.2: switching from generated rules to manual writes them out as ordinary mappings to start from.
+			if ($mode === 'manual' && in_array($current['mode'], ['automatic', 'hybrid'], true) && $revision === $current['revision']) {
+				$rows = [...$rows, ...OutboundMappings::generated($doc, $rows)];
+			}
+			return array_diff_key(OutboundMappings::save($doc, $revision, $mode, $rows), ['mappings' => true]);
 		});
 	}
 
-	public static function resolve(DOMDocument $doc, string $mode, InterfaceBinding $lan, ?array $rows = null): ?self {
+	public static function resolve(DOMDocument $doc, string $mode, ?InterfaceBinding $lan, ?array $rows = null): ?self {
 		$input = self::plan($doc,$mode,$lan,$rows);
 		$sources = HostnameAliases::sources($input['addresses'] ?? []);
 		return self::fromPlan($input,$sources ? HostnameAliases::resolve($sources) : null);
@@ -170,8 +194,16 @@ final readonly class OutboundNat {
 		return self::fromInput($input);
 	}
 
-	/** Read operator expressions before the common firewall resolution step. */
-	public static function plan(DOMDocument $doc, string $mode, InterfaceBinding $lan, ?array $rows = null): ?array {
+	/**
+	 * The source network of the base LAN-to-WAN rule. A LAN addressed by DHCP has no saved network: it is an uplink itself (1.2),
+	 * and only the firewall's own loopback network is left for the base rule.
+	 */
+	public static function lanNetwork(InterfaceBinding $lan): string {
+		return trim($lan->field('ipaddr') ?? '') === 'dhcp' ? self::LOOPBACK_NETWORK : $lan->configuredIpv4Network();
+	}
+
+	/** Read operator expressions before the common firewall resolution step. A null LAN is a single-interface appliance. */
+	public static function plan(DOMDocument $doc, string $mode, ?InterfaceBinding $lan, ?array $rows = null): ?array {
 		self::revision($mode);
 		if ($mode === 'disabled') {
 			return null;
@@ -181,18 +213,29 @@ final readonly class OutboundNat {
 		if ($mode === 'manual' && !$active) {
 			return null;
 		}
+		if ($lan === null) {
+			// One interface: nothing to translate between (the 1.2 console removed NAT with the LAN).
+			if ($active !== []) {
+				throw new InvalidArgumentException('Outbound NAT mappings need a LAN interface. A single-interface appliance translates nothing.');
+			}
+			return null;
+		}
 		$wan = InterfaceBinding::forRole($doc, 'wan');
-		$network = $lan->configuredIpv4Network();
+		$network = self::lanNetwork($lan);
 		$input = ['device'=>$wan->device, 'network'=>$network];
 		$uplinks = Uplinks::devices($doc);
 		$extra = $mode === 'manual' ? [] : self::extraRules($doc, $uplinks, $wan->device, $network);
 		$interfaces = [];
 		foreach ($active as $row) {
-			$role = $row['interface'] ?? 'wan';
-			if ($role !== 'wan') {
-				$interfaces[$role] = $uplinks[$role] ?? throw new InvalidField('interface', 'Choose an uplink interface for the mapping.');
+			foreach (OutboundMapping::fromFields($row)->roles() as $role) {
+				try {
+					$interfaces[$role] = InterfaceBinding::forRole($doc, $role)->device;
+				} catch (InvalidArgumentException) {
+					throw new InvalidField('interface', 'A mapping names an interface that is not assigned.');
+				}
 			}
 		}
+		ksort($interfaces, SORT_STRING);
 		$base = isset($uplinks['wan']);
 		// A WAN without IPv4 and nothing else to translate: no outbound NAT at all.
 		if (!$base && $extra === [] && !$active) {

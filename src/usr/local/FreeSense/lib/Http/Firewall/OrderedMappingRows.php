@@ -5,9 +5,10 @@ namespace FreeSense\Http\Firewall;
 
 use FreeSense\Validation\InvalidField;
 
-/** Apply a list-page operation to one known row without allowing replacement of any selector. */
+/** Apply a list-page operation to known rows without allowing replacement of any selector. */
 final class OrderedMappingRows {
 	public const array ACTIONS = ['enable','disable','move up','move down','remove'];
+	public const array BULK = ['enable', 'disable', 'toggle', 'remove'];
 
 	public static function index(array $rows, string $id): int {
 		$index = array_search($id, array_column($rows, 'id'), true);
@@ -31,5 +32,30 @@ final class OrderedMappingRows {
 			default:
 				throw new InvalidField('operation', 'Choose a mapping action.');
 		}
+	}
+
+	/** One change to every selected row. @param list<string> $ids */
+	public static function bulk(array &$rows, array $ids, string $operation): void {
+		if (array_diff($ids, array_column($rows, 'id'))) throw new InvalidField('ids', 'A selected mapping is unavailable.');
+		$selected = array_fill_keys($ids, true);
+		foreach ($rows as $index => $row) {
+			if (!isset($selected[$row['id']])) continue;
+			if ($operation === 'remove') unset($rows[$index]);
+			else $rows[$index]['enabled'] = match ($operation) { 'enable' => true, 'disable' => false, default => !$row['enabled'] };
+		}
+		$rows = array_values($rows);
+	}
+
+	/** The command fields of a bulk change. */
+	public static function bulkFields(int $max): array {
+		return ['ids' => ['type' => 'list', 'required' => true, 'label' => 'Mappings', 'minItems' => 1, 'maxItems' => $max, 'unique' => true,
+			'items' => ['type' => 'string', 'format' => 'identifier128', 'maxBytes' => 32]],
+			'operation' => ['type' => 'enum', 'required' => true, 'choices' => self::BULK, 'label' => 'Mapping action']];
+	}
+
+	/** Interface choices of a mapping editor: the assigned interfaces, the WAN first. */
+	public static function interfaces(?\DOMDocument $doc): array {
+		$roles = $doc === null ? ['wan'] : array_values(array_unique(['wan', ...array_keys(\FreeSense\Network\Interfaces\InterfaceBinding::selectableBindings($doc))]));
+		return [$roles, array_combine($roles, array_map(strtoupper(...), $roles))];
 	}
 }

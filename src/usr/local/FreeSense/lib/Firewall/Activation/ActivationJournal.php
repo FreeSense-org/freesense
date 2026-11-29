@@ -50,7 +50,7 @@ final class ActivationJournal {
 		}
 		if ($state['pending'] !== null) {
 			$pending = $state['pending'];
-			if (!is_array($pending) || !in_array($pending['operation'] ?? null, ['apply', 'rollback', 'restore', 'withdraw', 'reopen','reroute','resolve','carp'], true)) {
+			if (!is_array($pending) || !in_array($pending['operation'] ?? null, ['apply', 'rollback', 'restore', 'withdraw', 'reopen','reroute','resolve','carp','schedule','service'], true)) {
 				throw new RuntimeException('Invalid pending firewall operation.');
 			}
 			self::validateNative($pending['before'] ?? null, $state['format']);
@@ -76,12 +76,34 @@ final class ActivationJournal {
 					throw new RuntimeException('A hostname refresh must preserve the previously approved firewall and exact DNS names.');
 				}
 			}
+			if ($pending['operation'] === 'service' && (($current['candidate'] ?? null) === null
+				|| !ServiceRules::retainsApproval($current['candidate'], $target['candidate']))) {
+				throw new RuntimeException('A service change may only replace service rules of the previously confirmed firewall.');
+			}
 			if ($pending['operation'] === 'carp') {
 				$beforeCandidate = $current['candidate'] ?? null;
 				$afterCandidate = $target['candidate'];
 				if ($beforeCandidate === null || !$afterCandidate->permitsCarp() || $beforeCandidate->withCarpPermit()->input() !== $afterCandidate->input()
 					|| $beforeCandidate->ruleRevision !== $afterCandidate->ruleRevision || $beforeCandidate->natRevision !== $afterCandidate->natRevision) {
 					throw new RuntimeException('A CARP admission may only add the CARP pass to the previously confirmed firewall.');
+				}
+			}
+			if ($pending['operation'] === 'schedule') {
+				$beforeCandidate = $current['candidate'] ?? null;
+				$afterCandidate = $target['candidate'];
+				$same = $beforeCandidate?->schedules !== null && $afterCandidate->schedules !== null
+					&& $beforeCandidate->schedules->definitions === $afterCandidate->schedules->definitions
+					&& $beforeCandidate->ruleRevision === $afterCandidate->ruleRevision && $beforeCandidate->natRevision === $afterCandidate->natRevision;
+				if ($same) {
+					$expected = $beforeCandidate->withSchedules($afterCandidate->schedules);
+					// A window that opens may take the newest health of the already approved gateway groups with it.
+					if ($afterCandidate->gatewayRoutes !== null && $expected->gatewayRoutes !== null) {
+						$expected = $expected->withGatewayRoutes($afterCandidate->gatewayRoutes);
+					}
+					$same = $expected->input() === $afterCandidate->input();
+				}
+				if (!$same) {
+					throw new RuntimeException('A schedule switch must retain the previously confirmed firewall and its approved time ranges.');
 				}
 			}
 			if ($pending['operation'] === 'reroute') {
@@ -156,7 +178,7 @@ final class ActivationJournal {
 			throw new RuntimeException('Firewall generation integrity check failed.');
 		}
 		self::validateNative($entry['native'] ?? null, $format);
-		if (!$entry['native']['enabled'] || $entry['native']['empty']) {
+		if ($entry['native']['empty']) {
 			throw new RuntimeException('Invalid confirmed firewall generation.');
 		}
 		$lease = [];
@@ -165,8 +187,7 @@ final class ActivationJournal {
 				throw new RuntimeException('Invalid confirmed DHCP firewall phase.');
 			}
 			self::validateNative($entry['closed_native'] ?? null, $format);
-			if (!$entry['closed_native']['enabled'] || $entry['closed_native']['empty']
-				|| FsFilterFingerprint::same($entry['closed_native'], $entry['native'])) {
+			if (!$entry['closed_native']['enabled'] || $entry['closed_native']['empty']) {
 				throw new RuntimeException('Invalid withdrawn DHCP firewall generation.');
 			}
 			$lease = ['closed_native' => $entry['closed_native'], 'withdrawn' => $entry['withdrawn']];
@@ -183,12 +204,21 @@ final class ActivationJournal {
 		} catch (InvalidArgumentException $invalid) {
 			throw new RuntimeException('Invalid firewall compiler input in journal.', previous: $invalid);
 		}
+		// PF is off exactly when the confirmed settings disable all packet filtering.
+		if ($entry['native']['enabled'] === $candidate->pfOptions->filterDisabled) {
+			throw new RuntimeException('Invalid confirmed firewall generation.');
+		}
+		// Open and withdrawn rules differ, unless every pass that needs the lease is outside its schedule.
+		if ($lease !== [] && FsFilterFingerprint::same($lease['closed_native'], $entry['native']) && !$candidate->leaseScheduledOff()) {
+			throw new RuntimeException('Invalid withdrawn DHCP firewall generation.');
+		}
 		if ($candidate->leaseClosed || ($candidate->leaseTuple !== null) !== ($lease !== [])
 			|| ($lease !== [] && ($lease['closed_native']['tables'] ?? []) !== FsFilterFingerprint::tablesFor($candidate->closedLeasePolicy()))
 			|| ($entry['native']['source_tracking_timeout'] ?? 0) !== $candidate->sourceTrackingTimeout
 			|| ($lease !== [] && ($lease['closed_native']['source_tracking_timeout'] ?? 0) !== $candidate->sourceTrackingTimeout)
 			|| hash('sha256', $candidate->text) !== $entry['sha256']
-			|| ($entry['native']['tables'] ?? []) !== FsFilterFingerprint::tablesFor($candidate)) {
+			|| ($entry['native']['tables'] ?? []) !== FsFilterFingerprint::tablesFor($candidate)
+			|| ($entry['native']['ether_sha256'] ?? null) !== (($candidate->portal?->etherRows() ?? []) === [] ? null : FsFilterFingerprint::ethernet($candidate->portal->etherRows()))) {
 			throw new RuntimeException('Firewall generation integrity check failed.');
 		}
 		return ['sha256' => $entry['sha256'], 'rules' => $entry['rules'], 'nat' => $entry['nat'],
@@ -197,7 +227,8 @@ final class ActivationJournal {
 
 	private static function validateNative(mixed $snapshot, int $format): void {
 		if (!is_array($snapshot) || !is_bool($snapshot['enabled'] ?? null) || !is_bool($snapshot['empty'] ?? null)
-			|| array_diff(array_keys($snapshot), ['enabled', 'empty', 'filter_sha256', 'nat_sha256', 'tables', 'source_tracking_timeout']) !== []
+			|| array_diff(array_keys($snapshot), ['enabled', 'empty', 'filter_sha256', 'nat_sha256', 'tables', 'source_tracking_timeout', 'ether_sha256']) !== []
+			|| (array_key_exists('ether_sha256', $snapshot) && !self::digest($snapshot['ether_sha256']))
 			|| (array_key_exists('source_tracking_timeout',$snapshot) && (
 				!\FreeSense\Network\Gateways\GatewayLoadBalancing::validTimeout($snapshot['source_tracking_timeout'])
 				|| $snapshot['source_tracking_timeout'] === 0))
@@ -221,7 +252,7 @@ final class ActivationJournal {
 		}
 		$emptyHash = hash('sha256', '');
 		if ($snapshot['empty'] !== ($snapshot['filter_sha256'] === $emptyHash && $snapshot['nat_sha256'] === $emptyHash
-			&& !isset($snapshot['tables']) && !isset($snapshot['source_tracking_timeout']))) {
+			&& !isset($snapshot['tables']) && !isset($snapshot['source_tracking_timeout']) && !isset($snapshot['ether_sha256']))) {
 			throw new RuntimeException('Inconsistent native firewall fingerprint.');
 		}
 	}

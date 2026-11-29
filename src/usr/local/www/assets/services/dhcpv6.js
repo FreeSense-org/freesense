@@ -8,6 +8,7 @@ import {asIconButton, badge, banner, button, el, emptyState, errorOutput, fieldH
 	tab, tabs, toolbar, toolbarFill} from '../shared/ui.js';
 import {table} from '../shared/page-parts.js';
 import {icon} from '../shared/icons.js';
+import {message as translate} from '../shared/language.js';
 
 export const page = '/services/dhcpv6';
 const settingsPage = '/services/dhcpv6/settings';
@@ -55,7 +56,7 @@ export function textArea(label) {
 		area.rows = 6;
 		area.spellcheck = false;
 		area.value = typeof value === 'string' ? value : '';
-		labeled(holder, label, area);
+		labeled(holder, translate(label), area);
 		return {group: holder.firstElementChild, read: () => area.value};
 	};
 }
@@ -79,7 +80,7 @@ export function annotate(form, notes = help) {
 	}
 }
 
-function hideField(form, name) {
+export function hideField(form, name) {
 	const control = form.querySelector('[name="' + name + '"], [data-computed="' + name + '"]');
 	const row = control?.closest('[data-field]');
 	if (!row) return;
@@ -91,7 +92,7 @@ function hideField(form, name) {
 
 const policyLabel = {default: 'Track server', enable: 'Enable', disable: 'Disable'};
 
-function deleteForm(label, command, descriptor, body, api, signal, refresh, message) {
+export function deleteForm(label, command, descriptor, body, api, signal, refresh, message) {
 	const form = el('form');
 	const submit = el('button', 'Delete');
 	submit.type = 'submit';
@@ -107,7 +108,7 @@ function deleteForm(label, command, descriptor, body, api, signal, refresh, mess
 	return form;
 }
 
-function editor(content, {title, operation, descriptor, values, sections, notes, hidden, api, signal, refresh, message}) {
+export function editor(content, {title, operation, descriptor, values, sections, notes, hidden, api, signal, refresh, message}) {
 	const shell = modal({host: content, signal});
 	content.append(shell.dialog);
 	settingsForm(shell.dialog, {operation, descriptor: withListHelp(descriptor, notes), values, title, submit: 'Save', api, signal, sections,

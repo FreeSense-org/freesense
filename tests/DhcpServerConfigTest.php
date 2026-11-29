@@ -31,11 +31,11 @@ if ($compile('') !== null || $compile('<dhcpd/>') !== null || $compile($wrap($ra
 $base = '<enable/>' . $range;
 $server = $compile($wrap($base));
 $basic = $policy($server);
-if ($server->device !== 'em0' || $server->address !== '192.0.2.1'
+if ($server->listeners() !== [['interface' => 'lan', 'device' => 'em0', 'address' => '192.0.2.1', 'id' => 1]]
 	|| $basic['interfaces-config']['interfaces'] !== ['em0'] || $basic['subnet4'][0] !== [
 		'id' => 1, 'interface' => 'em0', 'subnet' => '192.0.2.0/24',
-		'pools' => [['pool' => '192.0.2.10 - 192.0.2.20']], 'option-data' => []]
-	|| $basic['valid-lifetime'] !== 7200 || $basic['max-valid-lifetime'] !== 86400
+		'pools' => [['pool' => '192.0.2.10 - 192.0.2.20']], 'option-data' => [],
+		'valid-lifetime' => 7200, 'max-valid-lifetime' => 86400]
 	|| $basic['lease-database']['name'] !== '/var/db/freesense-dhcp4/leases.csv'
 	|| $basic['control-sockets'] !== [['socket-type' => 'unix', 'socket-name' => '/var/db/freesense-dhcp4/control.sock']]) {
 	throw new RuntimeException('The default DHCP projection changed.');
@@ -52,7 +52,7 @@ if (($system['domain-name'] ?? null) !== 'example.net') {
 }
 if ($auto !== ['routers' => '192.0.2.1', 'domain-name-servers' => '192.0.2.1']
 	|| $options($custom) !== ['routers' => '192.0.2.2', 'domain-name-servers' => '198.51.100.10, 198.51.100.8']
-	|| $custom['valid-lifetime'] !== 40 || $custom['max-valid-lifetime'] !== 900
+	|| $custom['subnet4'][0]['valid-lifetime'] !== 40 || $custom['subnet4'][0]['max-valid-lifetime'] !== 900
 	|| $isolated !== ['domain-name-servers' => '198.51.100.18']) {
 	throw new RuntimeException('Explicit, implicit or omitted DHCP service options changed.');
 }
@@ -63,7 +63,7 @@ foreach ([
 }
 foreach (['<gateway>192.0.2.255</gateway>', '<gateway>198.51.100.1</gateway>', '<gateway>192.0.2.15</gateway>',
 	'<dnsserver>192.0.2.10</dnsserver>', '<dnsserver>2001:db8::1</dnsserver>', '<dnsserver>127.0.0.1</dnsserver>',
-	str_repeat('<dnsserver>192.0.2.7</dnsserver>', 2), '<enable/>', '<pool/>', '<custom_kea_config/>',
+	str_repeat('<dnsserver>192.0.2.7</dnsserver>', 2), '<enable/>', '<pool/>', '<custom_kea_config>!</custom_kea_config><custom_kea_config/>',
 	'<maxleasetime>7000</maxleasetime>', '<defaultleasetime>0</defaultleasetime>', '<maxleasetime>4294967296</maxleasetime>',
 	'<maxleasetime>x</maxleasetime>', '<defaultleasetime> 60</defaultleasetime>'] as $bad) {
 	$deny(fn() => $compile($wrap($base . $bad)));

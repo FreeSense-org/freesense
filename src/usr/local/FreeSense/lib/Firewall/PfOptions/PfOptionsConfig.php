@@ -25,8 +25,9 @@ use InvalidArgumentException;
 final class PfOptionsConfig {
 	private const array FLAGS = ['scrubnodf' => 'enabled', 'scrubrnid' => 'enabled', 'disablescrub' => 'yes', 'disablefilter' => 'enabled',
 		'disablereplyto' => 'yes', 'enablebinatreflection' => 'yes',
-		'enablenatreflectionhelper' => 'yes', 'maxmss_enable' => 'yes', 'vpn_scrubnodf' => 'yes', 'vpn_fragment_reassemble' => 'yes', 'no_apipa_block' => 'enabled'];
-	public const array REFLECTION_MODES = ['disable', 'purenat'];
+		'enablenatreflectionhelper' => 'yes', 'maxmss_enable' => 'yes', 'vpn_scrubnodf' => 'yes', 'vpn_fragment_reassemble' => 'yes', 'no_apipa_block' => 'enabled', 'allow_nat64_prefix_override' => 'yes',
+		'disable_auto_floating_states' => 'yes', 'disablevpnrules' => 'yes', 'disablenegate' => 'yes'];
+	public const array REFLECTION_MODES = ['disable', 'proxy', 'purenat'];
 	public const int MSS_MIN = 576;
 	public const int MSS_MAX = 65535;
 	public const int MSS_DEFAULT = 1400;
@@ -35,10 +36,11 @@ final class PfOptionsConfig {
 	public static function fields(): array {
 		$fields = ['revision' => 'revision', 'scrubnodf' => 'flag', 'scrubrnid' => 'flag', 'disablescrub' => 'flag', 'maxmss_enable' => 'flag', 'maxmss' => 'mss',
 			'vpn_scrubnodf' => 'flag', 'vpn_fragment_reassemble' => 'flag',
-			'natreflection' => 'enum', 'enablebinatreflection' => 'flag', 'enablenatreflectionhelper' => 'flag', 'optimization' => 'enum', 'statepolicy' => 'enum',
+			'natreflection' => 'enum', 'reflectiontimeout' => 'number', 'enablebinatreflection' => 'flag', 'enablenatreflectionhelper' => 'flag', 'allow_nat64_prefix_override' => 'flag', 'optimization' => 'enum', 'statepolicy' => 'enum',
 			'adaptivestart' => 'number', 'adaptiveend' => 'number', 'maximumstates' => 'number', 'maximumtableentries' => 'number', 'maximumfrags' => 'number',
 			'syncookies' => 'enum', 'syncookies_start' => 'number', 'syncookies_end' => 'number', 'aliasesresolveinterval' => 'number', 'checkaliasesurlcert' => 'flag',
 			'disablereplyto' => 'flag', 'bypassstaticroutes' => 'flag', 'no_apipa_block' => 'flag', 'bogonsinterval' => 'enum',
+			'disable_auto_floating_states' => 'flag', 'disablevpnrules' => 'flag', 'disablenegate' => 'flag',
 				'disablefilter' => 'flag', 'confirm_disablefilter' => 'flag'];
 		foreach (StateTimeout::cases() as $timeout) {
 			$fields[$timeout->element()] = 'number';
@@ -55,7 +57,7 @@ final class PfOptionsConfig {
 		}
 		return new PfOptions($options->optimization, $options->scrub, $options->syncookies, $options->adaptive, $options->maximumStates,
 			BogonTables::TABLE_ENTRIES, $options->maximumFragments, $options->timeouts, $options->filterDisabled, $options->statePolicy,
-			$options->reflection, $options->replyToDisabled, $options->hostId, $options->vpnScrub);
+			$options->reflection, $options->replyToDisabled, $options->hostId, $options->vpnScrub, $options->interfaceScrub);
 	}
 
 	/** The saved options as the compiler uses them. A malformed stored value is treated as not set. */
@@ -85,9 +87,20 @@ final class PfOptionsConfig {
 			$number('maximumstates', 1, PfOptions::MAX_LIMIT), $number('maximumtableentries', 1, PfOptions::MAX_LIMIT),
 			$number('maximumfrags', 1, PfOptions::MAX_LIMIT), $timeouts, self::present($system, 'disablefilter'),
 			StatePolicy::fromStored($system === null ? null : XmlFields::optionalText($system, 'statepolicy')),
-			new NatReflection(!self::present($system, 'disablenatreflection') && self::present($system, 'enablenatreflectionpurenat'),
-				self::present($system, 'enablebinatreflection'), self::present($system, 'enablenatreflectionhelper')), self::present($system, 'disablereplyto'),
-			self::hostId($doc), self::vpnScrub($doc, $system));
+			self::reflection($system), self::present($system, 'disablereplyto'),
+			self::hostId($doc), self::vpnScrub($doc, $system), self::interfaceScrub($doc));
+	}
+
+	/**
+	 * `disablenatreflection` and `enablenatreflectionpurenat` as pinned. NAT + Proxy was the pinned default of absent elements;
+	 * 2.0 stays off until `enablenatreflectionproxy` chooses it, which the importer sets for a 1.2 configuration that used it.
+	 */
+	private static function reflection(?DOMElement $system): NatReflection {
+		$off = self::present($system, 'disablenatreflection');
+		$pure = !$off && self::present($system, 'enablenatreflectionpurenat');
+		return new NatReflection($pure, self::present($system, 'enablebinatreflection'), self::present($system, 'enablenatreflectionhelper'),
+			!$off && !$pure && self::present($system, 'enablenatreflectionproxy'),
+			self::stored($system, 'reflectiontimeout', 1, 86400) ?? NatReflection::DEFAULT_TIMEOUT);
 	}
 
 	/** The pfsync host identifier saved by System > High Availability; a malformed value is ignored, as the pinned filter ignored it. */
@@ -95,6 +108,20 @@ final class PfOptionsConfig {
 		$section = XmlFields::child($doc->documentElement, 'hasync');
 		$text = strtolower(trim(($section === null ? null : XmlFields::optionalText($section, 'pfhostid')) ?? ''));
 		return $text !== '' && PfOptions::validHostId($text) ? $text : null;
+	}
+
+	/** The enabled interfaces with an MSS value (Interfaces > [name] > Link Settings); a value out of range is ignored. */
+	private static function interfaceScrub(DOMDocument $doc): ?InterfaceScrub {
+		$path = new \DOMXPath($doc);
+		$clamps = [];
+		foreach ($path->query('/freesense/interfaces/*[enable and mss and not(disabled)]') as $element) {
+			$device = trim((string)$path->evaluate('string(device)', $element)) ?: trim((string)$path->evaluate('string(if)', $element));
+			$mss = trim((string)$path->evaluate('string(mss)', $element));
+			if (InterfaceBinding::validDevice($device) && ctype_digit($mss) && (int)$mss >= 576 && (int)$mss <= 65535) {
+				$clamps[$device] = (int)$mss;
+			}
+		}
+		return $clamps === [] ? null : new InterfaceScrub($clamps);
 	}
 
 	/** The enabled assignments whose device is a tunnel (see VpnScrub), in configuration order. */
@@ -132,12 +159,16 @@ final class PfOptionsConfig {
 			'statepolicy' => $options->statePolicy->value, 'disablereplyto' => $options->replyToDisabled, 'maxmss_enable' => self::present($system, 'maxmss_enable'),
 			'vpn_scrubnodf' => self::present($system, 'vpn_scrubnodf'), 'vpn_fragment_reassemble' => self::present($system, 'vpn_fragment_reassemble'),
 			'maxmss' => self::text(self::stored($system, 'maxmss', self::MSS_MIN, self::MSS_MAX)),
-			// A stored NAT + Proxy choice has no helper here and compiles to nothing, so it is shown as disabled.
-			'natreflection' => $options->reflection->portForwards ? 'purenat' : 'disable', 'enablebinatreflection' => $options->reflection->oneToOne,
+			'natreflection' => $options->reflection->mode(),
+			'reflectiontimeout' => self::text(self::stored($system, 'reflectiontimeout', 1, 86400)), 'enablebinatreflection' => $options->reflection->oneToOne,
 			'enablenatreflectionhelper' => $options->reflection->helper,
+			'allow_nat64_prefix_override' => self::present($system, 'allow_nat64_prefix_override'),
 			// 1.2 "Static route filtering" (/filter/bypassstaticroutes) and "Disable blocking of IPv4 link-local" (Firewall\Automatic\HostDefaults).
 			'bypassstaticroutes' => (new \DOMXPath($doc))->query('/*/filter/bypassstaticroutes')->length > 0,
-			'no_apipa_block' => self::present($system, 'no_apipa_block'), 'bogonsinterval' => BogonTables::interval($doc)];
+			'no_apipa_block' => self::present($system, 'no_apipa_block'), 'bogonsinterval' => BogonTables::interval($doc),
+			// The automatic VPN rules and state policy of IPsec (IpsecPolicy, VpnNetworks).
+			'disable_auto_floating_states' => self::present($system, 'disable_auto_floating_states'),
+			'disablevpnrules' => self::present($system, 'disablevpnrules'), 'disablenegate' => self::present($system, 'disablenegate')];
 		foreach (StateTimeout::cases() as $timeout) {
 			$values[$timeout->element()] = self::text($options->timeouts[$timeout->value] ?? null);
 		}
@@ -203,10 +234,15 @@ final class PfOptionsConfig {
 			self::setText($doc, $system, $name, $number === $was[$name] ? null : [(string)$number], $number === null);
 		}
 		self::setText($doc, $system, 'statepolicy', $wanted->statePolicy === $before->statePolicy ? null : [$wanted->statePolicy->value], $wanted->statePolicy === StatePolicy::IfBound);
-		if ($wanted->reflection->portForwards !== $before->reflection->portForwards) {
-			self::setFlagElement($doc, $system, 'disablenatreflection', !$wanted->reflection->portForwards);
-			self::setFlagElement($doc, $system, 'enablenatreflectionpurenat', $wanted->reflection->portForwards);
+		$mode = $wanted->reflection->mode();
+		if ($mode !== $before->reflection->mode()) {
+			self::setFlagElement($doc, $system, 'disablenatreflection', $mode === 'disable');
+			self::setFlagElement($doc, $system, 'enablenatreflectionpurenat', $mode === 'purenat');
+			self::setFlagElement($doc, $system, 'enablenatreflectionproxy', $mode === 'proxy');
 		}
+		$timeout = $values['reflectiontimeout'] === '' ? null : (int)$values['reflectiontimeout'];
+		$timeoutBefore = self::stored($system, 'reflectiontimeout', 1, 86400);
+		self::setText($doc, $system, 'reflectiontimeout', $timeout === $timeoutBefore ? null : [(string)$timeout], $timeout === null);
 		$mss = $values['maxmss_enable'] && $values['maxmss'] !== '' ? (int)$values['maxmss'] : null;
 		$mssBefore = self::stored($system, 'maxmss', self::MSS_MIN, self::MSS_MAX);
 		self::setText($doc, $system, 'maxmss', $mss === $mssBefore ? null : [(string)$mss], $mss === null);
@@ -255,7 +291,7 @@ final class PfOptionsConfig {
 		}
 		$statePolicy = StatePolicy::tryFrom($values['statepolicy']) ?? throw new InvalidField('statepolicy', 'Choose one of the listed state policies.');
 		if (!in_array($values['natreflection'], self::REFLECTION_MODES, true)) {
-			throw new InvalidField('natreflection', 'Choose Disabled or Pure NAT.');
+			throw new InvalidField('natreflection', 'Choose Disabled, NAT + Proxy or Pure NAT.');
 		}
 		if ($values['maxmss'] !== '' && !TextFormat::MssOrEmpty->accepts($values['maxmss'])) {
 			throw new InvalidField('maxmss', 'Enter a whole number from ' . self::MSS_MIN . ' to ' . self::MSS_MAX . ', or leave it empty for ' . self::MSS_DEFAULT . '.');
@@ -265,7 +301,8 @@ final class PfOptionsConfig {
 			new SynCookies($mode, $mode === 'adaptive' ? $number('syncookies_start', 1, 100) : null, $mode === 'adaptive' ? $number('syncookies_end', 1, 100) : null),
 			$start === null ? null : new AdaptiveTimeouts($start, $end), $number('maximumstates', 1, PfOptions::MAX_LIMIT),
 			$number('maximumtableentries', 1, PfOptions::MAX_LIMIT), $number('maximumfrags', 1, PfOptions::MAX_LIMIT), $timeouts, $values['disablefilter'],
-			$statePolicy, new NatReflection($values['natreflection'] === 'purenat', $values['enablebinatreflection'], $values['enablenatreflectionhelper']), $values['disablereplyto']);
+			$statePolicy, new NatReflection($values['natreflection'] === 'purenat', $values['enablebinatreflection'], $values['enablenatreflectionhelper'],
+				$values['natreflection'] === 'proxy', $number('reflectiontimeout', 1, 86400) ?? NatReflection::DEFAULT_TIMEOUT), $values['disablereplyto']);
 	}
 
 	private static function permit(DOMDocument $doc): ?ManagementPermit {

@@ -12,15 +12,17 @@ use DOMElement;
 use DOMXPath;
 use DomainException;
 use FreeSense\Config\XmlFields;
+use FreeSense\Network\Interfaces\ApplianceTopology;
 use FreeSense\Network\Interfaces\InterfaceBinding;
+use FreeSense\Network\Gateways\Uplinks;
 use FreeSense\Network\IpLiteral;
 use FreeSense\Validation\InvalidField;
 use InvalidArgumentException;
 
 /** The saved mode and editable WAN mappings share a revision and one configuration lock. */
 final class OutboundMappings {
-	public const int MAX = 64;
-	public const int MAX_CLAUSES = 4096;
+	public const int MAX = 1024;
+	public const int MAX_CLAUSES = 16384;
 
 	private static function read(DOMDocument $doc): array {
 		$nat = (new DOMXPath($doc))->query('/freesense/*[local-name()="nat"]');
@@ -49,8 +51,8 @@ final class OutboundMappings {
 				}
 				$value = XmlFields::text($item);
 				$row[$key] = match ($key) {
-					'enabled', 'static_port' => match ($value) {'true' => true, 'false' => false, default => null},
-					'source_port', 'source_port_end', 'destination_port', 'destination_port_end' =>
+					'enabled', 'static_port', 'source_not', 'destination_not', 'endpoint_independent', 'no_sync' => match ($value) {'true' => true, 'false' => false, default => null},
+					'source_port', 'source_port_end', 'destination_port', 'destination_port_end', 'nat_port', 'nat_port_end' =>
 						preg_match('/\A[1-9][0-9]{0,4}\z/', $value) ? (int)$value : null,
 					default => $value,
 				};
@@ -65,7 +67,7 @@ final class OutboundMappings {
 
 	public static function normalize(array $rows): array {
 		if (!array_is_list($rows) || count($rows) > self::MAX) {
-			throw new InvalidField('mappings', 'Supply at most 64 ordered outbound mappings.');
+			throw new InvalidField('mappings', 'Supply at most ' . self::MAX . ' ordered outbound mappings.');
 		}
 		$byId = [];
 		foreach ($rows as $row) {
@@ -83,12 +85,11 @@ final class OutboundMappings {
 
 	public static function aliases(DOMDocument $doc, array $rows, ?AliasCatalog $edited = null, ?AliasGraph $graph = null): array {
 		$addresses = $ports = [];
-		if (AliasGraph::references($rows)) {
-			$addresses = $edited === AliasCatalog::Addresses ? $graph->forRules($rows) : AliasCatalog::Addresses->forRules($doc, $rows);
-			foreach ($addresses as $name => $members) {
-				if (!array_any($members, static fn(string $member): bool => IpLiteral::ipv4HostOrNetwork($member) !== null || AddressAliases::hostname($member) !== null)) {
-					throw new InvalidField('mappings', "Outbound IPv4 mappings require an IPv4 member in $name.");
-				}
+		$records = array_merge([], ...array_map(OutboundMapping::aliasRecords(...), $rows));
+		if (AliasGraph::references($records)) {
+			$addresses = $edited === AliasCatalog::Addresses ? $graph->forRules($records) : AliasCatalog::Addresses->forRules($doc, $records);
+			foreach ($records as $record) {
+				self::requireFamilies($record, $addresses);
 			}
 		}
 		if (PortAliasBindings::required($rows)) {
@@ -98,6 +99,24 @@ final class OutboundMappings {
 		return array_filter(['addresses'=>$addresses, 'ports'=>$ports]);
 	}
 
+	/** Every alias a mapping names needs a member (or a hostname) in each address family of the mapping. */
+	private static function requireFamilies(array $record, array $addresses): void {
+		$families = ($record['family'] ?? 'inet') === 'inet46' ? ['inet', 'inet6'] : [$record['family'] ?? 'inet'];
+		foreach (['source', 'destination'] as $side) {
+			if (!str_starts_with($record[$side], '@')) {
+				continue;
+			}
+			$name = substr($record[$side], 1);
+			foreach ($families as $family) {
+				$version = $family === 'inet6' ? 6 : 4;
+				if (!array_any($addresses[$name], static fn(string $member): bool => IpLiteral::parse($member)?->version() === $version
+					|| AddressAliases::hostname($member) !== null)) {
+					throw new InvalidField('mappings', "Outbound IPv$version mappings require an IPv$version member in $name.");
+				}
+			}
+		}
+	}
+
 	/** Bound both sides of each transport match before a catalog edit can invalidate an inactive mode. */
 	public static function requireClauseLimit(array $rows, array $ports): void {
 		$count = 0;
@@ -105,13 +124,14 @@ final class OutboundMappings {
 			if (!$row['enabled']) {
 				continue;
 			}
+			$families = ($row['family'] ?? 'inet') === 'inet46' ? 2 : 1;
 			foreach (OutboundMapping::protocols($row['protocol']) as $protocol) {
 				$source = $row['source_port_alias'] ?? null;
 				$destination = $row['destination_port_alias'] ?? null;
-				$count += ($source === null ? 1 : count($ports[$source][$protocol]))
+				$count += $families * ($source === null ? 1 : count($ports[$source][$protocol]))
 					* ($destination === null ? 1 : count($ports[$destination][$protocol]));
 				if ($count > self::MAX_CLAUSES) {
-					throw new InvalidField('mappings', 'Outbound mappings exceed 4096 native translation clauses.');
+					throw new InvalidField('mappings', 'Outbound mappings exceed ' . self::MAX_CLAUSES . ' native translation clauses.');
 				}
 			}
 		}
@@ -136,6 +156,29 @@ final class OutboundMappings {
 		return ['revision' => $revision, 'mode' => $mode, 'mappings' => $rows];
 	}
 
+	/** The automatic rules as mappings, one per internal network and uplink that no saved mapping covers yet. */
+	public static function generated(DOMDocument $doc, array $rows): array {
+		$input = OutboundNat::plan($doc, 'automatic', ApplianceTopology::of($doc)->lan($doc), []);
+		if ($input === null) {
+			return [];
+		}
+		$roles = array_flip(Uplinks::devices($doc));
+		$pairs = [...(($input['base'] ?? true) ? [[$input['device'], $input['network']]] : []), ...($input['extra'] ?? [])];
+		$known = array_column($rows, 'id');
+		$added = [];
+		foreach ($pairs as [$device, $network]) {
+			$role = $roles[$device] ?? 'wan';
+			$id = substr(hash('sha256', "freesense-auto-mapping\0$role\0$network"), 0, 32);
+			if (in_array($id, $known, true) || array_any($rows, static fn(array $row): bool => ($row['interface'] ?? 'wan') === $role
+				&& $row['source'] === $network && $row['destination'] === 'any' && $row['action'] === 'nat')) {
+				continue;
+			}
+			$added[] = ['id' => $id, 'enabled' => true, 'action' => 'nat', 'protocol' => 'any', 'source' => $network, 'destination' => 'any',
+				'description' => "Auto created rule - $network to " . strtoupper($role)] + ($role === 'wan' ? [] : ['interface' => $role]);
+		}
+		return $added;
+	}
+
 	public static function draft(DOMDocument $doc): array {
 		[$mode, $rows] = self::read($doc);
 		return self::snapshot($doc, $mode, $rows);
@@ -156,7 +199,7 @@ final class OutboundMappings {
 		$rows = self::normalize($rows);
 		$updated = self::snapshot($doc, $mode, $rows);
 		if ($mode !== 'disabled') {
-			OutboundNat::plan($doc, $mode, InterfaceBinding::forRole($doc, 'lan'), $rows);
+			OutboundNat::plan($doc, $mode, ApplianceTopology::of($doc)->lan($doc), $rows);
 		}
 		if ($updated === $current) {
 			return $updated;

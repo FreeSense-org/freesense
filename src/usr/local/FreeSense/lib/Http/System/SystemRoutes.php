@@ -56,6 +56,7 @@ final readonly class SystemRoutes implements FeatureRoutes {
 		];
 		foreach ([
 			...GeneralSetupForm::cases(),
+			...SetupGuideForm::cases(),
 			...AdvancedNetworkForm::cases(),
 			...SystemTunableForm::cases(),
 			...PerformanceForm::cases(),

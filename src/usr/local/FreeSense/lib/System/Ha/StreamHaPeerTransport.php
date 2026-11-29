@@ -11,6 +11,8 @@ namespace FreeSense\System\Ha;
 final readonly class StreamHaPeerTransport implements HaPeerTransport {
 	public const int MAX_ANSWER = 1048576;
 	public const int TIMEOUT = 15;
+	/** The other node applies what it receives before it answers; its listener gives a command two minutes. */
+	public const int ANSWER_TIMEOUT = 125;
 
 	public function send(HaPeerTarget $target, string $method, string $path, array $headers, string $body): HaPeerResponse {
 		$checked = $target->pin === '' && !$target->insecure;
@@ -37,7 +39,7 @@ final readonly class StreamHaPeerTransport implements HaPeerTransport {
 				if ($target->pin !== '' && !hash_equals($target->pin, $fingerprint)) {
 					throw new HaPeerFailure('pin_mismatch', 'The certificate of the other firewall does not match the saved fingerprint.', $fingerprint);
 				}
-				stream_set_timeout($stream, self::TIMEOUT);
+				stream_set_timeout($stream, self::ANSWER_TIMEOUT);
 				$lines = ["$method $path HTTP/1.0", 'Host: ' . $target->authority(), 'User-Agent: FreeSense-HA', 'Accept: application/json', 'Connection: close'];
 				foreach ($headers as $name => $value) {
 					if (preg_match('/[\r\n]/', $name . $value) === 1) {
@@ -54,7 +56,7 @@ final readonly class StreamHaPeerTransport implements HaPeerTransport {
 					}
 					$offset += $written;
 				}
-				$deadline = microtime(true) + self::TIMEOUT * 4;
+				$deadline = microtime(true) + self::ANSWER_TIMEOUT;
 				$answer = '';
 				while (!feof($stream) && strlen($answer) <= self::MAX_ANSWER && microtime(true) < $deadline) {
 					$chunk = fread($stream, 8192);

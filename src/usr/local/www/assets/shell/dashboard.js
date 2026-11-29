@@ -13,9 +13,9 @@ const links = [
 ];
 const quickIcons = {firewall:'firewall',interfaces:'interfaces',firewallLogs:'status',configurationHistory:'save',states:'exchange',routes:'tools',packages:'package'};
 const widgetIcons = {system:'gauge',interfaces:'interfaces',traffic:'traffic',gateways:'routing','dhcp-leases':'leases','quick-actions':'bolt',
-	zfs:'states',storage:'boot-environment',openvpn:'tunnel',ipsec:'ipsec',ntp:'time'};
+	zfs:'states',storage:'boot-environment',openvpn:'tunnel',ipsec:'ipsec',ntp:'time',dyndns:'refresh',wol:'power','captive-portal':'users'};
 const widgetTones = {system:'accent',interfaces:'info',traffic:'info',gateways:'pass','dhcp-leases':'warn','quick-actions':'accent',zfs:'pass',
-	storage:'info',openvpn:'pass',ipsec:'pass',ntp:'info'};
+	storage:'info',openvpn:'pass',ipsec:'pass',ntp:'info',dyndns:'info',wol:'accent','captive-portal':'info'};
 const GAP = 18, ROW = 6, HISTORY_SECONDS = 300, HISTORY_POINTS = 400;
 const windows = {'1m':60,'2m':120,'5m':300};
 const refreshLabel = seconds => seconds === 0 ? message('Off') : seconds === 60 ? message('Every minute')
@@ -165,6 +165,13 @@ function widgetContent(row,data,ctx) {
 	if (row.type === 'openvpn') return data.render(data.value,row.size);
 	if (row.type === 'ntp') return data.render(data.value,row.size);
 	if (row.type === 'ipsec') return data.render(data.value,row.size);
+	if (row.type === 'captive-portal') return data.render(data.value,data.context);
+	if (row.type === 'dyndns' || row.type === 'wol') {
+		const box = el('div');
+		box.append(data.render(data.value,data.context), pageLink(row.type === 'wol' ? 'Wake-on-LAN' : 'Dynamic DNS',
+			row.type === 'wol' ? '/services/wake-on-lan' : '/services/dynamic-dns'));
+		return box;
+	}
 	if (data.state === 'stopped') return el('p','The DHCPv4 server is stopped.');
 	if (!data.leases?.length) return el('p','No leases on this page.');
 	const list = el('div'), kpis = el('div'); kpis.className = 'fs-kpis';
@@ -354,6 +361,18 @@ export async function dashboardPage(content,api,signal,permissions,table,startsL
 		if (type === 'ipsec') {
 			const [value,module] = await Promise.all([api.request('/api/v1/status/ipsec',{signal:requestSignal}),import('../status/ipsec.js')]);
 			return {value,render:module.ipsecWidget};
+		}
+		if (type === 'dyndns') {
+			const [value,module] = await Promise.all([api.request('/api/v1/services/dynamic-dns',{signal:requestSignal}),import('../services/dynamic-dns.js')]);
+			return {value,render:module.dynamicDnsWidget};
+		}
+		if (type === 'wol') {
+			const [value,module] = await Promise.all([api.request('/api/v1/services/wake-on-lan',{signal:requestSignal}),import('../services/wake-on-lan.js')]);
+			return {value,render:module.wakeOnLanWidget,context:{api,operations}};
+		}
+		if (type === 'captive-portal') {
+			const module = await import('../status/captive-portal.js');
+			return {value:await module.portalWidgetData(api,requestSignal),render:module.portalWidget,context:{api,operations,signal:requestSignal}};
 		}
 		if (type === 'dhcp-leases') return api.request(registry.reads.dhcpLeases.path,{
 			signal:requestSignal,query:new URLSearchParams({limit:widgets.find(item=>item.type === 'dhcp-leases')?.limit ?? '12'})});

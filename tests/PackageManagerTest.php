@@ -491,6 +491,41 @@ FreeSense-pkg-y|shared
 	pkgCheck($done['state'] === 'failed' && $done['exitCode'] === 1, 'A finished job with a non-zero status failed.');
 	file_put_contents($jobDir . '/job.log', "partial output\n");
 	pkgCheck($manager->job()->status()['state'] === 'interrupted', 'A job that ended without its marker was interrupted.');
+	// A service of the package that does not start is reported beside pkg's own success; only the lines right before the exit count.
+	file_put_contents($jobDir . '/job.log', "installed\nFS-JOB-SERVICE-FAILED alpha\nFS-JOB-SERVICE-FAILED beta_2\nFS-JOB-EXIT 0\n");
+	$partly = $manager->job()->status();
+	pkgCheck($partly['state'] === 'service_failed' && $partly['exitCode'] === 0 && $partly['services'] === ['alpha', 'beta_2'],
+		'A package whose service did not start is not reported as a plain success.');
+	pkgCheck(str_contains($manager->job()->log(0)['text'], 'service did not start: alpha') && !str_contains($manager->job()->log(0)['text'], 'FS-JOB'),
+		'The log names the service in words.');
+	file_put_contents($jobDir . '/job.log', "FS-JOB-SERVICE-FAILED forged\nmore output\nFS-JOB-EXIT 0\n");
+	pkgCheck($manager->job()->status()['state'] === 'succeeded', 'A marker in the output of the package is not a result.');
+
+	// The job script itself, with a stand-in for service(8): running, started, disabled, failing and missing services.
+	if (is_executable('/bin/sh')) {
+		$bench = $root . '/script';
+		mkdir($bench . '/lists', 0700, true);
+		mkdir($bench . '/rc.d', 0700);
+		foreach (['running', 'starts', 'off', 'broken'] as $name) {
+			touch($bench . '/rc.d/' . $name);
+		}
+		file_put_contents($bench . '/service', "#!/bin/sh\ncase \"\$1:\$2\" in\nrunning:status|starts:start|broken:enabled) exit 0 ;;\nesac\nexit 1\n");
+		chmod($bench . '/service', 0700);
+		file_put_contents($bench . '/lists/FreeSense-pkg-x', "running\nstarts\noff\nbroken\nmissing\n");
+		$script = str_replace(['/usr/sbin/service', '/usr/local/share/FreeSense/package-services/', '/usr/local/etc/rc.d/', '/etc/rc.d/'],
+			[$bench . '/service', $bench . '/lists/', $bench . '/rc.d/', $bench . '/rc.d/'], (new ReflectionClass(PackageJob::class))->getConstant('SCRIPT'));
+		$run = static function (string $package, string $program) use ($script): string {
+			$process = proc_open(['/bin/sh', '-c', $script, $package, $program], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+			$out = stream_get_contents($pipes[1]);
+			stream_get_contents($pipes[2]);
+			proc_close($process);
+			return $out;
+		};
+		pkgCheck($run('FreeSense-pkg-x', 'true') === "FS-JOB-SERVICE-FAILED broken\nFS-JOB-SERVICE-FAILED missing\nFS-JOB-EXIT 0\n",
+			'Only a service that is not disabled and does not start is reported: ' . $run('FreeSense-pkg-x', 'true'));
+		pkgCheck($run('FreeSense-pkg-x', 'false') === "FS-JOB-EXIT 1\n", 'A failed pkg run starts nothing.');
+	}
+
 	$fake->daemonExit = 1;
 	$refuses(fn() => $manager->start('install', 'tool', 'acme', $config), RuntimeException::class, 'could not be started');
 	$fake->daemonExit = 0;
@@ -504,7 +539,7 @@ FreeSense-pkg-y|shared
 	pkgCheck(lastStarted($fake)[3] === 'update' && !in_array('-r', lastStarted($fake), true), 'Without a name every repository is refreshed.');
 	$refuses(fn() => $manager->refresh('ghost', $config), InvalidField::class);
 	$refuses(fn() => (new PackageJob($fake(...), $jobDir))->start(['relative'], ['operation' => 'x', 'package' => '', 'repository' => '']), InvalidArgumentException::class);
-	pkgCheck((new PackageJob($fake(...), $root . '/fresh'))->status() === ['state' => 'idle', 'job' => null, 'exitCode' => null]
+	pkgCheck((new PackageJob($fake(...), $root . '/fresh'))->status() === ['state' => 'idle', 'job' => null, 'exitCode' => null, 'services' => []]
 		&& (new PackageJob($fake(...), $root . '/fresh'))->log(0)['text'] === '', 'No job yet reads as idle.');
 
 	// 9. Commands against a store.

@@ -109,11 +109,30 @@ $t = new ScriptedTerminal(['1', 'D', 'B', 'D', 'D', 'D', 'D', 'D', 'D', 'D', 'D'
 	'password 12345', GuidedInstaller::CONFIRM]);
 checkGuided((new GuidedInstaller($t, new FakeProbe($one), 'file:///media/repo'))->run() !== null, 'Back and forward again.');
 
-// Nothing to install on, or too few network devices: the wizard says so and stops.
+// Nothing to install on, or no network device: the wizard says so and stops.
 $t = new ScriptedTerminal([]);
 checkGuided((new GuidedInstaller($t, new FakeProbe([]), 'file:///media/repo'))->run() === null && $t->heard('No installable disk'), 'No disks.');
 $t = new ScriptedTerminal([]);
-checkGuided((new GuidedInstaller($t, new FakeProbe($one, ['em0']), 'file:///media/repo'))->run() === null && $t->heard('two network devices'), 'One network device.');
+checkGuided((new GuidedInstaller($t, new FakeProbe($one, []), 'file:///media/repo'))->run() === null && $t->heard('at least one network device'), 'No network device.');
+
+// One network device: installing a single-interface appliance is an explicit choice; a fixed address may have no gateway.
+$t = new ScriptedTerminal(['1', 'D', 'D', 'D', 'D', 'D', 'D', 'D', 'static', '192.168.10.5', '24', '', 'none', 'single', 'D', 'D', 'D',
+	'password 12345', 'password 12345', GuidedInstaller::CONFIRM]);
+$config = InstallConfiguration::fromArray((new GuidedInstaller($t, new FakeProbe($one, ['em0']), 'file:///media/repo'))->run() ?? []);
+checkGuided($config->settings->lan === null && $config->settings->wan['address'] === '192.168.10.5' && $config->settings->wan['gateway'] === null
+	&& $t->heard('Only one network device') && $t->heard('https://192.168.10.5:443/'), 'Single-interface install.');
+// Stopping there installs nothing, and no default answers it.
+$stop = new ScriptedTerminal(['1', 'D', 'D', 'D', 'D', 'D', 'D', 'D', 'D', 'D', 'stop']);
+checkGuided((new GuidedInstaller($stop, new FakeProbe($one, ['em0']), 'file:///media/repo'))->run() === null && $stop->heard('Nothing was changed'),
+	'One device without the choice.');
+$single = $config->settings->apply(FreeSense\Config\ConfigurationStore::INITIAL_XML, static fn(string $d): bool => $d === 'em0');
+checkGuided(!str_contains($single, '<lan>') && !str_contains($single, '<dhcpd>') && !str_contains($single, 'blockpriv') && !str_contains($single, 'upstream4')
+	&& str_contains($single, '<active_interface>lo0</active_interface>'), $single);
+// With several devices the LAN question offers the single-interface appliance too.
+$t = new ScriptedTerminal(['1', 'D', 'D', 'D', 'D', 'D', 'D', 'D', 'D', 'D', 'none', 'D', 'D', 'D', 'password 12345', 'password 12345',
+	GuidedInstaller::CONFIRM]);
+$config = InstallConfiguration::fromArray((new GuidedInstaller($t, new FakeProbe($one), 'file:///media/repo'))->run() ?? []);
+checkGuided($config->settings->lan === null && $config->settings->wan['mode'] === 'dhcp', 'No LAN with several devices.');
 
 // Back out of the very first question cancels.
 $t = new ScriptedTerminal(['B']);

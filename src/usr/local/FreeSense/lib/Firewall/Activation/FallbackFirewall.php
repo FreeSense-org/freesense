@@ -7,8 +7,9 @@ use Closure;
 use DOMDocument;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Config\PrivateFile;
+use FreeSense\Management\ManagementSources;
 use FreeSense\Management\WebUiSettings;
-use FreeSense\Network\Interfaces\InterfaceBinding;
+use FreeSense\Network\Interfaces\ApplianceTopology;
 use FreeSense\System\Admin\AdminAccessConfig;
 use FreeSense\System\CommandOutput;
 use RuntimeException;
@@ -28,7 +29,10 @@ final readonly class FallbackFirewall {
 	 */
 	public function __construct(private string $directory, private ?Closure $load = null, private ?Closure $inspect = null) {}
 
-	/** Pure: the fallback rules for the saved LAN. Without a usable LAN only loopback passes. */
+	/**
+	 * Pure: the fallback rules for the saved management interface (the LAN, or the only interface). A single-interface appliance
+	 * passes its allowed networks only (ManagementSources). Without a usable interface only loopback passes.
+	 */
 	public static function rules(?DOMDocument $doc, bool $ownTraffic = false): string {
 		$text = "block drop log all\npass quick on lo0 all\n"
 			// Nothing can be forwarded while everything inbound is blocked.
@@ -37,27 +41,37 @@ final readonly class FallbackFirewall {
 			return $text;
 		}
 		try {
-			$lan = InterfaceBinding::forRole($doc, 'lan');
-			[$address] = $lan->configuredStaticIpv4();
-			$network = $lan->configuredIpv4Network();
-			$ports = [WebUiSettings::resolve($doc)->port, (int)AdminAccessConfig::stored($doc)['sshport']];
+			$topology = ApplianceTopology::of($doc);
+			$interface = $topology->management($doc);
+			if (trim($interface->field('ipaddr') ?? '') === 'dhcp') {
+				$to = "({$interface->device})";
+				$network = "({$interface->device}:network)";
+			} else {
+				[$to] = $interface->configuredStaticIpv4();
+				$network = $interface->configuredIpv4Network();
+			}
+			$from = $topology->single ? ManagementSources::of($doc) : [$network];
+			$ports = [WebUiSettings::resolve($doc, static fn(): ?string => null)->port, (int)AdminAccessConfig::stored($doc)['sshport']];
 		} catch (Throwable) {
 			return $text;
 		}
 		foreach (array_unique($ports) as $port) {
-			$text .= "pass in quick on {$lan->device} inet proto tcp from $network to $address port = $port keep state label \"fs:fallback\"\n";
+			foreach ($from as $source) {
+				$text .= "pass in quick on {$interface->device} inet proto tcp from $source to $to port = $port keep state label \"fs:fallback\"\n";
+			}
 		}
 		return $text;
 	}
 
-	public function activate(ConfigurationStore $store, bool $ownTraffic = false): void {
+	/** @param bool $closed loopback only: no interface name can be trusted to pass management */
+	public function activate(ConfigurationStore $store, bool $ownTraffic = false, bool $closed = false): void {
 		try {
 			$doc = $store->document();
 		} catch (Throwable) {
 			$doc = null;
 		}
 		$this->forget();
-		($this->load ?? self::native(...))(self::rules($doc, $ownTraffic));
+		($this->load ?? self::native(...))(self::rules($closed ? null : $doc, $ownTraffic));
 		$native = ($this->inspect ?? static fn(): array => (new FsFilterRuntime())->inspect())();
 		PrivateFile::replace($this->directory . '/' . self::MARKER, json_encode(['native' => $native], JSON_THROW_ON_ERROR));
 	}

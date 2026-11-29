@@ -29,7 +29,7 @@ final class AdministratorAccount {
 		if ($user === null) {
 			return 'missing';
 		}
-		return $user['hash'] === '' ? 'locked' : ($user['disabled'] ? 'disabled' : 'set');
+		return $user['hash'] === '' || $user['hash'] === '*' ? 'locked' : ($user['disabled'] ? 'disabled' : 'set');
 	}
 
 	public static function name(DOMDocument $document, string $uid = '0'): string {

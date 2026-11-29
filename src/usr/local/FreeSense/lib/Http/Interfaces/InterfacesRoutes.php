@@ -26,6 +26,7 @@ final readonly class InterfacesRoutes implements FeatureRoutes {
 			'/assets/interfaces/devices.js' => ManagementRoute::InterfaceDevicesScript,
 			'/assets/interfaces/nic-settings.css' => ManagementRoute::NicSettingsStyles,
 			'/assets/interfaces/interface-ipv6.js' => ManagementRoute::InterfaceIpv6Script,
+			'/assets/interfaces/interface-link.js' => ManagementRoute::InterfaceLinkScript,
 			'/api/v1/interfaces/wan' => ManagementRoute::WanSettings,
 			InterfaceGroupForm::PAGE => ManagementRoute::Shell,
 			InterfaceGroupForm::PAGE . '/edit' => ManagementRoute::Shell,
@@ -53,6 +54,7 @@ final readonly class InterfacesRoutes implements FeatureRoutes {
 			[ManagementRoute::NicSettingsStyles, 'www/assets/interfaces/nic-settings.css', 'text/css'],
 			[ManagementRoute::InterfaceDevicesScript, 'www/assets/interfaces/devices.js', 'text/javascript'],
 			[ManagementRoute::InterfaceIpv6Script, 'www/assets/interfaces/interface-ipv6.js', 'text/javascript'],
+			[ManagementRoute::InterfaceLinkScript, 'www/assets/interfaces/interface-link.js', 'text/javascript'],
 		];
 	}
 
@@ -66,7 +68,7 @@ final readonly class InterfacesRoutes implements FeatureRoutes {
 			[ApiPermission::StaticIpv6Settings, ManagementRoute::StaticIpv6Settings],
 			[ApiPermission::NicSettings, ManagementRoute::NicSettings, ManagementRoute::NicSettingsAdapter, ManagementRoute::NicSettingsProfile],
 			[null, ManagementRoute::NicSettingsScript, ManagementRoute::NicSettingsStyles, ManagementRoute::InterfaceGroupsScript,
-				ManagementRoute::InterfaceIpv6Script, ManagementRoute::InterfaceDevicesScript],
+				ManagementRoute::InterfaceIpv6Script, ManagementRoute::InterfaceLinkScript, ManagementRoute::InterfaceDevicesScript],
 		];
 	}
 

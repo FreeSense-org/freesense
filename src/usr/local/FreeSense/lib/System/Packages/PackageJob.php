@@ -13,27 +13,37 @@ use RuntimeException;
  * The one background package operation: pkg runs under daemon(8) with its output in a log file, so the browser polls instead of
  * holding a request open. One job at a time: while the child lives it holds the lock on its pid file (daemon -p), and a launch
  * lock serializes two requests that try to start at once. The script is fixed text; the pkg argument vector arrives as
- * positional parameters, never inside the script. The last line of the log records the exit status.
+ * positional parameters, never inside the script. The last line of the log records pkg's exit status; the lines before it name
+ * the package's services that did not start.
  */
 final readonly class PackageJob {
 	public const string DIRECTORY = '/var/db/freesense/packages';
 	public const string DAEMON = '/usr/sbin/daemon';
 	public const string MARKER = 'FS-JOB-EXIT ';
+	public const string SERVICE_MARKER = 'FS-JOB-SERVICE-FAILED ';
 	public const int CHUNK = 65536;
 	/**
 	 * $0 is the package. pkg ends every process its install scripts leave running, so after a successful run the services the
-	 * package names in share/FreeSense/package-services/<package> are started here (a disabled one stays stopped).
+	 * package names in share/FreeSense/package-services/<package> are started here (a disabled one stays stopped). One that is not
+	 * disabled and does not start is reported; pkg's own exit status is kept, because the package is installed all the same.
 	 */
 	private const string SCRIPT = <<<'SH'
 		"$@"
 		code=$?
+		failed=
 		list=/usr/local/share/FreeSense/package-services/$0
 		if [ "$code" = 0 ] && [ -n "$0" ] && [ -f "$list" ]; then
 			while read -r name; do
 				case $name in ''|*[!A-Za-z0-9_-]*) continue ;; esac
-				/usr/sbin/service "$name" status </dev/null >/dev/null 2>&1 || /usr/sbin/service "$name" start </dev/null
+				/usr/sbin/service "$name" status </dev/null >/dev/null 2>&1 && continue
+				/usr/sbin/service "$name" start </dev/null && continue
+				if [ -e "/usr/local/etc/rc.d/$name" ] || [ -e "/etc/rc.d/$name" ]; then
+					/usr/sbin/service "$name" enabled </dev/null >/dev/null 2>&1 || continue
+				fi
+				failed="$failed $name"
 			done < "$list"
 		fi
+		for name in $failed; do echo "FS-JOB-SERVICE-FAILED $name"; done
 		echo "FS-JOB-EXIT $code"
 		SH;
 
@@ -84,18 +94,28 @@ final readonly class PackageJob {
 		}
 	}
 
-	/** @return array{state:string,job:?array<string,mixed>,exitCode:?int} state is idle, running, succeeded, failed or interrupted */
+	/**
+	 * state is idle, running, succeeded, service_failed (pkg succeeded, a service of the package did not start), failed or
+	 * interrupted.
+	 * @return array{state:string,job:?array<string,mixed>,exitCode:?int,services:list<string>}
+	 */
 	public function status(): array {
 		$raw = is_file($this->directory . '/job.json') ? file_get_contents($this->directory . '/job.json', length: 4097) : false;
 		$job = is_string($raw) && strlen($raw) <= 4096 ? json_decode($raw, true) : null;
 		if (!is_array($job) || !is_string($job['id'] ?? null)) {
-			return ['state' => 'idle', 'job' => null, 'exitCode' => null];
+			return ['state' => 'idle', 'job' => null, 'exitCode' => null, 'services' => []];
 		}
 		if ($this->running()) {
-			return ['state' => 'running', 'job' => $job, 'exitCode' => null];
+			return ['state' => 'running', 'job' => $job, 'exitCode' => null, 'services' => []];
 		}
-		$code = $this->finished();
-		return ['state' => $code === null ? 'interrupted' : ($code === 0 ? 'succeeded' : 'failed'), 'job' => $job, 'exitCode' => $code];
+		$end = $this->finished();
+		$state = match (true) {
+			$end === null => 'interrupted',
+			$end['code'] !== 0 => 'failed',
+			$end['services'] !== [] => 'service_failed',
+			default => 'succeeded',
+		};
+		return ['state' => $state, 'job' => $job, 'exitCode' => $end['code'] ?? null, 'services' => $end['services'] ?? []];
 	}
 
 	/**
@@ -118,7 +138,7 @@ final readonly class PackageJob {
 			$offset += strlen($bytes);
 			// pkg redraws progress with carriage returns; the browser gets lines, printable text only.
 			$text = (string)preg_replace('/[^\x09\x0A\x20-\x7E]/', '', str_replace(["\r\n", "\r"], "\n", $bytes));
-			$text = str_replace(self::MARKER, 'exit status ', $text);
+			$text = str_replace([self::SERVICE_MARKER, self::MARKER], ['service did not start: ', 'exit status '], $text);
 		}
 		return ['text' => $text, 'offset' => $offset, 'size' => $size];
 	}
@@ -150,8 +170,11 @@ final readonly class PackageJob {
 		}
 	}
 
-	/** The exit status the job wrote as the last line, or null when it left none. */
-	private function finished(): ?int {
+	/**
+	 * The exit status the job wrote as the last line and the services it named right before it, or null when it left none.
+	 * @return array{code:int,services:list<string>}|null
+	 */
+	private function finished(): ?array {
 		$path = $this->directory . '/job.log';
 		clearstatcache(true, $path);
 		if (!is_file($path)) {
@@ -163,11 +186,16 @@ final readonly class PackageJob {
 			return null;
 		}
 		try {
-			fseek($file, max(0, $size - 128));
-			$tail = (string)fread($file, 128);
+			fseek($file, max(0, $size - 2048));
+			$tail = (string)fread($file, 2048);
 		} finally {
 			fclose($file);
 		}
-		return preg_match('/' . preg_quote(self::MARKER, '/') . '(\d{1,3})\s*\z/', $tail, $found) === 1 ? (int)$found[1] : null;
+		$service = preg_quote(self::SERVICE_MARKER, '/') . '[A-Za-z0-9_-]+\\n';
+		if (preg_match('/((?:' . $service . ')*)' . preg_quote(self::MARKER, '/') . '(\d{1,3})\s*\z/', $tail, $found) !== 1) {
+			return null;
+		}
+		preg_match_all('/' . preg_quote(self::SERVICE_MARKER, '/') . '([A-Za-z0-9_-]+)/', $found[1], $services);
+		return ['code' => (int)$found[2], 'services' => $services[1]];
 	}
 }

@@ -1,12 +1,15 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 import {diagnosticPage, node, sortableHeaders} from '../shared/diagnostic-filters.js';
-import {badge, emptyState, iconLink, toolbar as bar} from '../shared/ui.js';
+import {asIconButton, badge, emptyState, errorOutput, iconLink, rowActions, toolbar as bar, toolbarFill} from '../shared/ui.js';
+import {registerForm} from '../shared/commands.js';
+import {notify} from '../shared/notify.js';
+import {rowCommand} from '../shared/settings-form.js';
 
 const stateBadge = state => badge(labels[state] ?? state, {active: 'pass', expired: 'neutral', declined: 'block', reclaimed: 'neutral', released: 'neutral'}[state] ?? 'neutral');
 
 const route = '/status/dhcp-leases';
 const time = value => new Date(value * 1000).toLocaleString();
-const columns = [['address','IP address'], ['mac','MAC address'], ['hostname','Hostname'], ['reserved','Type'],
+const columns = [['interface','Interface'], ['address','IP address'], ['mac','MAC address'], ['hostname','Hostname'], ['reserved','Type'],
 	['state','State'], ['starts','Start'], ['expires','Expires']];
 const collator = new Intl.Collator(undefined, {numeric:true, sensitivity:'base'});
 const labels = {active: 'Active', expired: 'Expired', declined: 'Declined', reclaimed: 'Reclaimed', released: 'Released', unknown: 'Unknown'};
@@ -19,6 +22,25 @@ function pageLink(title, params) {
 }
 
 export async function dhcpLeasesPage(content, api, signal, table) {
+	// One button that runs a lease command after a confirmation, then reads the page again.
+	function leaseForm({operation, descriptor, body, label, question, done, text = false}) {
+		const form = node('form');
+		const submit = node('button', text ? label : 'Delete');
+		submit.type = 'submit';
+		if (text) submit.className = 'btn btn-outline theme-danger';
+		else { submit.setAttribute('aria-label', label); asIconButton(submit, 'delete', 'danger'); }
+		form.append(submit, errorOutput());
+		registerForm(form, {descriptor, signal, computed: Object.fromEntries(Object.entries(body).map(([key, value]) => [key, () => value])),
+			confirmation: () => question,
+			async execute(values) {
+				await api.request(descriptor.path, {method: descriptor.method, command: operation, body: values, signal});
+				if (signal.aborted) return;
+				notify(done);
+				content.replaceChildren();
+				await dhcpLeasesPage(content, api, signal, table);
+			}});
+		return form;
+	}
 	let searchText = '', stateFilter = 'all';
 	const sort = {key:'address', direction:1};
 	const options = {key: 'dhcpLeases', page: route, legend: 'Lease page', loading: 'Reading leases...',
@@ -30,22 +52,44 @@ export async function dhcpLeasesPage(content, api, signal, table) {
 			return;
 		}
 		const canMap = Boolean(registry.operations?.createDhcpMapping);
+		const remove = registry.operations?.deleteDhcpLease;
+		// The 1.2 Wake-on-LAN shortcuts of a lease with a hardware address.
+		const wake = registry.operations?.wakeDevice;
+		const saveDevice = Boolean(registry.operations?.saveWakeDevice);
+		const hasActions = canMap || Boolean(remove) || Boolean(wake) || saveDevice;
 		const rows = data.leases.map(lease => {
-			const row = [lease.address, lease.mac ?? '', lease.hostname ?? '', lease.reserved ? 'Reserved' : 'Dynamic',
+			const row = [(lease.interface ?? '').toUpperCase(), lease.address, lease.mac ?? '', lease.hostname ?? '', lease.reserved ? 'Reserved' : 'Dynamic',
 				stateBadge(lease.state), time(lease.starts), lease.expires === null ? 'Never' : time(lease.expires)];
+			const actions = rowActions();
 			if (canMap) {
 				const action = lease.reserved ? 'Edit static mapping' : 'Add static mapping';
 				const link = lease.reserved || lease.mac ? iconLink(lease.reserved ? 'edit' : 'add', action, '#') : null;
 				if (link) {
-					link.href = '/services/dhcp/lan/mappings/edit?' + new URLSearchParams({[lease.reserved ? 'reservation' : 'lease']:lease.address});
+					link.href = '/services/dhcp/' + (lease.interface ?? 'lan') + '/mappings/edit?' + new URLSearchParams({[lease.reserved ? 'reservation' : 'lease']:lease.address});
 					link.setAttribute('aria-label',action + ' for ' + lease.address);
 					link.title = action + ' for ' + lease.address;
 				}
-				row.push(link ?? '');
+				if (link) actions.append(link);
 			}
+			if (saveDevice && lease.mac && lease.interface) {
+				const link = iconLink('save', 'Add Wake-on-LAN mapping for ' + lease.address, '#');
+				link.href = '/services/wake-on-lan?' + new URLSearchParams({add: '1', interface: lease.interface, mac: lease.mac, descr: lease.hostname ?? ''});
+				link.dataset.page = '';
+				actions.append(link);
+			}
+			if (wake && lease.mac && lease.interface) {
+				actions.append(rowCommand({icon: 'power', label: 'Send Wake-on-LAN packet to ' + lease.address, command: 'wakeDevice', descriptor: wake,
+					values: {interface: lease.interface, mac: lease.mac.toLowerCase()}, api, signal, done: receipt => notify(receipt.message)}));
+			}
+			if (remove) actions.append(leaseForm({operation: 'deleteDhcpLease', descriptor: remove, body: {address: lease.address},
+				label: 'Delete lease ' + lease.address, question: 'Delete the lease of ' + lease.address + '?', done: 'Lease deleted.'}));
+			if (hasActions) row.push(actions);
 			return row;
 		});
 		results.replaceChildren();
+		const clear = registry.operations?.clearDhcpLeases;
+		if (rows.length && clear) results.append(bar(toolbarFill(), leaseForm({operation: 'clearDhcpLeases', descriptor: clear, body: {}, label: 'Clear all leases',
+			question: 'Clear all DHCP leases? Clients ask for a new lease when they renew.', done: 'All leases were removed.', text: true})));
 		if (rows.length) {
 			const toolbar = bar();
 			const search = node('input');
@@ -62,7 +106,7 @@ export async function dhcpLeasesPage(content, api, signal, table) {
 				return item;
 			};
 			toolbar.append(label('Search this page by IP, MAC or hostname', search), label('Lease state', state));
-			const grid = table([...columns.map(([,title]) => title),...(canMap?['Actions']:[])], rows);
+			const grid = table([...columns.map(([,title]) => title),...(hasActions ? ['Actions'] : [])], rows);
 			const body = grid.querySelector('tbody');
 			const entries = Array.from(body.rows).map((row, index) => [data.leases[index], row]);
 			const updateOrder = () => {

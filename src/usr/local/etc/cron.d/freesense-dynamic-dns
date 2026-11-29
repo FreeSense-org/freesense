@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Dynamic DNS and RFC 2136: all clients after startup and once a day (as 1.2), changed addresses and gateways each minute.
+@reboot root /usr/local/sbin/freesense-dynamic-dns update >/dev/null 2>&1
+1 1 * * * root /usr/local/sbin/freesense-dynamic-dns update >/dev/null 2>&1
+* * * * * root /usr/local/sbin/freesense-dynamic-dns watch >/dev/null 2>&1

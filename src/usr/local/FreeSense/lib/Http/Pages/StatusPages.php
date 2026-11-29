@@ -7,12 +7,15 @@ use FreeSense\Auth\ApiPermission;
 use FreeSense\Http\Ntp\NtpStatusPage;
 use FreeSense\Http\PageDefinition;
 use FreeSense\Http\Dns\ResolverStatusPage;
+use FreeSense\Http\Dns\ResolverLogPage;
 
 /* Core pages of the Status menu area. Add a page by appending one PageDefinition; CorePages concatenates the registries. */
 final class StatusPages {
 	/** @return list<PageDefinition> */
 	public static function definitions(): array {
 		return [
+			new PageDefinition('status-queues', \FreeSense\Http\Firewall\QueueStatusPage::PAGE, 'Queues', 'Status', null,
+				ApiPermission::QueueStatus, null, '/assets/status/queues.js', null, \FreeSense\Http\Firewall\QueueStatusPage::class),
 			new PageDefinition('status-restapi', \FreeSense\Http\System\RestApiStatusPage::PAGE, 'REST API', 'Status', null,
 				ApiPermission::RestApiStatus, null, '/assets/status/rest-api.js', \FreeSense\Http\System\RestApiLogForm::class,
 				\FreeSense\Http\System\RestApiStatusPage::class, queryFields: \FreeSense\Http\System\RestApiStatusPage::QUERY),
@@ -22,9 +25,15 @@ final class StatusPages {
 			new PageDefinition('status-ntp', NtpStatusPage::PAGE, 'NTP', 'Status', null,
 				ApiPermission::NtpStatus, null, '/assets/status/ntp.js', null, NtpStatusPage::class,
 				queryFields: ['q' => 'text:64', 'state' => 'enum:all|active|pps|candidate|selected|excess|pool|pending|outlier|falseticker']),
+			new PageDefinition('status-logs-resolver', ResolverLogPage::PAGE, 'DNS Resolver', 'Status', 'System Logs',
+				ApiPermission::ResolverLog, null, '/assets/status/resolver-log.js', null, ResolverLogPage::class,
+				queryFields: ['filter' => 'text:64', 'limit' => 'int:1:2000'], tabGroup: 'status-logs'),
 			new PageDefinition('status-dns-resolver', ResolverStatusPage::PAGE, 'DNS Resolver', 'Status', null,
 				ApiPermission::ResolverStatus, null, '/assets/status/dns-resolver.js', null, ResolverStatusPage::class,
 				queryFields: ['view' => 'enum:speed|stats', 'q' => 'text:255', 'state' => 'enum:all|valid|expired', 'page' => 'int:1:1000']),
+			new PageDefinition('status-upnp', \FreeSense\Http\Upnp\UpnpMappingsForm::PAGE, 'UPnP IGD & PCP', 'Status', null,
+				ApiPermission::UpnpStatus, null, '/assets/status/upnp.js', \FreeSense\Http\Upnp\UpnpMappingsForm::class, \FreeSense\Http\Upnp\UpnpStatusPage::class,
+				queryFields: ['q' => 'text:64', 'proto' => 'enum:all|tcp|udp']),
 		];
 	}
 }

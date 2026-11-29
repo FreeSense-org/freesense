@@ -1,0 +1,34 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\System\LocalAdministrator;
+use FreeSense\System\Upnp\UpnpService;
+use FreeSense\System\StepFailure;
+
+/* UPnP IGD & PCP daemon (miniupnpd) owner entry point. apply: (re)start or stop it from the saved settings (boot and interface changes); stop; status. */
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+$verb = $argv[1] ?? '';
+if ($argc !== 2 || !in_array($verb, ['apply', 'stop', 'status'], true)) {
+	fwrite(STDERR, "Usage: freesense-upnp apply|stop|status\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	$service = new UpnpService();
+	if ($verb === 'status') {
+		$running = $service->running();
+		echo $running ? "UPnP running.\n" : "UPnP stopped.\n";
+		exit($running ? 0 : 1);
+	}
+	if ($verb === 'stop') {
+		$service->stop();
+		exit(0);
+	}
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	echo $service->apply($store->document()), "\n";
+} catch (Throwable $failure) {
+	fwrite(STDERR, ($failure instanceof StepFailure ? $failure->getMessage() : 'Could not reconcile the UPnP service.') . "\n");
+	exit(1);
+}

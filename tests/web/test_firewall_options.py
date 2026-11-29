@@ -21,6 +21,7 @@ def fresh_state():
               "maximumstates": "", "maximumtableentries": "", "maximumfrags": "", "syncookies": "never", "syncookies_start": "", "syncookies_end": "",
               "disablefilter": False, "confirm_disablefilter": False, "aliasesresolveinterval": "", "checkaliasesurlcert": True,
               "statepolicy": "if-bound", "disablereplyto": False, "bypassstaticroutes": False, "no_apipa_block": False, "bogonsinterval": "monthly", "maxmss_enable": False, "maxmss": "", "natreflection": "disable",
+              "disable_auto_floating_states": False, "disablevpnrules": False, "disablenegate": False,
               "enablebinatreflection": False, "enablenatreflectionhelper": False}
     values |= {name + "timeout": "" for name in TIMEOUTS}
     return {"counter": 1, "values": values}
@@ -90,7 +91,7 @@ class FirewallOptionsBrowserTests(AdvancedBrowserCase):
         expect(self.page.get_by_label("Firewall Maximum States", exact=True)).to_have_attribute("placeholder", "204000")
         expect(self.page.get_by_label("TCP first", exact=True)).to_have_attribute("placeholder", "120")
         expect(self.page.get_by_label("Firewall Maximum States", exact=True)).to_have_value("")
-        self.assertEqual(self.page.locator("[name$=timeout], [data-computed$=timeout]").count(), 20)
+        self.assertEqual(self.page.locator("[name$=timeout], [data-computed$=timeout]").count(), 21)  # 20 state timeouts and Reflection Timeout
         self.shot("form")
 
     def test_save_sends_one_command_and_reloads(self):

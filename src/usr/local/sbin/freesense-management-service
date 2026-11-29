@@ -11,14 +11,19 @@ use FreeSense\Management\ServerCertificate;
 use FreeSense\Management\WebUiCertificate;
 use FreeSense\Management\WebUiLifecycle;
 use FreeSense\Management\WebUiSettings;
+use FreeSense\System\CommandOutput;
 use FreeSense\System\LocalAdministrator;
 use FreeSense\System\RestApi\RestApiListenerService;
+use FreeSense\System\SetupGuide\ManagementAddressGuard;
+use FreeSense\System\SupervisedDaemon;
 
 require dirname(__DIR__) . '/FreeSense/autoload.php';
 
-if (!(($argc === 3 && $argv[1] === 'certificate')
+// Present between `boot` and `stop`: only then may an address event restart the listener of a DHCP management interface.
+const STARTED = '/var/run/freesense-management.started';
+if (!(($argc === 3 && in_array($argv[1], ['certificate', 'address'], true))
 	|| ($argc === 2 && in_array($argv[1], ['boot', 'start', 'stop', 'restart', 'status', 'live-start', 'live-stop', 'webui-status'], true)))) {
-	fwrite(STDERR, "Usage: freesense-management-service certificate ADDRESS | boot|start|stop|restart|status|live-start|live-stop|webui-status\n");
+	fwrite(STDERR, "Usage: freesense-management-service certificate ADDRESS | address DEVICE | boot|start|stop|restart|status|live-start|live-stop|webui-status\n");
 	exit(64);
 }
 set_error_handler(static function (int $severity): bool {
@@ -35,6 +40,22 @@ try {
 		echo ServerCertificate::forAddress($keys, $argv[2], true)->fingerprint, "\n";
 		exit(0);
 	}
+	if ($argv[1] === 'address') {
+		// devd: an address appeared. A DHCP management interface follows it with a new listener and certificate.
+		if (!is_file(STARTED)) {
+			exit(0);
+		}
+		$web = WebUiSettings::resolve((new ConfigurationStore($directory))->document());
+		if (!$web->active() || !$web->dynamic || $web->device !== $argv[2] || $web->address === null) {
+			exit(0);
+		}
+		$argv[1] = 'start';
+	}
+	if ($argv[1] === 'boot') {
+		touch(STARTED);
+	} elseif ($argv[1] === 'stop' && is_file(STARTED)) {
+		unlink(STARTED);
+	}
 	$service = new HttpsTransport();
 	if ($argv[1] === 'live-stop') {
 		$service->stopLive();
@@ -47,6 +68,10 @@ try {
 			(new RestApiListenerService())->stop();
 			exit(0);
 		}
+	}
+	if ($argv[1] === 'boot' && (new ManagementAddressGuard($directory))->read() !== null) {
+		// The Setup Guide changed the management address: confirm it in time or the previous one returns.
+		CommandOutput::read(SupervisedDaemon::isolatedArguments(['/usr/sbin/daemon', '-f', '/usr/local/sbin/freesense-setup-guard']));
 	}
 	$permitted = false;
 	try {
@@ -80,6 +105,12 @@ try {
 			} catch (Throwable $failure) {
 				echo 'permit=', $failure instanceof DomainException ? 'unconfirmed' : 'unknown', "\n", "running=no\n";
 			}
+			exit(0);
+		}
+		if ($web->active() && $web->address === null && in_array($argv[1], ['boot', 'restart'], true)) {
+			// No lease yet: the address event starts the listener.
+			$service->stop();
+			echo $web->explain(), "\n";
 			exit(0);
 		}
 		if (!$web->active() && LanManagement::fromDocument($store->document()) === null) {

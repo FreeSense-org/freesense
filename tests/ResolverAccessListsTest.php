@@ -34,9 +34,9 @@ try { AccessLists::change($doc,$before,$first['id'],null); throw new RuntimeExce
 catch (DomainException) {}
 $lines = $manual = $other = [];
 $rules = AccessLists::rules($draft['rows']);
-ResolverAccessPolicy::append($lines,$rules,false,'192.0.2.0/24','2001:db8::/64',true,true);
-ResolverAccessPolicy::append($manual,$rules,true,'192.0.2.0/24','2001:db8::/64',true,true);
-ResolverAccessPolicy::append($other,[],false,'192.0.2.0/25','2001:db8::/64',true,true);
+ResolverAccessPolicy::append($lines,$rules,false,['192.0.2.0/24','2001:db8::/64'],true,true);
+ResolverAccessPolicy::append($manual,$rules,true,['192.0.2.0/24','2001:db8::/64'],true,true);
+ResolverAccessPolicy::append($other,[],false,['192.0.2.0/25','2001:db8::/64'],true,true);
 $legacy =
 	"  access-control: ::1/128 allow\n  access-control: 127.0.0.1/32 allow\n  access-control: 0.0.0.0/0 refuse\n  access-control: ::/0 refuse\n  access-control: 192.0.2.0/24 allow\n  access-control: 2001:db8::/64 allow";
 $context = fn(array $source) => ResolverAccessPolicy::environment(implode("\n",$source));
@@ -44,7 +44,7 @@ requireAcl($context($lines) === ResolverAccessPolicy::environment($legacy) && $c
 	&& $context($other) !== $context($lines),'ACL-only authorization lost binding, mode or existing-generation support.');
 requireAcl(count(array_keys($lines,'  access-control: 192.0.2.0/24 allow',true))===1,'Equal automatic network emitted twice.');
 $broad = [];
-ResolverAccessPolicy::append($broad,['0.0.0.0/0'=>'deny','126.0.0.0/7'=>'allow','::/127'=>'allow_snoop'],true,null,null,true,true);
+ResolverAccessPolicy::append($broad,['0.0.0.0/0'=>'deny','126.0.0.0/7'=>'allow','::/127'=>'allow_snoop'],true,[],true,true);
 requireAcl(in_array('  access-control: 127.0.0.0/8 allow',$broad,true) && in_array('  access-control: ::1/128 allow_snoop',$broad,true),
 	'Manual mode incorrectly overruled the longest explicit prefix covering loopback.');
 $advanced = ResolverOptions::snapshot($doc);

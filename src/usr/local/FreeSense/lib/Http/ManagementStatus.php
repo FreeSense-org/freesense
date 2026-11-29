@@ -16,7 +16,7 @@ final class ManagementStatus {
 	public static function session(ApiIdentity $identity, bool $packages, ?bool $socketAvailable = null, array $servicePages = [],
 		bool $states = false, bool $logs = false, array $packagePages = [], bool $liveLogs = false, bool $gatewayStatus = false,
 			bool $dashboard = false, ?array $browserTitle = null, ?array $account = null, array $pages = [],
-			?MenuFacts $menu = null): ManagementResponse {
+			?MenuFacts $menu = null, ?array $setupGuide = null): ManagementResponse {
 		$data = ['authenticated' => true, 'permissions' => [
 			'interfaces' => $identity->allows(ApiPermission::Interfaces), 'firewall' => $identity->allows(ApiPermission::FirewallRules),
 			'nat' => $identity->allows(ApiPermission::OutboundNat), 'packages' => $packages,
@@ -25,6 +25,11 @@ final class ManagementStatus {
 			'aliases' => $identity->allows(ApiPermission::Aliases), 'aliasEditor' => $identity->allows(ApiPermission::EditAliases),
 			'portForwards' => $identity->allows(ApiPermission::PortForwards), 'portForwardEditor' => $identity->allows(ApiPermission::EditPortForward)]];
 		if ($browserTitle !== null) $data['browserTitle'] = $browserTitle;
+		// An administrator with all pages only: the guide is offered in the menu, and opens at sign-in while it waits.
+		if ($setupGuide !== null) {
+			$data['permissions']['setupGuide'] = true;
+			$data['setupGuide'] = $setupGuide;
+		}
 		if ($account !== null) $data['account'] = $account;
 		if ($account !== null && $identity->allows(ApiPermission::AllApiKeys)) $data['permissions']['allApiKeys'] = true;
 		if ($account !== null && $identity->allows(ApiPermission::OwnApiKeys)) $data['permissions']['ownApiKeys'] = true;
@@ -59,6 +64,8 @@ final class ManagementStatus {
 		if ($identity->allows(ApiPermission::EditNotices)) $data['permissions']['noticesEditor'] = true;
 		if ($identity->allows(ApiPermission::OneToOne)) $data['permissions']['oneToOne'] = true;
 		if ($identity->allows(ApiPermission::EditOneToOne)) $data['permissions']['oneToOneEditor'] = true;
+		if ($identity->allows(ApiPermission::Npt)) $data['permissions']['npt'] = true;
+		if ($identity->allows(ApiPermission::EditNpt)) $data['permissions']['nptEditor'] = true;
 		if ($identity->allows(ApiPermission::EditOutboundMapping)) {
 			$data['permissions']['outboundEditor'] = true;
 		}
@@ -81,6 +88,7 @@ final class ManagementStatus {
 		// Account > Security: every signed-in local account manages its own second factor.
 		if ($identity->session && $identity->localAccount) $data['permissions']['twoFactor'] = true;
 		if ($identity->allows(ApiPermission::DnsAdvanced)) $data['permissions']['dnsAdvanced'] = true;
+		if ($identity->allows(ApiPermission::Backup)) $data['permissions']['backup'] = true;
 		if ($identity->allows(ApiPermission::ConfigurationHistory)) $data['permissions']['configurationHistory'] = true;
 		if ($identity->allows(ApiPermission::RestoreConfigurationHistory) && $identity->allows(ApiPermission::EditUserManager)) {
 			$data['permissions']['configurationImport'] = true;

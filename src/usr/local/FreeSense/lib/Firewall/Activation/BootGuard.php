@@ -6,6 +6,7 @@ namespace FreeSense\Firewall\Activation;
 use Closure;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Config\Import\ImportedConfiguration;
+use FreeSense\Network\Interfaces\ShiftedDeviceNames;
 use FreeSense\Notifications\Notice;
 use FreeSense\Notifications\NoticeInbox;
 use FreeSense\Notifications\Severity;
@@ -18,9 +19,12 @@ use Throwable;
  * the fallback may load: the earlier policy belongs to the replaced configuration and may allow more.
  */
 final readonly class BootGuard {
-	/** @param ?Closure(Notice): void $notify */
+	/**
+	 * @param ?Closure(Notice): void $notify
+	 * @param ?Closure(): ?array $devices the network devices present now (ShiftedDeviceNames::present)
+	 */
 	public function __construct(private ConfigurationStore $store, private PolicyActivation $firewall, private FallbackFirewall $fallback,
-		private ?Closure $notify = null) {}
+		private ?Closure $notify = null, private ?Closure $devices = null) {}
 
 	public static function forStore(ConfigurationStore $store): self {
 		return new self($store, PolicyActivation::forStore($store), new FallbackFirewall($store->directory));
@@ -29,6 +33,24 @@ final readonly class BootGuard {
 	/** @return array{state: 'active'|'restored'|'rebuilt'|'fallback'|'failed', message: string} */
 	public function ensure(): array {
 		$failures = [];
+		// Interface names that may now belong to other cards: no saved or confirmed rule can be trusted to face the right network.
+		$present = ($this->devices ?? ShiftedDeviceNames::present(...))();
+		try {
+			$shifted = $present !== null && ShiftedDeviceNames::affects($this->store->document(), $present);
+		} catch (Throwable) {
+			$shifted = false;
+		}
+		if ($shifted) {
+			try {
+				$this->fallback->activate($this->store, closed: true);
+			} catch (Throwable $error) {
+				$message = 'A network card is missing and the fail-closed firewall could not be loaded: ' . $error->getMessage();
+				$this->notice(Severity::Critical, 'Firewall not loaded', $message);
+				return ['state' => 'failed', 'message' => $message];
+			}
+			$this->notice(Severity::Critical, 'Network card missing: everything blocked', ShiftedDeviceNames::MESSAGE);
+			return ['state' => 'fallback', 'message' => ShiftedDeviceNames::MESSAGE];
+		}
 		// After an import the previously confirmed policy belongs to the replaced configuration: build from the saved one first.
 		if (ImportedConfiguration::rebuildRequested($this->store->directory)) {
 			try {

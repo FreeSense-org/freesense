@@ -9,6 +9,8 @@ use FreeSense\Auth\ApiIdentity;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Firewall\Activation\StoredPolicy;
 use FreeSense\Firewall\GroupLinks;
+use FreeSense\Firewall\Schedules\LocalTime;
+use FreeSense\Firewall\Schedules\Schedules;
 
 /** Project an operator's rule list and merge its replacement under the configuration lock. */
 final class RuleAccess {
@@ -40,6 +42,25 @@ final class RuleAccess {
 			$result['routing_labels'] = (object)$labels;
 		}
 		return $result;
+	}
+
+	/** What the rule list shows of each schedule its visible rules use (1.2): whether it is active now. */
+	public static function schedules(DOMDocument $document, array $rules, ?int $now = null): array {
+		$names = array_filter(array_column($rules, 'sched'));
+		if ($names === []) return [];
+		try {
+			$entries = Schedules::entries($document);
+		} catch (\InvalidArgumentException) {
+			return [];
+		}
+		$local = LocalTime::of($document, $now ?? time());
+		$result = [];
+		foreach (array_unique($names) as $name) {
+			if (isset($entries[$name])) {
+				$result[$name] = ['active' => $entries[$name]->activeAt($local), 'descr' => $entries[$name]->description];
+			}
+		}
+		return ['schedules' => (object)$result];
 	}
 
 	private static function revision(string $revision, ?array $editable): string {

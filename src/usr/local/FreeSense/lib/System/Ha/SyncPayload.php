@@ -11,29 +11,41 @@ use InvalidArgumentException;
 
 /**
  * The only thing the high availability sync puts on the wire: configuration elements of the allowlisted parts of
- * {@see SyncSections}, each as XML text. `build` copies them from the local document; `decode` and `apply` accept them on
- * the receiving node. Decoding refuses an unknown switch, a wrong number of parts, markup other than plain elements
- * of the expected name (no attributes, doctype, entity, comment or processing instruction), and oversized input.
- * Applying replaces only the named elements, keeps the receiver's own administrator unless admin sync is on, and
- * refuses a result without an administrator.
+ * {@see SyncSections}, each as XML text, the certificates they refer to, and the switches the sender holds back.
+ * `build` copies them from the local document; `decode` and `apply` accept them on the receiving node. Decoding refuses an
+ * unknown switch, a wrong number of parts, markup other than plain elements of the expected name (no doctype, entity,
+ * comment or processing instruction; attributes only on firewall rules, whose fields they are), and oversized input.
+ * Applying replaces only the named elements, keeps what {@see NodeLocalSettings} says stays on the receiver, keeps the
+ * receiver's own administrator unless admin sync is on, and refuses a result without an administrator.
  */
 final readonly class SyncPayload {
 	public const int VERSION = 1;
-	/** Total XML text. The JSON form must fit the command's field limit (see HaSyncForm::PAYLOAD_BYTES). */
+	/** Total XML text. The JSON form must fit the command's field limit (see HaSyncService::PAYLOAD_BYTES). */
 	public const int MAX_BYTES = 1000000;
 	public const int MAX_NODES = 200000;
 	public const int MAX_DEPTH = 24;
+	private const int MAX_CERTIFICATES = 1000;
 
-	/** @param array<string,list<string>> $sections switch => one XML text per part, in the catalogue's part order */
-	private function __construct(public array $sections, public bool $adminSync, private SyncSections $catalogue) {}
+	/**
+	 * @param array<string,list<string>> $sections switch => one XML text per part, in the catalogue's part order
+	 * @param list<string> $held switches the sender holds back because it has not applied them itself
+	 * @param list<string> $certificates XML text of the certificates the sections refer to ({@see ReferencedCertificates})
+	 */
+	private function __construct(public array $sections, public bool $adminSync, private SyncSections $catalogue, public array $held = [],
+		public array $certificates = []) {}
 
-	/** @param list<string> $flags the enabled switches of the sender */
-	public static function build(DOMDocument $source, array $flags, bool $adminSync, ?SyncSections $catalogue = null): self {
+	/**
+	 * @param list<string> $flags the enabled switches of the sender
+	 * @param list<string> $held enabled switches not to send now
+	 */
+	public static function build(DOMDocument $source, array $flags, bool $adminSync, ?SyncSections $catalogue = null, array $held = []): self {
 		$catalogue ??= SyncSections::standard();
+		$flags = self::selected($flags);
+		$held = array_values(array_intersect($flags, $held));
 		$path = new DOMXPath($source);
 		$sections = [];
-		foreach ($flags as $flag) {
-			$section = $catalogue->built()[$flag] ?? null;
+		foreach (array_diff($flags, $held) as $flag) {
+			$section = $catalogue->find($flag);
 			if ($section === null) {
 				continue;
 			}
@@ -51,21 +63,40 @@ final readonly class SyncPayload {
 						}
 						$node = self::asSecondary($node);
 					}
+					if ($tag === 'rule_separators') {
+						$firewall = $path->query("/*/*[local-name()='firewall']")->item(0);
+						$node = NodeLocalSettings::sharedSeparators($node, $firewall instanceof DOMElement ? $firewall : null);
+					} elseif ($parent === '' && NodeLocalSettings::applies($tag)) {
+						$node = NodeLocalSettings::shared($node);
+					}
 					$xml .= $source->saveXML($node);
 				}
 				$texts[] = $xml;
 			}
 			$sections[$flag] = $texts;
 		}
-		$payload = new self($sections, $adminSync, $catalogue);
+		$payload = new self($sections, $adminSync, $catalogue, $held, ReferencedCertificates::collect($source, array_keys($sections)));
 		// The sender checks its own payload the way the receiver will, so a refusal shows here first.
 		self::decode($payload->toArray(), $catalogue);
 		return $payload;
 	}
 
-	/** @return array{version:int,adminsync:bool,sections:array<string,list<string>>} */
+	/**
+	 * The switches that are sent for the enabled ones: as pinned, OpenVPN always takes the certificates with it.
+	 * @param list<string> $flags
+	 * @return list<string>
+	 */
+	public static function selected(array $flags): array {
+		if (in_array('synchronizeopenvpn', $flags, true) && !in_array('synchronizecerts', $flags, true)) {
+			$flags[] = 'synchronizecerts';
+		}
+		return $flags;
+	}
+
+	/** @return array<string,mixed> */
 	public function toArray(): array {
-		return ['version' => self::VERSION, 'adminsync' => $this->adminSync, 'sections' => $this->sections];
+		return ['version' => self::VERSION, 'adminsync' => $this->adminSync, 'sections' => $this->sections]
+			+ ($this->held === [] ? [] : ['held' => $this->held]) + ($this->certificates === [] ? [] : ['certificates' => $this->certificates]);
 	}
 
 	/** The wire form: ASCII JSON, so one field of the management command carries it. */
@@ -84,15 +115,15 @@ final readonly class SyncPayload {
 	 */
 	public static function decode(array $data, ?SyncSections $catalogue = null): self {
 		$catalogue ??= SyncSections::standard();
-		if (array_diff_key($data, ['version' => 0, 'adminsync' => 0, 'sections' => 0]) !== [] || ($data['version'] ?? null) !== self::VERSION
-			|| !is_bool($data['adminsync'] ?? null) || !is_array($data['sections'] ?? null)) {
+		if (array_diff_key($data, ['version' => 0, 'adminsync' => 0, 'sections' => 0, 'held' => 0, 'certificates' => 0]) !== []
+			|| ($data['version'] ?? null) !== self::VERSION || !is_bool($data['adminsync'] ?? null) || !is_array($data['sections'] ?? null)) {
 			throw new InvalidArgumentException('The synchronization data is not in the expected format.');
 		}
 		$sections = [];
 		$bytes = 0;
 		$nodes = 0;
 		foreach ($data['sections'] as $flag => $texts) {
-			$section = is_string($flag) ? ($catalogue->built()[$flag] ?? null) : null;
+			$section = is_string($flag) ? $catalogue->find($flag) : null;
 			if ($section === null) {
 				throw new InvalidArgumentException('The synchronization data names a section that is not accepted.');
 			}
@@ -114,7 +145,22 @@ final readonly class SyncPayload {
 			}
 			$sections[$flag] = $texts;
 		}
-		return new self($sections, $data['adminsync'], $catalogue);
+		$held = $data['held'] ?? [];
+		if (!is_array($held) || !array_is_list($held) || !array_all($held, static fn(mixed $flag): bool => is_string($flag)
+			&& $catalogue->find($flag) !== null && !isset($sections[$flag]))) {
+			throw new InvalidArgumentException('The synchronization data names a section that is not accepted.');
+		}
+		$certificates = $data['certificates'] ?? [];
+		if (!is_array($certificates) || !array_is_list($certificates) || count($certificates) > self::MAX_CERTIFICATES) {
+			throw new InvalidArgumentException('The synchronization data does not match the section layout.');
+		}
+		foreach ($certificates as $text) {
+			if (!is_string($text) || ($bytes += strlen($text)) > self::MAX_BYTES) {
+				throw new InvalidArgumentException('The synchronization data is too large.');
+			}
+			self::parse($text, self::certificateTag($text));
+		}
+		return new self($sections, $data['adminsync'], $catalogue, array_values(array_unique($held)), $certificates);
 	}
 
 	/**
@@ -125,7 +171,7 @@ final readonly class SyncPayload {
 	public function apply(DOMDocument $target): array {
 		$applied = [];
 		foreach ($this->sections as $flag => $texts) {
-			$section = $this->catalogue->built()[$flag];
+			$section = $this->catalogue->find($flag);
 			foreach ($section->parts as $index => [$parent, $tag]) {
 				$elements = self::parse($texts[$index], $tag);
 				$holder = self::holder($target, $parent);
@@ -145,12 +191,23 @@ final readonly class SyncPayload {
 						}
 					}
 				}
+				if ($parent === '' && NodeLocalSettings::applies($tag)) {
+					$merged = NodeLocalSettings::merge($target, self::children($holder, $tag)[0] ?? null, $elements[0] ?? null);
+					$nodes = $merged === null ? [] : [$merged];
+				} else {
+					$nodes = [...$kept, ...array_map(static fn(DOMElement $element): DOMNode => $target->importNode($element, true), $elements)];
+				}
 				$anchor = self::replaceChildren($holder, $tag);
-				foreach ([...$kept, ...array_map(static fn(DOMElement $element): DOMNode => $target->importNode($element, true), $elements)] as $node) {
+				foreach ($nodes as $node) {
 					$anchor === null ? $holder->appendChild($node) : $holder->insertBefore($node, $anchor);
 				}
 			}
 			$applied[] = $flag;
+		}
+		foreach ($this->certificates as $text) {
+			foreach (self::parse($text, self::certificateTag($text)) as $record) {
+				ReferencedCertificates::put($target, $record);
+			}
 		}
 		if (in_array('synchronizeusers', $applied, true)) {
 			$users = (new DOMXPath($target))->query("/*/*[local-name()='system']/*[local-name()='user'][uid='0']");
@@ -159,6 +216,15 @@ final readonly class SyncPayload {
 			}
 		}
 		return $applied;
+	}
+
+	private static function certificateTag(string $text): string {
+		foreach (ReferencedCertificates::TAGS as $tag) {
+			if (str_starts_with($text, "<$tag>")) {
+				return $tag;
+			}
+		}
+		throw new InvalidArgumentException('The synchronization data holds an element that is not accepted.');
 	}
 
 	private static function text(DOMNode $node, string $name): string {
@@ -263,8 +329,9 @@ final readonly class SyncPayload {
 			$elements[] = $child;
 		}
 		$count = 0;
-		$check = static function (DOMElement $element, int $depth) use (&$check, &$count): void {
-			if ($depth > self::MAX_DEPTH || $element->hasAttributes() || $element->namespaceURI !== null || ++$count > self::MAX_NODES) {
+		$check = static function (DOMElement $element, int $depth) use (&$check, &$count, $tag): void {
+			$fields = $tag === 'firewall' && $depth === 2 && $element->tagName === 'rule' && self::plainAttributes($element);
+			if ($depth > self::MAX_DEPTH || ($element->hasAttributes() && !$fields) || $element->namespaceURI !== null || ++$count > self::MAX_NODES) {
 				throw new InvalidArgumentException('The synchronization data holds markup that is not accepted.');
 			}
 			foreach ($element->childNodes as $child) {
@@ -279,5 +346,14 @@ final readonly class SyncPayload {
 			$check($element, 1);
 		}
 		return $elements;
+	}
+
+	private static function plainAttributes(DOMElement $element): bool {
+		foreach ($element->attributes as $attribute) {
+			if ($attribute->namespaceURI !== null || preg_match('/\A[a-z][a-z0-9_]{0,31}\z/', $attribute->nodeName) !== 1) {
+				return false;
+			}
+		}
+		return true;
 	}
 }

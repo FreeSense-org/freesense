@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace FreeSense\Firewall\Aliases;
 
 use FreeSense\Firewall\Activation\StoredPolicy;
+use FreeSense\Firewall\Nat\OneToOneMappings;
 use FreeSense\Firewall\Nat\OutboundMappings;
 use FreeSense\Firewall\Nat\PortForwards;
 use DOMDocument;
@@ -168,6 +169,9 @@ enum AliasCatalog: string {
 		$updated = new AliasGraph($definitions);
 		PortForwards::checkCatalog($doc, $this, $updated);
 		OutboundMappings::checkCatalog($doc, $this, $updated);
+		if ($this === self::Addresses) {
+			OneToOneMappings::checkCatalog($doc, $updated);
+		}
 		if (!$same) {
 			$entry = $doc->createElement($this->value);
 			$entry->appendChild($doc->createElement('name', $name));
@@ -202,6 +206,9 @@ enum AliasCatalog: string {
 		$updated = new AliasGraph($definitions);
 		PortForwards::checkCatalog($doc, $this, $updated);
 		OutboundMappings::checkCatalog($doc, $this, $updated);
+		if ($this === self::Addresses) {
+			OneToOneMappings::checkCatalog($doc, $updated);
+		}
 		$section->removeChild($nodes[$name]);
 		return $this->snapshot(array_diff_key($definitions, $urls));
 	}
