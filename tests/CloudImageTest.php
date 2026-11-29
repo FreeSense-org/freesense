@@ -38,8 +38,9 @@ foreach (['ufs', 'zfs'] as $filesystem) {
 	}
 	$loader = $files['/boot/loader.conf'][1];
 	check(str_contains($loader, 'boot_serial="YES"') && str_contains($loader, 'boot_multicons="YES"') && str_contains($loader, 'comconsole_speed="115200"')
-		&& str_contains($loader, 'init_rc="/usr/local/FreeSense/boot/rc"') && !str_contains($loader, "\nconsole=")
-		&& !str_contains($loader, 'vfs.root.mountfrom'), 'Serial console for both firmware kinds.');
+		&& !str_contains($loader, "\nconsole=") && !str_contains($loader, 'vfs.root.mountfrom'), 'Serial console for both firmware kinds.');
+	check(str_contains($loader, 'boot_mute="NO"') && !str_contains($loader, 'boot_mute="YES"') && !str_contains($loader, 'init_rc=')
+		&& str_contains($loader, 'kern.cam.boot_delay="10000"'), 'A cloud image does not hide its boot, as in 1.2.');
 	check(str_contains($loader, 'zfs_load="YES"') === $zfs, 'The ZFS module loads on ZFS only.');
 	check(str_contains($files['/etc/fstab'][1], "/dev/gpt/rootfs\t/\tufs") === !$zfs && str_contains($files['/etc/fstab'][1], '/dev/gpt/efiboot0')
 		&& !str_contains($files['/etc/fstab'][1], 'swap'), 'The disks are named by label.');

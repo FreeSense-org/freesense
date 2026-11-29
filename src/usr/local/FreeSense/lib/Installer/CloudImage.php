@@ -33,8 +33,10 @@ final class CloudImage {
 		$rc = ['hostname' => self::HOSTNAME] + TargetConfiguration::APPLIANCE_RC + self::RC + ($zfs ? ['zfs_enable' => 'YES'] : []);
 		// As on the installer medium, a disk that boots both ways names no console: the loader refuses the whole list when
 		// one name does not exist under the firmware it runs on.
-		$loader = InstallerMedia::loader('hybrid') + ['beastie_disable' => 'NO', 'init_rc' => '/usr/local/FreeSense/boot/rc']
-			+ ($zfs ? ['zfs_load' => 'YES'] : []);
+		// As in 1.2, a cloud image shows the kernel and rc on the serial line from the first boot: no muted console and no
+		// boot screen, so a provider's console log tells what a machine is doing. The CAM delay waits for slow virtual disks.
+		$loader = ['boot_mute' => 'NO', 'kern.cam.boot_delay' => '10000'] + InstallerMedia::loader('hybrid')
+			+ ['beastie_disable' => 'NO'] + ($zfs ? ['zfs_load' => 'YES'] : []);
 		$fstab = "# Device\tMountpoint\tFStype\tOptions\tDump\tPass#\n"
 			. ($zfs ? '' : "/dev/gpt/rootfs\t/\tufs\trw\t1\t1\n") . "/dev/gpt/efiboot0\t/boot/efi\tmsdosfs\trw\t2\t2\n";
 		return [
