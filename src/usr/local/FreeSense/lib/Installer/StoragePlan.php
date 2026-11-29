@@ -101,8 +101,12 @@ final readonly class StoragePlan {
 	 * @param list<string> $devices
 	 * @return list<InstallStep>
 	 */
-	public static function zfsLayout(string $pool, array $topology, array $devices, string $root): array {
-		$steps = [new InstallStep('Create the ZFS pool', ['zpool', 'create', '-f', '-o', "altroot=$root", '-o', 'autoexpand=on',
+	public static function zfsLayout(string $pool, array $topology, array $devices, string $root, array $poolOptions = []): array {
+		$options = [];
+		foreach ($poolOptions as $option) {
+			array_push($options, '-o', $option);
+		}
+		$steps = [new InstallStep('Create the ZFS pool', ['zpool', 'create', '-f', '-o', "altroot=$root", '-o', 'autoexpand=on', ...$options,
 			'-O', 'compression=lz4', '-O', 'atime=off', '-O', 'mountpoint=none', $pool, ...$topology, ...$devices])];
 		// Same layout as the 1.2 installer: the configuration (cf) and the package state live inside the boot environment,
 		// so switching or rolling back an environment brings its own configuration and package database with it.

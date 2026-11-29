@@ -36,9 +36,11 @@ final class CloudImage {
 		// As in 1.2, a cloud image shows the kernel and rc on the serial line from the first boot: no muted console and no
 		// boot screen, so a provider's console log tells what a machine is doing. The CAM delay waits for slow virtual disks.
 		$loader = ['boot_mute' => 'NO', 'kern.cam.boot_delay' => '10000'] + InstallerMedia::loader('hybrid')
-			+ ['beastie_disable' => 'NO'] + ($zfs ? ['zfs_load' => 'YES'] : []);
+			+ ['beastie_disable' => 'NO']
+			// The pool names its disks by GPT label; as in 1.2 they appear under no second name.
+			+ ($zfs ? ['zfs_load' => 'YES', 'kern.geom.label.disk_ident.enable' => '0', 'kern.geom.label.gptid.enable' => '0'] : []);
 		$fstab = "# Device\tMountpoint\tFStype\tOptions\tDump\tPass#\n"
-			. ($zfs ? '' : "/dev/gpt/rootfs\t/\tufs\trw\t1\t1\n") . "/dev/gpt/efiboot0\t/boot/efi\tmsdosfs\trw\t2\t2\n";
+			. ($zfs ? '' : "/dev/gpt/rootfs\t/\tufs\trw,noatime\t1\t1\n") . "/dev/gpt/efiboot0\t/boot/efi\tmsdosfs\trw\t2\t2\n";
 		return [
 			'/etc/fstab' => [0644, $fstab],
 			'/etc/rc.conf' => [0644, TargetConfiguration::assignments($rc)],
@@ -88,7 +90,7 @@ final class CloudImage {
 			new InstallStep('Create the mount points', ['mkdir', '-p', $root, $esp]),
 		];
 		if ($zfs) {
-			$prepare = [...$prepare, ...StoragePlan::zfsLayout(self::POOL, [], [$partition], $root)];
+			$prepare = [...$prepare, ...StoragePlan::zfsLayout(self::POOL, [], [$partition], $root, ['ashift=12'])];
 		} else {
 			$prepare[] = new InstallStep('Create the root file system', ['newfs', '-U', '-L', 'rootfs', $partition]);
 			$prepare[] = new InstallStep('Mount the root file system', ['mount', $partition, $root]);

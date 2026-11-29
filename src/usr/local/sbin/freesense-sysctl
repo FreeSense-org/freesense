@@ -29,6 +29,10 @@ if (!in_array($verb, ['start', 'status', 'disable-custom', 'enable-custom'], tru
 $directory = getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense';
 try {
 	LocalAdministrator::requireFreeBsd();
+	// The first boot of a cloud image runs this before anything has made the configuration directory.
+	if ($verb === 'start' && !is_dir($directory) && !mkdir($directory, 0700, true) && !is_dir($directory)) {
+		throw new RuntimeException('Cannot create the configuration directory.');
+	}
 	$guard = new TunableBootGuard($directory);
 	switch ($verb) {
 		case 'disable-custom':
@@ -46,7 +50,7 @@ try {
 		default:
 			$store = new ConfigurationStore($directory);
 			try {
-				$doc = $store->document();
+				$doc = is_file("$directory/config.xml") ? $store->document() : ConfigurationDocument::parse(ConfigurationStore::INITIAL_XML);
 			} catch (Throwable) {
 				// No readable configuration yet: the built-in defaults still apply.
 				$doc = ConfigurationDocument::parse(ConfigurationStore::INITIAL_XML);

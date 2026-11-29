@@ -24,7 +24,7 @@ try {
 	}
 	$state = new PrivateServiceState($directory);
 	$server = new ServerService($state);
-	$exit = $state->exclusive(static function () use ($argv, $server): int {
+	$exit = $state->exclusive(static function () use ($argv, $server, $directory): int {
 		if ($argv[1] === 'stop') {
 			$server->stop();
 			echo "DHCPv4 stopped.\n";
