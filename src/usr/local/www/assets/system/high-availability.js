@@ -115,6 +115,7 @@ function statusCard(state, registry, api, signal, ctx) {
 		action('Sync now', 'runHaSync', registry, state, api, signal, refresh, 'Send the selected configuration to the other firewall now? It replaces those sections there.')]) {
 		if (item) bar.append(item);
 	}
+	bar.className = 'd-flex flex-wrap gap-3';
 	panel.append(bar, hint(message('Both actions use the saved settings.')));
 	return panel;
 }

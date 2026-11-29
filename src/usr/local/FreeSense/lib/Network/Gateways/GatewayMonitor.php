@@ -28,11 +28,12 @@ final readonly class GatewayMonitor {
 			$id = $gateway['id'];
 			$builtin = isset($links->defaults[$id]);
 			$disabled = !$gateway['enabled'] || ($gateway['monitor_disabled'] ?? false);
-			$binding = null;
+			$binding = $unresolved = null;
 			if ($gateway['enabled']) {
 				try {
 					$current = $links->gateway($gateway);
-					if ($builtin || $current === ($active['gateways'][$id] ?? null)) $binding = $current;
+					if (DynamicGateway::isDynamic($current) && !DynamicGateway::resolved($current)) $unresolved = $current;
+					elseif ($builtin || $current === ($active['gateways'][$id] ?? null)) $binding = $current;
 				} catch (InvalidArgumentException) {
 					// An assigned interface can be removed while its saved gateway is still under review.
 				}
@@ -45,7 +46,9 @@ final readonly class GatewayMonitor {
 				'force_down'=>$gateway['force_down'] ?? false, 'action_disable'=>$gateway['action_disable'] ?? false,
 				'host_route'=>isset($gateway['monitor']) && !($gateway['dpinger_dont_add_static_route'] ?? false) && !$global['dpinger_dont_add_static_routes'],
 				'kill_states'=>GatewayDownStates::mode($gateway['gw_down_kill_states'] ?? '', $global['gw_down_kill_states']),
-				'verify_default'=>$builtin && $selection[DefaultGatewaySelection::KEYS[str_contains($gateway['address'], ':') ? 6 : 4]] === '',
+				'verify_default'=>$builtin && $gateway['role'] === 'wan' && !($gateway['dynamic'] ?? false)
+					&& $selection[DefaultGatewaySelection::KEYS[str_contains($gateway['address'], ':') ? 6 : 4]] === '',
+				'unresolved'=>$unresolved,
 				'disabled'=>$disabled, 'binding'=>$disabled ? null : $binding, 'historyBinding'=>$binding,
 			];
 		}
@@ -101,15 +104,20 @@ final readonly class GatewayMonitor {
 	/** Stable selectors for the archive. A disabled monitor retains its approved history with a gap. */
 	public function historyInputs(DOMDocument $doc, int $now): array {
 		$inputs = $this->boundReadings($doc,$now);
-		foreach ($inputs as &$input) unset($input['health'],$input['detail']);
+		foreach ($inputs as &$input) unset($input['health'],$input['detail'],$input['awaiting']);
 		return $inputs;
 	}
 
 	/** An unmonitored gateway qualifies only when monitoring was explicitly disabled on its confirmed binding. */
-	public function groupInputs(DOMDocument $doc, int $now, bool $withSource = false, bool $detailed = false): array {
+	/**
+	 * With `$awaiting`, a monitored gateway the monitor has not reported on yet (after boot, or a new next hop) has the
+	 * health `pending` instead of `unavailable`, for firewall rules, which must not leave by the default route meanwhile.
+	 */
+	public function groupInputs(DOMDocument $doc, int $now, bool $withSource = false, bool $detailed = false, bool $awaiting = false): array {
 		$result = [];
 		foreach ($this->boundReadings($doc,$now) as $id=>$input) {
-			$result[$id] = ['binding'=>$input['binding'],'health'=>$input['health']];
+			$pending = $awaiting && $input['awaiting'] && in_array($input['health'],['unavailable','warning'],true);
+			$result[$id] = ['binding'=>$input['binding'],'health'=>$pending ? 'pending' : $input['health']];
 			if ($withSource) $result[$id]['source'] = $input['source'];
 			if ($detailed) $result[$id]['detail'] = $input['detail'];
 		}
@@ -133,13 +141,16 @@ final readonly class GatewayMonitor {
 				default=>'The gateway observer is unavailable.',
 			};
 			$inputs[$id] = ['name'=>$target['name'],'binding'=>$key,'source'=>null,'metrics'=>null,
-				'health'=>$target['disabled'] ? 'unmonitored' : 'unavailable','detail'=>[
+				'health'=>$target['disabled'] ? 'unmonitored' : 'unavailable',
+				'awaiting'=>!$target['disabled'] && $heartbeat['state'] === 'absent','detail'=>[
 					'name'=>$target['name'],'description'=>$target['description'],'state'=>$state,'reason'=>$reason,'sampled_at'=>null,
 				]];
 			if ($target['disabled'] || $entry === null) continue;
 			$detail = &$inputs[$id]['detail'];
 			$detail['state'] = 'unavailable';
 			$detail['reason'] = 'The observation differs from the approved gateway or source.';
+			// A measurement of the former next hop says nothing about this one: the monitor restarts its probe.
+			$inputs[$id]['awaiting'] = $heartbeat['state'] === 'fresh' && ($entry['key'] ?? null) !== $key;
 			if (($entry['key'] ?? null) !== $key || !is_string($entry['source'] ?? null)) continue;
 			$source = $entry['source'];
 			if (!GatewaySource::acceptsSource($link,$source)) continue;
@@ -155,6 +166,7 @@ final readonly class GatewayMonitor {
 			$detail['state'] = $metrics['state'];
 			$detail['reason'] = $metrics['reason'];
 			$inputs[$id]['health'] = $metrics['health'];
+			$inputs[$id]['awaiting'] = $metrics['state'] === 'pending';
 			if ($metrics['loss_percent'] !== null) $inputs[$id]['metrics'] = [$metrics['latency_ms'],$metrics['deviation_ms'],$metrics['loss_percent']];
 		}
 		foreach ($inputs as $id=>&$input) {
@@ -193,7 +205,8 @@ final readonly class GatewayMonitor {
 			} elseif ($target['action_disable'] && in_array($metrics['state'],['down','degraded'],true)) {
 				$metrics['reason'] .= ' No action is taken on this gateway.';
 			}
-			unset($target['disabled'], $target['binding'], $target['historyBinding'], $target['settings'], $target['host_route'], $target['kill_states'], $target['verify_default']);
+			unset($target['disabled'], $target['binding'], $target['historyBinding'], $target['settings'], $target['host_route'], $target['kill_states'], $target['verify_default'],
+				$target['unresolved']);
 			$rows[] = $target + $metrics;
 		}
 		return ['gateways'=>$rows,'sampled_at'=>$time];

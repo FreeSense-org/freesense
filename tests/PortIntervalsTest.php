@@ -10,7 +10,7 @@ if (PortIntervals::resolve($members, 'tcp', $lookup)->bounds !== [[1,1], [80,90]
 	|| PortIntervals::resolve(['dual', '53:55'], 'udp', $lookup)->bounds !== [[53,55]]) {
 	throw new RuntimeException('Port interval union broadened a gap or resolved the wrong service.');
 }
-foreach ([[], ['0'], ['65536'], ['1:0'], ['5:3'], ['8:80:81'], ['web'], ['x y'], [1], array_fill(0, 513, '3')] as $bad) {
+foreach ([[], ['0'], ['65536'], ['1:0'], ['5:3'], ['8:80:81'], ['web'], ['x y'], [1], array_fill(0, 20001, '3')] as $bad) {
 	try {
 		PortIntervals::resolve($bad, 'udp', $lookup);
 		throw new RuntimeException('Malformed or unavailable port admitted.');

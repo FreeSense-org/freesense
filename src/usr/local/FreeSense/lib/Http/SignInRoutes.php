@@ -7,6 +7,8 @@ use FreeSense\Auth\Accounts\BcryptHasher;
 use FreeSense\Auth\{LoginThrottle,PasswordSignIn,SessionKeys,SignInRefused};
 use FreeSense\Auth\Servers\{AuthServers,ConfiguredCaRefids,ExternalAuthCache,ExternalAuthenticator,WebGuiAuthSettings};
 use FreeSense\Config\ConfigurationStore;
+use FreeSense\Auth\TwoFactor\ClockStatus;
+use FreeSense\System\Ssh\SshTwoFactorService;
 
 /**
  * POST /api/v1/auth/login is the only unauthenticated write. It needs the matching Origin and the registered
@@ -26,17 +28,21 @@ final readonly class SignInRoutes {
 			'login' => ['path' => self::LOGIN, 'method' => 'POST', 'encoding' => 'json', 'fields' => [
 				'username' => ['type' => 'string', 'required' => true, 'label' => 'User name', 'minBytes' => 1, 'maxBytes' => PasswordSignIn::MAX_USER],
 				'password' => ['type' => 'string', 'required' => true, 'label' => 'Password', 'minBytes' => 1,
-					'maxBytes' => PasswordSignIn::MAX_PASSWORD, 'sensitive' => true]]],
+					'maxBytes' => PasswordSignIn::MAX_PASSWORD, 'sensitive' => true],
+				'code' => ['type' => 'string', 'required' => false, 'label' => 'Verification code', 'maxBytes' => PasswordSignIn::MAX_CODE, 'sensitive' => true]]],
 			'logout' => ['path' => self::LOGOUT, 'method' => 'POST', 'encoding' => 'json', 'fields' => []],
 		];
 	}
 
-	private function service(): PasswordSignIn {
-		$directory = $this->store->directory;
+	/** The sign-in service of the appliance, for the sign-in routes and for commands that ask for the password again. */
+	public static function passwordSignIn(ConfigurationStore $store): PasswordSignIn {
+		$directory = $store->directory;
 		$log = static function (string $line): void { syslog(LOG_AUTH | LOG_NOTICE, $line); };
-		$idle = WebGuiAuthSettings::read($this->store->document())->idleSeconds();
-		return new PasswordSignIn($this->store, new BcryptHasher(), new LoginThrottle($directory), new SessionKeys($directory, SessionKeys::LIFETIME, $idle),
-			$log, ExternalAuthenticator::standard($log, new ExternalAuthCache($directory)), new AuthServers(new ConfiguredCaRefids()));
+		$idle = WebGuiAuthSettings::read($store->document())->idleSeconds();
+		return new PasswordSignIn($store, new BcryptHasher(), new LoginThrottle($directory), new SessionKeys($directory, SessionKeys::LIFETIME, $idle),
+			$log, ExternalAuthenticator::standard($log, new ExternalAuthCache($directory)), new AuthServers(new ConfiguredCaRefids()),
+			// A completed enrolment reaches SSH; a failure is logged and shown by SshTwoFactorService.
+			shell: static function () use ($store): void { SshTwoFactorService::standard()?->tryApply($store); });
 	}
 
 	/**
@@ -57,7 +63,9 @@ final readonly class SignInRoutes {
 		$schema = self::descriptors()['login'];
 		$values = FormInput::read($server, $schema);
 		try {
-			$session = $this->service()->login($values['username'], $values['password'], self::clientAddress($server), time());
+			$session = self::passwordSignIn($this->store)->login($values['username'], $values['password'], self::clientAddress($server), time(), $values['code'] ?? '');
+			// Only after a correct password: an authenticator code depends on the appliance's clock.
+			if (isset($session['enrolment'])) $session['enrolment']['clockSynchronised'] = (new ClockStatus())->synchronised();
 		} catch (SignInRefused $refused) {
 			return ManagementResponse::error($refused->status, $refused->reason, $refused->getMessage());
 		}
@@ -67,7 +75,7 @@ final readonly class SignInRoutes {
 	public function logout(array $server): ManagementResponse {
 		FormInput::requireCommand($server, 'logout', $this->origin);
 		FormInput::read($server, ['encoding' => 'json', 'fields' => []]);
-		return new ManagementResponse(200, ['data' => ['revoked' => $this->service()->logout($server['HTTP_AUTHORIZATION'] ?? '')]]);
+		return new ManagementResponse(200, ['data' => ['revoked' => self::passwordSignIn($this->store)->logout($server['HTTP_AUTHORIZATION'] ?? '')]]);
 	}
 
 	/** The idle timeout of a session key, checked for every authenticated request. */

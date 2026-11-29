@@ -71,7 +71,7 @@ final class ConsoleDashboard {
 			}
 			$lines[] = 'M  Next menu page';
 		}
-		$lines[] = 'N  Network details   B  Boot history   R  Refresh';
+		$lines[] = 'N  Network details   B  Boot history   R  Refresh' . (($snapshot['twoFactor'] ?? false) ? '   T  2FA off' : '');
 		$lines = array_map(static fn(string $line): string => substr(self::plain($line), 0, $width - 1), $lines);
 		$lines[0] = "\033[1;36m" . $lines[0] . "\033[0m";
 		return "\033[H\033[2J" . implode("\n", $lines) . "\n\nfreesense> ";

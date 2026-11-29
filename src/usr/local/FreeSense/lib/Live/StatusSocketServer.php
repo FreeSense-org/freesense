@@ -5,7 +5,6 @@ namespace FreeSense\Live;
 
 use Closure;
 use DOMDocument;
-use DOMXPath;
 use FreeSense\Auth\ApiIdentity;
 use FreeSense\Auth\ApiPermission;
 use RuntimeException;
@@ -42,8 +41,8 @@ final readonly class StatusSocketServer {
 	}
 
 	private static function permitted(DOMDocument $document, string $binding, int $now): bool {
-		return (new DOMXPath($document))->evaluate('boolean(/freesense/restapi/enable)')
-			&& ApiIdentity::resume($document, $binding, $now)?->allows(ApiPermission::Interfaces) === true;
+		$identity = ApiIdentity::resume($document, $binding, $now);
+		return $identity !== null && $identity->admitted($document) && $identity->allows(ApiPermission::Interfaces);
 	}
 
 	/** @param list<string> $wanted The types some writable peer subscribed to. */

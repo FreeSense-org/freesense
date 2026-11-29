@@ -5,7 +5,9 @@ namespace FreeSense\Network\Routing;
 
 use FreeSense\Network\Dhcp6\Dhcp6ClientSettings;
 use FreeSense\Network\Dhcp6\Dhcp6Lease;
+use FreeSense\Network\Gateways\DynamicGateway;
 use FreeSense\Network\Gateways\DynamicGatewaySettings;
+use FreeSense\Network\Interfaces\WanLease;
 use FreeSense\Network\Interfaces\InterfaceBinding;
 use FreeSense\Network\Interfaces\LanAddress;
 use FreeSense\Network\Interfaces\StaticIpv6;
@@ -19,10 +21,11 @@ use InvalidArgumentException;
 
 /** Derived static networks and default route owners used when reviewing additional routes. */
 final readonly class RoutingLinks {
-	private function __construct(public array $links, public array $defaults, private array $localAddresses) {}
+	private function __construct(public array $links, public array $defaults, private array $localAddresses,
+		private array $dynamic = []) {}
 
 	public static function fromDocument(DOMDocument $doc, ?Dhcp6Lease $leases = null): self {
-		$links = $defaults = [];
+		$links = $defaults = $dynamic = [];
 		$static6 = StaticIpv6::fromDocument($doc);
 		$dynamic6 = $static6 === null ? self::dynamicIpv6($doc, $leases ?? new Dhcp6Lease()) : [];
 		foreach (InterfaceBinding::selectableBindings($doc) as $role=>$binding) {
@@ -42,11 +45,19 @@ final readonly class RoutingLinks {
 			if (is_string($primary6) && $binding->field('subnetv6') === '64' && IpLiteral::parse("$primary6/64")?->isRoutedHost64()) {
 				$links[$role][6] = self::link($role, $binding->device, inet_ntop(inet_pton($primary6)), 64, StaticIpv6::network($primary6));
 			}
+			$mode = $binding->field('ipaddr');
+			if ($mode === 'dhcp') {
+				[$dynamic[$role . '4'], $defaults[$role . '4']] = self::dhcpIpv4($doc, $role, $binding->device);
+			}
 			$ppp = self::pppIpv4($doc, $role, $binding);
 			if ($ppp !== null) {
 				// A PPP interface (D4): its point-to-point link and its dynamic gateway (1.2 "WAN_PPPOE", "OPT1_L2TP", ...) come from mpd5.
 				$links[$role][4] = $ppp['link'];
 				$defaults[$role . '4'] = $ppp['gateway'];
+				$dynamic[$role . '4'] = ['gateway' => $ppp['link']['peer']] + array_diff_key($ppp['link'], ['peer' => true, 'network' => true]);
+			} elseif (in_array($mode, PppLink::MODES, true)) {
+				// The link is down: the gateway keeps its identity so that saved routes, groups and rules stay valid.
+				[$dynamic[$role . '4'], $defaults[$role . '4']] = self::absentIpv4($doc, $role, $binding->device, $mode);
 			}
 			if (isset($dynamic6[$role])) {
 				// A DHCPv6/SLAAC interface: its link and its system gateway (1.2 "WAN_DHCP6", "OPT1_SLAAC", ...) come from the client.
@@ -72,7 +83,28 @@ final readonly class RoutingLinks {
 		}
 		$local = array_column(VirtualIps::entries($doc), 'address');
 		foreach ($links as $families) foreach ($families as $link) $local[] = $link['primary'];
-		return new self($links, $defaults, array_values(array_unique($local)));
+		foreach ($dynamic as $link) if (DynamicGateway::resolved($link)) $local[] = $link['primary'];
+		return new self($links, $defaults, array_values(array_unique($local)), $dynamic);
+	}
+
+	/** @return array{0:array,1:array} the binding and gateway row of a dynamic IPv4 interface without a next hop */
+	private static function absentIpv4(DOMDocument $doc, string $role, string $device, string $mode): array {
+		$name = DynamicGateway::ipv4Name($doc, $role, $mode);
+		return [DynamicGateway::unresolved($role, $device, 4),
+			['id' => $role . '4', 'enabled' => true, 'role' => $role, 'address' => '0.0.0.0', 'name' => $name, 'dynamic' => true]
+				+ DynamicGatewaySettings::read($doc, $name) + ['description' => 'Interface ' . $name . ' Gateway']];
+	}
+
+	/** The dynamic gateway of a DHCP interface (1.2 "WAN_DHCP"): the router of its current lease. */
+	private static function dhcpIpv4(DOMDocument $doc, string $role, string $device): array {
+		[$link, $row] = self::absentIpv4($doc, $role, $device, 'dhcp');
+		$lease = WanLease::current($device);
+		if ($lease !== null) {
+			$link = ['gateway' => $lease['gateway'], 'role' => $role, 'device' => $device, 'primary' => $lease['address'],
+				'prefix' => $lease['prefix'], 'dynamic' => true];
+			$row['address'] = $lease['gateway'];
+		}
+		return [$link, $row];
 	}
 
 	/**
@@ -148,7 +180,7 @@ final readonly class RoutingLinks {
 	}
 
 	public function context(): array {
-		return [$this->links,$this->defaults,$this->localAddresses];
+		return [$this->links,$this->defaults,$this->localAddresses,...($this->dynamic ? [$this->dynamic] : [])];
 	}
 
 	public function roles(): array {
@@ -158,6 +190,9 @@ final readonly class RoutingLinks {
 	}
 
 	public function gateway(array $row): array {
+		// A built-in dynamic IPv4 gateway: whatever the interface client provides now, possibly nothing.
+		$id = $row['id'] ?? '';
+		if (($row['dynamic'] ?? false) === true && isset($this->dynamic[$id])) return $this->dynamic[$id];
 		$address = $row['address'];
 		$ip = IpLiteral::parse($address);
 		$family = $ip->version();

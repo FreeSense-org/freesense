@@ -68,7 +68,7 @@ try {
 	// 1. The rendered files: own directives first, the system file included last, nothing else.
 	$default = SshdConfig::render(new SshdSettings(true));
 	sshCheck(str_contains($default, "Port 22\n") && str_contains($default, "AuthenticationMethods any\n") && str_contains($default, "AllowAgentForwarding no\n")
-		&& str_contains($default, "PermitRootLogin yes\n") && str_ends_with($default, "Include /etc/ssh/sshd_config\n"), 'Default sshd configuration');
+		&& str_contains($default, "PermitRootLogin yes\n") && str_ends_with($default, "Include /etc/ssh/sshd_config\nInclude /etc/ssh/sshd_config.freesense_totp\n"), 'Default sshd configuration');
 	$keyOnly = SshdConfig::render(new SshdSettings(true, 2222, SshdSettings::KEY_ONLY, true));
 	sshCheck(str_contains($keyOnly, "Port 2222\n") && str_contains($keyOnly, "PasswordAuthentication no\n") && str_contains($keyOnly, "KbdInteractiveAuthentication no\n")
 		&& str_contains($keyOnly, "AuthenticationMethods publickey\n") && str_contains($keyOnly, "PermitRootLogin prohibit-password\n")
@@ -227,4 +227,13 @@ try {
 	}
 	rmdir($root);
 }
+// The physical console keeps the serial speed the loader used for this start, which carries Serial Speed of Admin Access.
+{
+	$speed = \FreeSense\System\Ssh\SerialConsoleSettings::bootSpeed(...);
+	if ($speed("57600\n") !== '57600' || $speed('') !== '115200' || $speed('junk') !== '115200'
+		|| !str_contains((string)file_get_contents(dirname(__DIR__) . '/src/usr/local/sbin/freesense-console'), "SerialConsoleSettings::bootSpeed(CommandOutput::read(['/bin/kenv', '-q', 'comconsole_speed'], 64)->stdout)")) {
+		throw new RuntimeException('The serial console speed is not followed.');
+	}
+}
+
 echo "Secure shell rendering, validation, apply and rollback, login protection, serial console drop-in and applier order passed.\n";

@@ -11,7 +11,7 @@ use RuntimeException;
 
 /** Run the fixed pfctl writes (reads come from the typed PfFacts). A test supplies the closure `fn(list<string> $argv, int $maxBytes): CommandOutput`. */
 final readonly class Pfctl {
-	public const int MAX_BYTES = 1048576;
+	public const int MAX_BYTES = 8388608;
 
 	public function __construct(private ?Closure $run = null) {}
 

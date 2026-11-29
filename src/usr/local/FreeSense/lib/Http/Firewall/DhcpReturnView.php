@@ -6,7 +6,6 @@ namespace FreeSense\Http\Firewall;
 use FreeSense\Http\FormError;
 use Closure;
 use DOMDocument;
-use DOMXPath;
 use FreeSense\Auth\ApiIdentity;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Firewall\IngressLinks;
@@ -27,7 +26,7 @@ final class DhcpReturnView {
 		}
 		$authorize = static function (DOMDocument $locked) use ($user): void {
 			$current = ApiIdentity::resume($locked, $user->credentialBinding(), time());
-			if (!(new DOMXPath($locked))->evaluate('boolean(/freesense/restapi/enable)') || $current === null
+			if ($current === null || !$current->admitted($locked)
 				|| $current->ruleRoles(false) !== $user->ruleRoles(false) || $current->ruleRoles(true) !== $user->ruleRoles(true)
 				|| !self::eligible($locked, $current)) {
 				throw new FormError(403, 'forbidden', 'Access or the WAN assignment changed. Refresh before continuing.');

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace FreeSense\Installer;
 
+use FreeSense\Config\Import\ImportedConfiguration;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -17,7 +18,8 @@ final readonly class TargetConfiguration {
 
 	/** Either settings and an administrator hash (a new installation) or a saved configuration to restore, never both. */
 	public function __construct(private StoragePlan $plan, private ?FirstBootSettings $settings, private ?string $adminHash,
-		private string $firmware = 'uefi', private string $console = 'both', private string $version = '2.0.0-DEVELOPMENT', private ?string $restoreXml = null) {
+		private string $firmware = 'uefi', private string $console = 'both', private string $version = '2.0.0-DEVELOPMENT', private ?string $restoreXml = null,
+		private ?string $restoreOriginal = null) {
 		if ($restoreXml !== null ? ($settings !== null || $adminHash !== null) : ($settings === null || $adminHash === null
 			|| preg_match('/\A\$2[aby]\$(?:0[4-9]|[12][0-9]|3[01])\$[A-Za-z0-9.\/]{53}\z/D', $adminHash) !== 1)) {
 			throw new InvalidArgumentException('Give settings with a bcrypt administrator hash, or a saved configuration alone.');
@@ -37,6 +39,9 @@ final readonly class TargetConfiguration {
 		}
 		$pending = self::CONFIG_DIRECTORY . '/provision-pending';
 		$handoff = $this->restoreXml !== null ? [self::CONFIG_DIRECTORY . '/config.xml' => [0600, $this->restoreXml], self::CONFIG_DIRECTORY . '/restore-pending' => [0600, 'accounts']]
+				+ ($this->restoreOriginal === null ? [] : [self::CONFIG_DIRECTORY . '/' . ImportedConfiguration::ORIGINAL => [0600, $this->restoreOriginal],
+					self::CONFIG_DIRECTORY . '/' . ImportedConfiguration::REBUILD => [0600, "imported
+"]])
 			: [$pending . '/settings' => [0600, $this->settings->toJson()], $pending . '/admin_password_hash' => [0600, $this->adminHash]];
 		return [
 			'/etc/fstab' => [0644, "# Device\tMountpoint\tFStype\tOptions\tDump\tPass#\n" . $this->plan->fstab],

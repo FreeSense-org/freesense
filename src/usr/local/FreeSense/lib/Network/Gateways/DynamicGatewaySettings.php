@@ -27,6 +27,10 @@ final class DynamicGatewaySettings {
 			return [];
 		}
 		$row = [];
+		$weight = XmlFields::child($item, 'weight');
+		if ($weight !== null && preg_match('/\A(?:[2-9]|[12][0-9]|30)\z/D', XmlFields::text($weight)) === 1) {
+			$row['weight'] = (int)XmlFields::text($weight);
+		}
 		foreach (GatewayMonitorSettings::KEYS as $key) {
 			$node = XmlFields::child($item, self::RENAMED[$key] ?? $key);
 			if ($node === null) {
@@ -58,15 +62,17 @@ final class DynamicGatewaySettings {
 	 * Store the validated monitor settings of one dynamic gateway (GatewayMonitorSettings::row output, 2.0 keys).
 	 * @param array<string,mixed> $settings
 	 */
-	public static function save(DOMDocument $doc, string $name, string $role, array $settings, string $description = ''): void {
-		if (!InterfaceBinding::validRole($role) || preg_match('/\A[A-Z0-9]+_(?:DHCP6|SLAAC|6RD|6TO4)\z/D', $name) !== 1) {
+	public static function save(DOMDocument $doc, string $name, string $role, array $settings, string $description = '', int $family = 6): void {
+		$item = self::item($doc, $name);
+		// A new item takes an automatic name; a saved one may carry the operator's.
+		if (!InterfaceBinding::validRole($role) || preg_match('/\A[A-Za-z0-9_]{1,31}\z/D', $name) !== 1
+			|| ($item === null && preg_match('/_(?:DHCP|PPPOE|PPTP|L2TP|PPP|DHCP6|SLAAC|6RD|6TO4)\z/D', $name) !== 1)) {
 			throw new InvalidArgumentException('Invalid dynamic gateway.');
 		}
-		$item = self::item($doc, $name);
 		if ($item === null) {
 			$section = (new DOMXPath($doc))->query('/freesense/gateways')->item(0) ?? $doc->documentElement->appendChild($doc->createElement('gateways'));
 			$item = $section->appendChild($doc->createElement('gateway_item'));
-			foreach (['interface' => $role, 'gateway' => 'dynamic', 'name' => $name, 'ipprotocol' => 'inet6'] as $key => $value) {
+			foreach (['interface' => $role, 'gateway' => 'dynamic', 'name' => $name, 'ipprotocol' => $family === 4 ? 'inet' : 'inet6'] as $key => $value) {
 				$item->appendChild($doc->createElement($key))->appendChild($doc->createTextNode($value));
 			}
 		}

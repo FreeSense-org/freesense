@@ -30,7 +30,8 @@ enum OutboundMappingForm: string implements SystemCommand {
 		if (in_array($draft['mode'], ['automatic', 'hybrid'], true)) {
 			try {
 				$automatic = OutboundNat::resolve($doc, 'automatic', InterfaceBinding::forRole($doc, 'lan'), []);
-				$draft['automatic_mapping'] = $automatic->input();
+				// null: no uplink and no other internal network to translate (a WAN without IPv4).
+				$draft['automatic_mapping'] = $automatic?->input();
 			} catch (InvalidArgumentException) {
 				// Keep the draft editable while an interface assignment is being repaired.
 			}

@@ -15,6 +15,12 @@ final readonly class WanLease {
 		public int $expiresAt) {}
 
 	public static function confirm(string $device, string $address, int $prefix, string $gateway, string $directory = '/var/db'): self {
+		$bytes = self::read($device, $directory);
+		return self::observation($bytes, $device, $address, $prefix, $gateway, time())
+			?? throw new RuntimeException('The current DHCP lease does not confirm the WAN address and gateway.');
+	}
+
+	private static function read(string $device, string $directory): string {
 		if (!InterfaceBinding::validDevice($device)) {
 			throw new RuntimeException('Invalid DHCP lease interface.');
 		}
@@ -44,8 +50,38 @@ final readonly class WanLease {
 		} finally {
 			fclose($stream);
 		}
-		return self::observation($bytes, $device, $address, $prefix, $gateway, time())
-			?? throw new RuntimeException('The current DHCP lease does not confirm the WAN address and gateway.');
+		return $bytes;
+	}
+
+	/**
+	 * The address, prefix and first router of the interface's unexpired lease, for the dynamic IPv4 gateway of a DHCP
+	 * interface. Null without a trusted lease file or a usable router.
+	 * @return ?array{address:string,prefix:int,gateway:string}
+	 */
+	public static function current(string $device, ?string $directory = null, ?int $now = null): ?array {
+		try {
+			$text = self::read($device, $directory ?? (getenv('FREESENSE_DHCP_LEASE_DIR') ?: '/var/db'));
+		} catch (RuntimeException) {
+			return null;
+		}
+		$start = strrpos($text, "lease {\n");
+		$last = $start === false ? '' : substr($text, $start);
+		$field = static fn(string $pattern): string => preg_match('/^  ' . $pattern . ';$/m', $last, $m) === 1 ? $m[1] : '';
+		$address = $field('fixed-address ([0-9.]+)');
+		$mask = ip2long($field('option subnet-mask ([0-9.]+)'));
+		$gateway = $field('option routers ([0-9.]+)(?:,[0-9.]+)*');
+		$end = DateTimeImmutable::createFromFormat('!Y/m/d H:i:s', $field('expire [0-6] (\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d)'),
+			new DateTimeZone('UTC'));
+		foreach ([$address, $gateway] as $host) {
+			if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false || str_starts_with($host, '0.')
+				|| str_starts_with($host, '127.') || str_starts_with($host, '169.254.')) {
+				return null;
+			}
+		}
+		if ($address === $gateway || $mask === false || $end === false || $end->getTimestamp() <= ($now ?? time())) {
+			return null;
+		}
+		return ['address' => $address, 'prefix' => substr_count(decbin($mask), '1'), 'gateway' => $gateway];
 	}
 
 	/** Match the most recent record, retaining its UTC deadline with the confirmed link values. */

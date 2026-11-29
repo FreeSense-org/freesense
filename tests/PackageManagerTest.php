@@ -108,7 +108,8 @@ final class FakePkg {
 
 	private function daemon(array $argv): CommandOutput {
 		pkgCheck($argv[1] === '/usr/sbin/daemon' && $argv[2] === '-p' && $argv[4] === '-o' && $argv[6] === '/bin/sh' && $argv[7] === '-c'
-			&& $argv[8] === '"$@"; echo "FS-JOB-EXIT $?"' && $argv[9] === 'sh' && $argv[10] === PackageCatalog::PKG, 'The job runs the fixed script with pkg as positional parameters.');
+			&& str_starts_with($argv[8], '"$@"') && str_contains($argv[8], 'package-services/$0') && str_ends_with($argv[8], 'echo "FS-JOB-EXIT $code"')
+				&& ($argv[9] === '' || PackageGuard::nameValid($argv[9])) && $argv[10] === PackageCatalog::PKG, 'The job runs the fixed script with pkg as positional parameters.');
 		if ($this->daemonExit !== 0) {
 			return new CommandOutput($this->daemonExit, '');
 		}
@@ -401,6 +402,56 @@ try {
 		&& !$manager->review('remove', 'FreeSense-system', '', $config)['ok']
 		&& !$manager->review('remove', 'lib', '', $config)['ok'], 'Removal: optional and custom packages only, and not when it would take system packages along.');
 	pkgCheck(array_slice($manager->review('remove', 'hello', '', $config)['argv'], 3) === ['delete', '-y', 'hello'], 'Removal runs delete -y with the name as one argument.');
+
+	// pkg marks dependencies, and exits 1 from a dry run that has something to do.
+	$marked = PackagePlan::parse("New packages to be INSTALLED:
+	qemu-guest-agent: 11.1.3_1 [FreeSense-optional] (required by FreeSense-pkg-x)
+");
+	pkgCheck($marked->new === [['name' => 'qemu-guest-agent', 'version' => '11.1.3_1', 'repository' => 'FreeSense-optional']], 'A dependency keeps its repository.');
+	$fake->plans['install -n -r FreeSense-packages FreeSense-pkg-bind'] = [1, "New packages to be INSTALLED:
+	FreeSense-pkg-bind: 9.18 [FreeSense-packages]
+"];
+	pkgCheck($manager->review('install', 'FreeSense-pkg-bind', 'FreeSense-packages', $config)['ok'], 'A dry run with a plan and exit status 1 is accepted.');
+	$fake->plans['install -n -r FreeSense-packages FreeSense-pkg-bind'] = [1, "pkg: No packages available to install
+"];
+	pkgCheck(!$manager->review('install', 'FreeSense-pkg-bind', 'FreeSense-packages', $config)['ok'], 'A failed dry run is refused.');
+
+	// An Optional Package never takes System packages with it, new or at an update; its own programs may change.
+	$fake->plans['install -n -r FreeSense-packages FreeSense-pkg-bind'] = [1, "New packages to be INSTALLED:\n\tFreeSense-pkg-bind: 9.18 [FreeSense-packages]\n\n"
+		. "Installed packages to be UPGRADED:\n\tFreeSense-system: 2.0.0 -> 2.0.1 [FreeSense]\n"];
+	$upgrades = $manager->review('install', 'FreeSense-pkg-bind', 'FreeSense-packages', $config);
+	pkgCheck(!$upgrades['ok'] && str_contains(implode(' ', $upgrades['reasons']), 'part of the FreeSense system'), 'An install upgraded the System: ' . json_encode($upgrades));
+	$guard = new PackageGuard();
+	$change = PackagePlan::parse("Installed packages to be UPGRADED:\n\topenssl: 1 -> 2 [FreeSense]\n\tqemu-guest-agent: 1 -> 2 [FreeSense-optional]\n"
+		. "\tFreeSense-pkg-x: 1 -> 2 [FreeSense-packages]\n\thello: 1 -> 2 [acme]\n");
+	pkgCheck(count($change->changed) === 4 && $guard->systemChanges($change, ['openssl' => '', 'qemu-guest-agent' => 'FreeSense-optional',
+		'FreeSense-pkg-x' => 'FreeSense-packages', 'hello' => 'acme']) === ['It would change openssl, which is part of the FreeSense system. Update the system first.'],
+		'Which changes belong to the System: ' . json_encode($guard->systemChanges($change, [])));
+
+	// The programs installed for an Optional Package go with it: only automatic dependencies of its own repository that nothing else needs.
+	$orphaned = new PackageCatalog(static function (array $argv): CommandOutput {
+		return new CommandOutput(0, $argv[5] === '%n|%a|%R'
+			? "FreeSense-pkg-x|0|FreeSense-optional
+daemon|1|FreeSense-optional
+lib|1|FreeSense-optional
+shared|1|FreeSense-optional
+"
+				. "kept|0|FreeSense-optional
+php86|1|FreeSense
+FreeSense-pkg-y|0|FreeSense-optional
+"
+			: "FreeSense-pkg-x|daemon
+FreeSense-pkg-x|shared
+FreeSense-pkg-x|kept
+FreeSense-pkg-x|php86
+daemon|lib
+FreeSense-pkg-y|shared
+");
+	}, new PackageRepositoryFiles());
+	pkgCheck(!PackageGuard::optional('FreeSense-pkg-bootstrap') && PackageGuard::optional('FreeSense-pkg-x'), 'The pkg bootstrap of the base system is not optional.');
+	pkgCheck($orphaned->orphans('FreeSense-pkg-x') === ['daemon', 'lib'], 'Shared, explicitly installed and System dependencies stay.');
+	pkgCheck((new PackageGuard())->removalRefusals('FreeSense-pkg-x', new PackagePlan(removed: ['FreeSense-pkg-x', 'daemon']),
+		['FreeSense-pkg-x' => 'FreeSense-optional', 'daemon' => 'FreeSense-optional'], [], ['daemon']) === [], 'Orphans may go with their package.');
 	$ranBefore = count($fake->started());
 	foreach ([['install', 'FreeSense-evil', 'acme'], ['remove', 'FreeSense-system', ''], ['install', 'tool', 'ghost']] as [$operation, $name, $repository]) {
 		try {

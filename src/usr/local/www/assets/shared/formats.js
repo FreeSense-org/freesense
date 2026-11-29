@@ -239,7 +239,7 @@ export function validFormat(text, format) {
 		const ip = ipParts(text, 'ipv4', true);
 		return ip?.prefix === 32 && unicastV4(ip.bytes);
 	}
-	if (format === 'routingGatewayRef') return text === 'wan4' || text === 'wan6' || validFormat(text, 'identifier128');
+	if (format === 'routingGatewayRef') return /^(?:wan|lan|opt[1-9][0-9]{0,2})[46]$/.test(text) || validFormat(text, 'identifier128');
 	if (format === 'routingMonitorHost') return text === '' || validFormat(text, 'routingGatewayHost');
 	if (format === 'routingGatewayHost') {
 		if (unicastV4(ipv4Bytes(text))) return true;

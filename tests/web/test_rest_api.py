@@ -1,294 +1,368 @@
-"""System > REST API (Settings, Listeners, Guide, API Explorer, All Keys) in Chromium against a fixture appliance (synthetic data, real PHP command descriptors)."""
+"""System > REST API (Settings, Listeners, All Keys, My API Keys, Guide, API Explorer) and Status > REST API in Chromium against
+the real management router (PHP 8.6 in Docker) on a synthetic configuration (tests/fixtures/rest-api/harness.php). Listener
+processes and the packet filter are not started. Screenshots go to test-lab/api-pages-20261128/web.
+"""
 # Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
-import hashlib
 import json
+import os
+import re
 import subprocess
+import tempfile
 import unittest
-from urllib.parse import parse_qs, urlsplit
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Lock, Thread
 
-from playwright.sync_api import expect
+from playwright.sync_api import expect, sync_playwright
 import ui_helpers  # noqa: F401  (installs the form-grid sweep; see ui_helpers.py)
-from ui_helpers import workspace_mount
+from ui_helpers import signed_in, workspace_mount
 
-from advanced_fixture import STAGE, AdvancedBrowserCase, AdvancedFixture
-
+STAGE = Path(__file__).resolve().parents[2]
+EVIDENCE = Path(__file__).resolve().parents[5] / "test-lab/api-pages-20261128/web"
 SETTINGS = "/system/rest-api/settings"
+LISTENERS = "/system/rest-api/listeners"
 KEYS = "/system/rest-api/keys"
-LEVELS = ["off", "failures", "changes", "all"]
-SECRET = "fixture-credential-9Zq"
+MINE = "/system/rest-api/my-keys"
+STATUS = "/status/rest-api"
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; "
+       "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 
 
-def key_revision(identifier):
-    return hashlib.sha256(identifier.encode()).hexdigest()
+class Harness:
+    def __init__(self):
+        self.process = subprocess.Popen(
+            ["docker", "run", "--rm", "-i", "--pull=never", "--network", "none", "-v", f"{workspace_mount(STAGE.parent)}:/check:ro", "-w", "/check",
+             "php:8.6.0-cli", "php", "/check/freesense/tests/fixtures/rest-api/harness.php"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(Path(tempfile.gettempdir()) / f"rest-api-harness-{os.getpid()}.err", "w"),
+            text=True, encoding="utf-8", bufsize=1)
+        self.lock = Lock()
+
+    def ask(self, payload):
+        with self.lock:
+            self.process.stdin.write(json.dumps(payload) + "\n")
+            self.process.stdin.flush()
+            line = self.process.stdout.readline()
+            if not line.strip():
+                raise RuntimeError("The PHP harness stopped: exit code %s" % self.process.poll())
+            return json.loads(line)
+
+    def close(self):
+        self.process.stdin.close()
+        self.process.wait(timeout=20)
 
 
-def fresh_keys():
-    def row(number, owner, state, readonly, description):
-        identifier = f"{number:012x}"
-        return {"id": identifier, "current": False, "created": 1700000000 + number, "expires": None, "readonly": readonly, "session": False,
-                "state": state, "owner": owner, "restricted": number == 3, "description": description,
-                "scopes": ["Status (read)"] if number == 3 else [], "revision": key_revision(identifier)}
-    return [row(1, "lead", "active", False, "Ansible on mgmt01"), row(2, "ops", "revoked", False, None), row(3, "ops", "active", True, "Monitoring"),
-            row(4, "ops", "expired", False, None)]
+class Appliance(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
 
+    def send(self, status, data, mime, extra=None):
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", CSP)
+        for name, value in (extra or {}).items():
+            self.send_header(name, value)
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
 
-class Fixture(AdvancedFixture):
-    def read(self, path):
-        url = urlsplit(path)
-        s = self.server.state
-        if url.path == "/api/v1" + SETTINGS:
-            return dict(s["settings"]) | {"revision": self.revision, "levels": LEVELS, "limits": {"days": 365, "megabytes": 500}}
-        if url.path == "/api/v1/system/rest-api/listeners":
-            return {"listeners": [{"id": "webui", "name": "WebUI and REST API", "state": "active", "address": "192.168.1.1", "port": 443,
-                                   "url": "https://192.168.1.1/", "source": "192.168.1.0/24", "device": "em1", "note": "The WebUI is enabled."}], "imported": 2}
-        if url.path == "/api/v1/system/rest-api/explorer":
-            return {"base": "/api/v1", "endpoints": [
-                {"id": "system-restapi-settings", "group": "REST API", "method": "GET", "path": "/api/v1" + SETTINGS, "summary": "Settings",
-                 "grant": "system.restapi", "tryable": True, "fields": []},
-                {"id": "secrets", "group": "System", "method": "GET", "path": "/api/v1/system/secrets", "summary": "Secrets", "grant": "system.settings",
-                 "tryable": True, "fields": []},
-                {"id": "saveRestApiSettings", "group": "Commands", "method": "PUT", "path": "/api/v1" + SETTINGS, "summary": "saveRestApiSettings",
-                 "grant": "system.restapi:write", "tryable": False, "fields": [{"name": "log_days", "type": "integer", "required": True}]}]}
-        if url.path == "/api/v1/system/secrets":
-            return {"name": "demo", "password": SECRET, "nested": {"apiToken": SECRET, "id": "abc"}}
-        if url.path == "/api/v1/system/rest-api/keys":
-            query = {k: v[0] for k, v in parse_qs(url.query).items()}
-            s["queries"].append(query)
-            needle = query.get("q", "").lower()
-            rows = [k for k in s["keys"] if (not query.get("state") or k["state"] == query["state"])
-                    and (not query.get("access") or ("ro" if k["readonly"] else "rw") == query["access"])
-                    and (not needle or needle in (k["id"] + " " + k["owner"] + " " + (k["description"] or "")).lower())]
-            return {"page": 1, "pageSize": 20, "total": len(rows), "keys": rows}
-        return None
-
-    def write(self, command, path, body):
-        s = self.server.state
-        if command == "saveRestApiSettings":
-            if body["allowednetworks"] == "nope":
-                self.fail(422, "invalid_fields", "Check the highlighted fields.", {"allowednetworks": '"nope" is not a valid address or network.'})
+    def forward(self):
+        path = self.path.split("?")[0]
+        if path.startswith("/assets/"):
+            file = STAGE / "src/usr/local/www" / path.lstrip("/")
+            if not file.is_file():
+                self.send(404, b"", "text/plain")
                 return
-            s["settings"] = {k: v for k, v in body.items() if k != "revision"}
-            self.ok(dict(s["settings"]) | {"message": "The REST API settings were saved."})
+            kind = {".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".svg": "image/svg+xml"}[file.suffix]
+            self.send(200, file.read_bytes(), kind)
             return
-        ids = [item.split(":")[0] for item in body["keys"]]
-        for item in body["keys"]:
-            identifier, revision = item.split(":")
-            assert revision == key_revision(identifier)
-        if command == "bulkDeleteSystemApiKeys":
-            s["keys"] = [k for k in s["keys"] if k["id"] not in ids]
-            self.ok({"deleted": len(ids), "current": False})
-        else:
-            for k in s["keys"]:
-                if k["id"] in ids and k["state"] != "revoked":
-                    k["state"] = "revoked"
-            self.ok({"revoked": len(ids), "current": False})
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length).decode("utf-8") if length else ""
+        headers = {name: value for name, value in self.headers.items()
+                   if name.lower() in {"authorization", "origin", "x-freesense-command", "content-type"}}
+        self.server.log.append({"method": self.command, "path": self.path, "body": body, "command": headers.get("X-FreeSense-Command")})
+        packet = self.server.harness.ask({"method": self.command, "uri": self.path, "headers": headers, "body": body, "port": self.server.server_port})
+        data = packet["body"].encode() if isinstance(packet["body"], str) else json.dumps(packet["body"]).encode()
+        self.send(packet["status"], data, packet["type"] + ("" if packet["type"] == "application/json" else "; charset=utf-8"), packet["headers"] or {})
+
+    do_GET = do_POST = do_PUT = forward
 
 
-def bulk_descriptors():
-    code = ('require "/check/freesense/src/usr/local/FreeSense/autoload.php"; use FreeSense\\Http\\Accounts\\ApiKeyBulkForm as B; $o=[];'
-            '$o["bulkRevokeSystemApiKeys"]=(new B(true,"revoke"))->schema(); $o["bulkDeleteSystemApiKeys"]=(new B(true,"delete"))->schema(); echo json_encode($o);')
-    out = subprocess.run(["docker", "run", "--rm", "--pull=never", "--network", "none", "-v", f"{workspace_mount(STAGE.parent)}:/check:ro", "-w", "/check",
-                          "php:8.6.0-cli", "php", "-r", code], check=True, capture_output=True, text=True).stdout
-    return json.loads(out)
-
-
-class RestApiBrowserTests(AdvancedBrowserCase):
-    handler = Fixture
-    enums = ["FreeSense\\Http\\System\\RestApiSettingsForm"]
-    pages = {SETTINGS, "/system/rest-api/listeners", "/system/rest-api/guide", "/system/rest-api/explorer", KEYS}
-    commands = {"/api/v1" + SETTINGS: "saveRestApiSettings", "/api/v1" + KEYS + "/bulk-delete": "bulkDeleteSystemApiKeys",
-                "/api/v1" + KEYS + "/bulk-revoke": "bulkRevokeSystemApiKeys"}
-    permissions = {"restApi": True, "allApiKeys": True}
-    name = "rest-api"
-
+class RestApiBrowserTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        super().setUpClass()
-        cls.descriptors.update(bulk_descriptors())
+        cls.harness = Harness()
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), Appliance)
+        cls.server.harness, cls.server.log = cls.harness, []
+        cls.url = f"http://127.0.0.1:{cls.server.server_port}"
+        Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.engine = sync_playwright().start()
+        channel = os.environ.get("FREESENSE_BROWSER_CHANNEL", "chrome" if os.name == "nt" else None)
+        cls.browser = cls.engine.chromium.launch(channel=channel)
+        EVIDENCE.mkdir(parents=True, exist_ok=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.engine.stop()
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.harness.close()
 
     def setUp(self):
-        self.server.state = {"counter": 1, "queries": [], "keys": fresh_keys(),
-                             "settings": {"allowednetworks": "", "log_level": "failures", "log_days": 30, "log_mb": 10}}
-        super().setUp()
+        self.harness.ask({"control": "reset"})
+        self.context = self.browser.new_context(viewport={"width": 1280, "height": 800})
+        self.page = self.context.new_page()
+        self.page.set_default_timeout(15000)
+        self.errors = []
+        self.page.on("pageerror", lambda error: self.errors.append(str(error)))
+        self.page.on("console", lambda m: self.errors.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
+        self.server.log.clear()
 
-    def test_settings_show_the_pinned_fields_and_save(self):
+    def tearDown(self):
+        self.context.close()
+        self.assertEqual([], self.errors)
+
+    def sign_in(self, path, user="admin"):
+        self.page.goto(self.url + path)
+        self.page.get_by_label("User name", exact=True).fill(user)
+        self.page.get_by_label("Password", exact=True).fill("fixture-pass")
+        self.page.get_by_role("button", name="Sign in").click()
+        signed_in(self.page)
+
+    def config(self):
+        return self.harness.ask({"control": "config"})["xml"]
+
+    def puts(self, command):
+        return [item for item in self.server.log if item["command"] == command]
+
+    def theme(self, scheme):
+        self.page.evaluate("scheme => { document.documentElement.dataset.mode = scheme; document.documentElement.dataset.bsTheme = scheme; }", scheme)
+
+    def shots(self, name):
+        for width, height, size in ((1280, 800, "desktop"), (390, 844, "mobile")):
+            self.page.set_viewport_size({"width": width, "height": height})
+            for scheme in ("light", "dark"):
+                self.theme(scheme)
+                self.page.wait_for_timeout(300)
+                self.page.screenshot(path=EVIDENCE / f"{name}-{size}-{scheme}.png", full_page=True)
+                overflow = self.page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
+                self.assertLessEqual(overflow, 1, f"{name} {size} {scheme} scrolls sideways")
+        self.page.set_viewport_size({"width": 1280, "height": 800})
+
+    def test_settings_have_the_pinned_tiles_panels_fields_and_help(self):
         self.sign_in(SETTINGS)
-        expect(self.page.get_by_label("Allowed networks", exact=True)).to_be_visible()
-        expect(self.page.get_by_label("Log", exact=True)).to_have_value("failures")
-        expect(self.page.get_by_label("Keep for (days)", exact=True)).to_have_value("30")
-        expect(self.page.get_by_label("Size limit (MB)", exact=True)).to_have_value("10")
+        expect(self.page.locator("[data-rest-api-tiles] [data-stat-tile]")).to_have_count(5)
+        self.assertEqual(self.page.locator("[data-settings-section] [data-panel-title]").all_text_contents(), ["General", "Access", "Request Log"])
+        names = self.page.locator("#content form [name], #content form [data-computed]").evaluate_all(
+            "items => items.map(item => item.getAttribute('name') || item.dataset.computed).filter(name => name !== 'revision')")
+        self.assertEqual(names, ["enable", "guiapi", "allowednetworks", "allowhttp", "log_level", "log_days", "log_mb"])
+        expect(self.page.get_by_label("Enable", exact=True)).to_be_checked()
+        expect(self.page.get_by_label("WebGUI port", exact=True)).to_be_checked()
+        expect(self.page.get_by_label("Allow HTTP", exact=True)).not_to_be_checked()
+        expect(self.page.get_by_label("Allow HTTP", exact=True)).to_be_enabled()
+        expect(self.page.locator("[data-http-warning]")).to_be_hidden()
+        expect(self.page.get_by_text("Enable the REST API at /api/v1/")).to_be_visible()
+        expect(self.page.get_by_text("Serve the API on the WebGUI port too")).to_be_visible()
+        expect(self.page.get_by_text("Accept API requests over plain HTTP")).to_be_visible()
+        expect(self.page.get_by_text("Clean up", exact=True)).to_be_visible()
+        expect(self.page.get_by_label("Allowed networks", exact=True)).to_have_attribute("placeholder", "192.168.1.0/24 2001:db8::/48")
         self.assertEqual(self.page.get_by_label("Log", exact=True).locator("option").all_text_contents(),
                          ["Nothing", "Failed requests (4xx and 5xx)", "Changes and failed requests", "Every request"])
-        for dropped in ("Enable", "WebGUI port", "Allow HTTP"):
-            expect(self.page.get_by_label(dropped, exact=True)).to_have_count(0)
-        self.assertEqual(self.page.locator("[data-settings-section]").count(), 2)
-        self.page.get_by_label("Allowed networks", exact=True).fill("10.0.0.0/8 2001:db8::/48")
-        self.page.get_by_label("Log", exact=True).select_option("all")
+        expect(self.page.get_by_role("link", name="Request log").first).to_be_visible()
+        expect(self.page.locator("#page-crumb")).to_have_text("System / REST API / Settings")
+        for label in ("Settings", "Listeners", "All Keys", "Guide", "API Explorer"):
+            expect(self.page.locator("[data-page-tabs]").get_by_role("link", name=label, exact=True)).to_be_visible()
+        self.shots("settings")
+
+    def test_settings_save_changes_the_configuration(self):
+        self.sign_in(SETTINGS)
+        self.page.get_by_label("Enable", exact=True).uncheck()
+        self.page.get_by_label("WebGUI port", exact=True).uncheck()
         self.page.get_by_label("Keep for (days)", exact=True).fill("7")
         self.page.get_by_role("button", name="Save", exact=True).click()
-        expect(self.page.locator("#feedback")).to_have_text("The REST API settings were saved.")
-        put = self.server.puts[-1]
-        self.assertEqual((put["command"], put["csrf"]), ("saveRestApiSettings", "fixture-form-token"))
-        self.assertEqual({k: v for k, v in put["body"].items() if k != "revision"},
-                         {"allowednetworks": "10.0.0.0/8 2001:db8::/48", "log_level": "all", "log_days": 7, "log_mb": 10})
-        self.assertEqual(self.server.state["settings"]["log_level"], "all")
-        self.shot("settings")
+        expect(self.page.locator("#feedback")).to_contain_text("REST API settings saved.")
+        xml = self.config()
+        self.assertNotIn("<enable/><allowednetworks>", xml)
+        self.assertIn("<noguiapi/>", xml)
+        self.assertIn("<log_days>7</log_days>", xml)
+        expect(self.page.get_by_label("Enable", exact=True)).not_to_be_checked()
+        expect(self.page.locator("[data-rest-api-tiles]")).to_contain_text("Disabled")
+
+    def test_allow_http_warns_while_ticked_and_saves_both_ways(self):
+        self.sign_in(SETTINGS)
+        warning = self.page.locator("[data-http-warning]")
+        box = self.page.get_by_label("Allow HTTP", exact=True)
+        box.check()
+        expect(warning).to_have_text("The API will be reachable unencrypted on the LAN on port 80: keys and data can be read.")
+        box.uncheck()
+        expect(warning).to_be_hidden()
+        box.check()
+        self.page.get_by_role("button", name="Save", exact=True).click()
+        expect(self.page.locator("#feedback")).to_contain_text("REST API settings saved.")
+        self.assertIn("<httpport>80</httpport>", self.config())
+        expect(self.page.get_by_label("Allow HTTP", exact=True)).to_be_checked()
+        expect(self.page.locator("[data-http-warning]")).to_be_visible()
+        expect(self.page.locator("[data-rest-api-tiles]")).to_contain_text("http(s)://")
+        self.shots("settings-http")
+        self.page.get_by_label("Allow HTTP", exact=True).uncheck()
+        self.page.get_by_role("button", name="Save", exact=True).click()
+        expect(self.page.locator("[data-rest-api-tiles]")).not_to_contain_text("http(s)://")
+        self.assertNotIn("allowhttp", self.config())
+
+    def test_an_imported_allow_http_of_an_https_firewall_stays_off(self):
+        self.harness.ask({"control": "reset", "allowhttp": True})
+        self.assertIn("<allowhttp/>", self.config())
+        self.sign_in(SETTINGS)
+        expect(self.page.get_by_label("Allow HTTP", exact=True)).not_to_be_checked()
+        expect(self.page.locator("[data-http-warning]")).to_be_hidden()
 
     def test_settings_field_error_stays_beside_the_field(self):
         self.sign_in(SETTINGS)
         self.page.get_by_label("Allowed networks", exact=True).fill("nope")
         self.page.get_by_role("button", name="Save", exact=True).click()
         expect(self.page.get_by_text('"nope" is not a valid address or network.')).to_be_visible()
-        self.assertEqual(self.server.state["settings"]["allowednetworks"], "")
 
-    def test_settings_help_is_one_line_or_a_popover(self):
-        self.sign_in(SETTINGS)
-        expect(self.page.get_by_text("Entries older than this are removed.")).to_be_visible()
-        self.assertGreaterEqual(self.page.locator("[data-help-popover]").count(), 2)
-        self.page.locator("[data-field]", has_text="Allowed networks").locator("[data-help-popover]").click()
-        expect(self.page.get_by_text("Empty allows any address that can reach the WebUI.")).to_be_visible()
-
-    def test_read_only_credential_sees_no_form(self):
-        self.server.writable = False
-        self.sign_in(SETTINGS)
-        expect(self.page.get_by_text("Your key does not allow changing the REST API settings.")).to_be_visible()
-        expect(self.page.get_by_role("button", name="Save", exact=True)).to_have_count(0)
-
-    def test_tab_strip_lists_the_six_pages(self):
-        self.sign_in(SETTINGS)
-        for label in ("Settings", "Listeners", "All Keys", "Guide", "API Explorer"):
-            expect(self.page.get_by_role("link", name=label, exact=True).first).to_be_visible()
-        self.page.get_by_role("link", name="Listeners", exact=True).first.click()
-        expect(self.page.locator("[data-rest-api-listeners]")).to_be_visible()
-
-    def test_listeners_are_read_only(self):
-        self.sign_in("/system/rest-api/listeners")
-        panel = self.page.locator("[data-rest-api-listeners]")
-        expect(panel.get_by_text("WebUI and REST API", exact=True)).to_be_visible()
-        expect(panel.get_by_text("Running", exact=True)).to_be_visible()
-        expect(panel.get_by_text("192.168.1.1:443", exact=True)).to_be_visible()
-        expect(panel.get_by_text("192.168.1.0/24", exact=True)).to_be_visible()
-        expect(self.page.get_by_text("2 extra API listeners from the imported configuration are kept but not served.")).to_be_visible()
-        expect(self.page.get_by_role("button", name="Add listener")).to_have_count(0)
-        self.shot("listeners")
-
-    def test_guide_is_an_accordion_of_short_panels(self):
-        self.sign_in("/system/rest-api/guide")
-        panels = self.page.locator("[data-accordion] > details")
-        expect(panels).to_have_count(4)
-        expect(panels.first).to_have_attribute("open", "")
-        answers = self.page.locator("summary", has_text="Answers")
-        answers.click()
-        expect(self.page.get_by_role("cell", name="401", exact=True)).to_be_visible()
-        expect(self.page.get_by_text("fsk_<id>_<secret>", exact=False)).to_be_visible()
-        self.shot("guide")
-
-    def test_explorer_lists_filters_and_tries_a_read(self):
-        self.sign_in("/system/rest-api/explorer")
-        box = self.page.locator("[data-rest-api-explorer]")
-        expect(box.get_by_role("row")).to_have_count(4)
-        expect(box.locator("[data-count]")).to_have_text("3 endpoints")
-        box.get_by_label("Search", exact=True).fill("secrets")
-        expect(box.locator("[data-count]")).to_have_text("1 endpoint")
-        box.get_by_label("Search", exact=True).fill("")
-        box.get_by_label("Method", exact=True).select_option("PUT")
-        expect(box.get_by_role("row")).to_have_count(2)
-        expect(box.get_by_role("button", name="Try it")).to_have_count(0)
-        expect(box.get_by_text("log_days*", exact=True)).to_be_visible()
-        box.get_by_label("Method", exact=True).select_option("")
-        box.get_by_label("Search", exact=True).fill("")
-        box.get_by_role("button", name="Try it /api/v1/system/secrets").click()
-        result = self.page.locator("pre[role=status]")
-        expect(result).to_contain_text('"name": "demo"')
-        expect(result).to_contain_text('"password": "********"')
-        expect(result).to_contain_text('"apiToken": "********"')
-        expect(result).to_contain_text('"id": "abc"')
-        self.assertNotIn(SECRET, result.inner_text())
-        self.assertIn("/api/v1/system/secrets", self.server.reads)
-        self.shot("explorer")
-
-    def open_keys(self):
-        self.sign_in(KEYS)
-        expect(self.page.get_by_role("columnheader", name="Key", exact=True)).to_be_visible()
-
-    def test_keys_search_and_filters_ask_the_server(self):
-        self.open_keys()
-        expect(self.page.locator("tbody tr:visible")).to_have_count(4)
-        self.page.get_by_label("Search key, user or description", exact=True).fill("ansible")
-        expect(self.page.locator("tbody tr:visible")).to_have_count(1)
-        self.assertEqual(self.server.state["queries"][-1].get("q"), "ansible")
-        self.page.get_by_label("Search key, user or description", exact=True).fill("")
-        # The row count is already 1 from the search, so wait for the answer to this filter, with the search cleared.
-        with self.page.expect_response(lambda response: "state=revoked" in response.url and "q=" not in response.url):
-            self.page.get_by_label("Status", exact=True).select_option("revoked")
-        expect(self.page.locator("tbody tr:visible")).to_have_count(1)
-        self.assertEqual(self.server.state["queries"][-1].get("state"), "revoked")
-        self.page.get_by_label("Status", exact=True).select_option("")
-        self.page.get_by_label("Access", exact=True).select_option("ro")
-        expect(self.page.locator("tbody code", has_text="fsk_000000000003")).to_be_visible()
-        expect(self.page.locator("tbody tr:visible")).to_have_count(1)
+    def test_listeners_list_add_edit_disable_and_delete(self):
+        self.sign_in(LISTENERS)
+        rows = self.page.locator("#content tbody tr")
+        expect(rows).to_have_count(2)
+        expect(self.page.locator("#page-crumb")).to_have_text("System / REST API / Listeners")
+        expect(rows.nth(0)).to_contain_text("Address already in use.")
+        expect(rows.nth(0)).to_contain_text("Read-only")
+        expect(rows.nth(0)).to_contain_text("From 203.0.113.0/24")
+        expect(rows.nth(1)).to_contain_text("Disabled")
+        self.shots("listeners")
+        self.page.get_by_label("Access", exact=True).select_option("rw")
+        expect(rows).to_have_count(1)
         self.page.get_by_label("Access", exact=True).select_option("")
-        self.page.get_by_label("Search key, user or description", exact=True).fill("nothing-like-this")
-        expect(self.page.get_by_text("No key matches these filters.")).to_be_visible()
-        expect(self.page.locator("[data-count]")).to_have_text("0 keys")
+        self.page.get_by_role("button", name="Add listener").first.click()
+        dialog = self.page.get_by_role("dialog")
+        expect(dialog.get_by_label("Port", exact=True)).to_have_value("8443")
+        expect(dialog.get_by_label("Read-only", exact=True)).to_be_checked()
+        expect(dialog.get_by_label("Rate limit", exact=True)).to_have_value("10")
+        self.shot_dialog("listener-editor")
+        dialog.get_by_label("Port", exact=True).fill("443")
+        dialog.get_by_role("button", name="Save", exact=True).click()
+        expect(dialog.get_by_text("Port 443 is used by the WebUI or SSH.", exact=False)).to_be_visible()
+        dialog.get_by_label("Port", exact=True).fill("8444")
+        dialog.get_by_label("Description", exact=True).fill("Lab API")
+        dialog.get_by_role("button", name="Save", exact=True).click()
+        expect(rows).to_have_count(3)
+        self.assertIn("<port>8444</port>", self.config())
+        self.page.get_by_role("button", name="Disable Lab API").click()
+        expect(self.page.get_by_role("button", name="Enable Lab API")).to_be_visible()
+        self.page.once("dialog", lambda box: box.accept())
+        self.page.get_by_role("button", name="Delete Lab API").click()
+        expect(rows).to_have_count(2)
+        self.assertNotIn("Lab API", self.config())
 
-    def test_key_details(self):
-        self.open_keys()
-        self.page.get_by_role("button", name="Details of fsk_000000000003").click()
-        details = self.page.locator("[data-key-details]:visible")
-        expect(details).to_contain_text("Monitoring")
-        expect(details).to_contain_text("Status (read)")
-        expect(details).to_contain_text("Read-only")
-        expect(self.page.get_by_role("button", name="Details of fsk_000000000003")).to_have_attribute("aria-expanded", "true")
+    def shot_dialog(self, name):
+        for width, height, size in ((1280, 800, "desktop"), (390, 844, "mobile")):
+            self.page.set_viewport_size({"width": width, "height": height})
+            for scheme in ("light", "dark"):
+                self.theme(scheme)
+                self.page.wait_for_timeout(300)
+                self.page.screenshot(path=EVIDENCE / f"{name}-{size}-{scheme}.png")
+        self.page.set_viewport_size({"width": 1280, "height": 800})
 
-    def test_bulk_delete_with_selection(self):
-        self.open_keys()
-        bar = self.page.locator("[data-bulk-bar]")
-        expect(bar).to_be_hidden()
-        self.page.get_by_label("Select key fsk_000000000002", exact=True).check()
-        self.page.get_by_label("Select key fsk_000000000004", exact=True).check()
-        expect(bar).to_be_visible()
-        expect(bar.get_by_text("2 selected")).to_be_visible()
-        self.page.once("dialog", lambda dialog: dialog.dismiss())
-        bar.get_by_role("button", name="Delete selected").click()
-        self.assertEqual(len(self.server.state["keys"]), 4)
-        self.page.once("dialog", lambda dialog: dialog.accept())
-        bar.get_by_role("button", name="Delete selected").click()
-        expect(self.page.locator("tbody tr:visible")).to_have_count(2)
-        expect(self.page.locator("[role=status]", has_text="2 API keys deleted.")).to_be_visible()
-        put = self.server.puts[-1]
-        self.assertEqual(put["command"], "bulkDeleteSystemApiKeys")
-        self.assertEqual(sorted(put["body"]["keys"]), sorted(f"{i:012x}:{key_revision(f'{i:012x}')}" for i in (2, 4)))
-        self.assertEqual(put["body"]["confirmation"], "delete")
-        self.assertEqual([k["id"] for k in self.server.state["keys"]], ["000000000001", "000000000003"])
-        expect(bar).to_be_hidden()
+    def test_all_keys_list_filters_and_revokes(self):
+        self.sign_in(KEYS)
+        rows = self.page.locator("#content tbody tr")
+        expect(rows).to_have_count(5)
+        self.assertEqual([text for text in self.page.locator("#content thead th").all_text_contents() if text],
+                         ["Key", "User", "Status", "Access", "Created", "Last used", "Actions"])
+        expect(rows.nth(0)).to_contain_text("192.0.2.40")
+        expect(rows.nth(1)).to_contain_text("Scope limited")
+        expect(rows.nth(3)).to_contain_text("User has no REST API access")
+        self.shots("all-keys")
+        self.page.get_by_role("button", name="Select unusable (3)").click()
+        expect(self.page.locator("[data-bulk-bar]")).to_contain_text("3 selected")
+        with self.page.expect_response(lambda response: "state=revoked" in response.url):
+            self.page.get_by_label("Status", exact=True).select_option("revoked")
+        expect(rows).to_have_count(1)
+        self.page.get_by_label("Status", exact=True).select_option("")
+        expect(rows).to_have_count(5)
+        self.page.once("dialog", lambda box: box.accept())
+        self.page.get_by_role("button", name="Revoke fsk_000000000001", exact=True).click()
+        expect(self.page.get_by_role("button", name="Revoke fsk_000000000001", exact=True)).to_have_count(0)
+        self.assertEqual(self.config().count("<revoked>"), 2)
 
-    def test_bulk_revoke_and_select_all(self):
-        self.open_keys()
-        self.page.get_by_label("Select all keys shown", exact=True).check()
-        expect(self.page.locator("[data-bulk-bar]").get_by_text("4 selected")).to_be_visible()
-        self.page.once("dialog", lambda dialog: dialog.accept())
-        self.page.locator("[data-bulk-bar]").get_by_role("button", name="Revoke selected").click()
-        expect(self.page.locator("[role=status]", has_text="4 API keys revoked.")).to_be_visible()
-        self.assertEqual({k["state"] for k in self.server.state["keys"] if k["id"] != "000000000004"}, {"revoked"})
-        self.assertEqual(self.server.puts[-1]["command"], "bulkRevokeSystemApiKeys")
+    def test_create_key_in_one_modal_and_show_it_once(self):
+        self.sign_in(KEYS)
+        self.page.get_by_role("button", name="Create key").click()
+        dialog = self.page.get_by_role("dialog")
+        dialog.get_by_label("Find a local user", exact=True).fill("autom")
+        expect(dialog.get_by_label("Description", exact=True)).to_be_visible()
+        dialog.get_by_label("Description", exact=True).fill("Backup job")
+        dialog.get_by_label("Read-only", exact=True).check()
+        dialog.get_by_label("Only the scopes selected below", exact=True).check()
+        dialog.locator("[data-scope-table] input[type=checkbox]").first.check()
+        self.shot_dialog("create-key")
+        dialog.get_by_role("button", name="Create key", exact=True).click()
+        expect(dialog.get_by_text("Copy this key now.", exact=False)).to_be_visible()
+        expect(dialog.get_by_text("curl -H", exact=False)).to_be_visible()
+        self.assertTrue(re.fullmatch(r"fsk_[0-9a-f]{12}_[A-Za-z0-9_-]{43}", dialog.get_by_label("New API key").input_value()))
+        dialog.get_by_role("button", name="Done, I have copied it").click()
+        expect(self.page.locator("#content tbody tr")).to_have_count(6)
+        self.assertIn("<descr>Backup job</descr>", self.config())
 
-    def test_row_delete_sends_one_key(self):
-        self.open_keys()
-        self.page.once("dialog", lambda dialog: dialog.accept())
-        self.page.get_by_role("button", name="Delete fsk_000000000002", exact=True).click()
-        expect(self.page.locator("tbody tr:visible")).to_have_count(3)
-        put = self.server.puts[-1]
-        self.assertEqual((put["command"], len(put["body"]["keys"])), ("bulkDeleteSystemApiKeys", 1))
-        expect(self.page.get_by_role("button", name="Revoke fsk_000000000002", exact=True)).to_have_count(0)
-        self.shot("keys")
+    def test_empty_lists_and_disabled_warnings(self):
+        self.harness.ask({"control": "reset", "enabled": False, "empty": True})
+        self.sign_in(KEYS)
+        expect(self.page.get_by_text("The REST API is disabled.", exact=False)).to_be_visible()
+        expect(self.page.get_by_text("No API keys yet.")).to_be_visible()
+        self.page.goto(self.url + LISTENERS)
+        expect(self.page.get_by_text("The API is served on the WebGUI port only.")).to_be_visible()
+        expect(self.page.get_by_text("The REST API is disabled, so no listener runs.")).to_be_visible()
+        self.shots("listeners-empty")
 
-    def test_read_only_credential_sees_no_actions(self):
-        self.server.writable = False
-        self.open_keys()
-        expect(self.page.get_by_role("button", name="Delete selected")).to_have_count(0)
-        expect(self.page.get_by_role("button", name="Delete fsk_000000000002", exact=True)).to_have_count(0)
-        expect(self.page.get_by_role("button", name="Details of fsk_000000000002")).to_be_visible()
+    def test_status_page_tiles_chart_log_filters_and_clear(self):
+        self.sign_in(STATUS)
+        expect(self.page.locator("[data-rest-api-tiles] [data-stat-tile]")).to_have_count(5)
+        expect(self.page.locator("[data-rest-api-chart]")).to_be_visible()
+        log = self.page.locator("[data-rest-api-log]")
+        expect(log.locator("[data-count]")).to_have_text("40 entries")
+        expect(log.locator("tbody tr")).to_have_count(25)
+        self.shots("status")
+        with self.page.expect_response(lambda response: "status=failed" in response.url):
+            log.get_by_label("Status", exact=True).select_option("failed")
+        expect(log.locator("[data-count]")).to_have_text("5 entries")
+        self.assertIn("status=failed", self.page.url)
+        log.get_by_label("Status", exact=True).select_option("")
+        log.get_by_label("Search the log").fill("rules monitoring")
+        expect(log.locator("[data-count]")).not_to_have_text("40 entries")
+        log.locator("summary").first.click()
+        expect(log.get_by_text("ansible-httpget").first).to_be_visible()
+        with self.page.expect_download() as download:
+            self.page.get_by_role("button", name="Download").click()
+        self.assertEqual(download.value.suggested_filename, "restapi-log.jsonl")
+        self.page.once("dialog", lambda box: box.accept())
+        self.page.get_by_role("button", name="Clear log").click()
+        expect(self.page.locator("[data-rest-api-log] [data-count]")).to_have_text("0 entries")
+
+    def test_an_account_without_api_access_signs_in_to_its_own_pages_only(self):
+        self.sign_in("/", user="operator")
+        expect(self.page.get_by_role("heading", name="Assigned interfaces")).to_be_visible()
+        hrefs = self.page.locator("nav a[data-page]:not([hidden])").evaluate_all("links => links.map(link => link.pathname)")
+        self.assertFalse([path for path in hrefs if "rest-api" in path or path.startswith("/firewall")], hrefs)
+        for path in (SETTINGS, KEYS, MINE, STATUS):
+            self.page.goto(self.url + path)
+            expect(self.page.locator("#feedback")).not_to_have_text("Loading…")
+            expect(self.page.locator("#content form, #content table")).to_have_count(0)
+
+    def test_my_keys_guide_and_explorer(self):
+        self.sign_in(MINE, user="automation")
+        expect(self.page.locator("#content tbody tr")).to_have_count(2)
+        expect(self.page.get_by_text("A key can do exactly what your account can do in the GUI", exact=False)).to_be_visible()
+        self.shots("my-keys")
+        self.page.goto(self.url + "/system/rest-api/guide")
+        expect(self.page.locator("[data-accordion] > details")).to_have_count(4)
+        self.page.goto(self.url + "/system/rest-api/explorer")
+        expect(self.page.locator("[data-rest-api-explorer]")).to_be_visible()
 
 
 if __name__ == "__main__":

@@ -4,12 +4,10 @@ declare(strict_types=1);
 namespace FreeSense\Live;
 
 use DOMDocument;
-use DOMXPath;
 use FreeSense\Auth\ApiIdentity;
 use FreeSense\Auth\ApiPermission;
 use FreeSense\Management\WebUiResolution;
 use FreeSense\Management\WebUiSettings;
-use FreeSense\Network\Interfaces\LanAddress;
 use InvalidArgumentException;
 
 /** Live statistics on the enabled WebUI listener, for the same credentials and grant as its interface pages. */
@@ -26,8 +24,9 @@ final readonly class WebUiLiveEndpoint implements LiveEndpoint {
 	}
 
 	public function allowsClient(string $peer): bool {
+		// Which networks reach the listener is the packet filter's decision, as for the pages themselves.
 		return filter_var($peer, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false && $peer !== $this->web->address
-			&& LanAddress::isHostOnNetwork($peer, (string)$this->web->client);
+			&& !str_starts_with($peer, '127.') && $peer !== '0.0.0.0';
 	}
 
 	public function liveApproval(): string {
@@ -36,8 +35,8 @@ final readonly class WebUiLiveEndpoint implements LiveEndpoint {
 
 	public function liveAllows(DOMDocument $doc, string $binding, int $now): bool {
 		try {
-			return (new DOMXPath($doc))->evaluate('boolean(/freesense/restapi/enable)')
-				&& ApiIdentity::resume($doc, $binding, $now)?->allows(ApiPermission::Interfaces) === true;
+			$identity = ApiIdentity::resume($doc, $binding, $now);
+			return $identity !== null && $identity->admitted($doc) && $identity->allows(ApiPermission::Interfaces);
 		} catch (InvalidArgumentException) {
 			return false;
 		}

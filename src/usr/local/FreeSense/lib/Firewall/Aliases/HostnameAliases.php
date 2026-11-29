@@ -14,7 +14,7 @@ final readonly class HostnameAliases {
 
 	public static function sources(array $expanded): array {
 		$selected = array_filter($expanded, static fn(array $members): bool => array_any($members, static fn(string $value): bool =>
-			AddressAliases::canonicalLiteral($value) === null));
+			$value !== UrlTables::EXTERNAL && AddressAliases::canonicalLiteral($value) === null));
 		ksort($selected, SORT_STRING);
 		return $selected;
 	}

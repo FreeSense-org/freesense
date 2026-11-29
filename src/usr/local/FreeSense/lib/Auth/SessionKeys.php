@@ -30,8 +30,9 @@ final readonly class SessionKeys {
 	/** @param list<string> $groups names of the groups an external server reported; kept on the key so the grants of the matching remote groups apply */
 	public function mint(DOMDocument $doc, string $username, int $now, array $groups = []): array {
 		$path = new DOMXPath($doc);
-		$api = $path->query('/freesense/restapi')->item(0);
-		if (!$api instanceof DOMElement) throw new RuntimeException('The REST API section is missing.');
+		// Sessions live in the API key list. A configuration without REST API settings gets the section, never its enable switch.
+		$api = $path->query('/freesense/restapi')->item(0) ?? $doc->documentElement?->appendChild($doc->createElement('restapi'));
+		if (!$api instanceof DOMElement) throw new RuntimeException('The REST API section cannot be created.');
 		$gone = [];
 		foreach (iterator_to_array($path->query('apitoken[session]', $api)) as $key) {
 			$expires = $path->evaluate('string(expires)', $key);

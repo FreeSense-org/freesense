@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 from menu_fixture import with_menu
-from ui_helpers import option_text, options_of, pick, value_of, workspace_mount
+from ui_helpers import OPEN_PANELS, option_text, options_of, pick, value_of, workspace_mount
 
 ROOT = Path(__file__).resolve().parents[2]
 POLISH = Path(__file__).resolve().parents[5] / "test-lab/freesense20-ui/base/polish"
@@ -190,6 +190,7 @@ class GeneralSetupBrowserTests(unittest.TestCase):
         self.assertIsNone(pwned)
 
     def open(self, path=PAGE):
+        self.page.add_init_script(OPEN_PANELS)
         self.page.goto(self.url + path)
         self.page.get_by_label("API key", exact=True).fill("fixture-key")
         self.page.get_by_role("button", name="Sign in").click()
@@ -250,7 +251,7 @@ class GeneralSetupBrowserTests(unittest.TestCase):
 
     def test_sections_labels_and_stored_values_follow_the_pinned_page(self):
         self.open()
-        legends = self.page.locator("form fieldset > legend").all_text_contents()
+        legends = self.page.locator("form [data-panel-title]").all_text_contents()
         self.assertEqual([t for t in legends if t in ("System", "DNS Server Settings", "Localization", "webConfigurator")],
                          ["System", "DNS Server Settings", "Localization", "webConfigurator"])
         page = self.page

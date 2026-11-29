@@ -8,7 +8,7 @@ use InvalidArgumentException;
 
 /* Validate every dependency once, then materialize only the tables used by this candidate. */
 final readonly class AliasGraph {
-	public const int MAX_RESOLVED_MEMBERS = 512;
+	public const int MAX_RESOLVED_MEMBERS = 20000;
 
 	public static function validName(string $name): bool {
 		return preg_match('/\A[a-zA-Z0-9_]{1,31}\z/', $name) === 1 && !ctype_digit($name)
@@ -47,6 +47,9 @@ final readonly class AliasGraph {
 		$path[$name] = true;
 		foreach ($this->definitions[$name] as $member) {
 			if ($member[0] === '@') {
+				if (($this->definitions[substr($member, 1)] ?? null) === [UrlTables::EXTERNAL]) {
+					throw new InvalidField('members', 'A URL alias with addresses can only be used directly in a rule.');
+				}
 				$this->visit(substr($member, 1), $path, $complete);
 			}
 		}

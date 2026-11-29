@@ -196,6 +196,11 @@
                         "pageId": null
                     },
                     {
+                        "related": [
+                            "/system/rest-api/listeners",
+                            "/system/rest-api/guide",
+                            "/system/rest-api/explorer"
+                        ],
                         "id": "system-rest-api",
                         "label": "REST API",
                         "icon": "fa-code",
@@ -241,6 +246,11 @@
                             [
                                 "/system/user-manager/authservers",
                                 "authServers",
+                                null
+                            ],
+                            [
+                                "/system/user-manager/two-factor",
+                                "userManager",
                                 null
                             ]
                         ],
@@ -853,11 +863,11 @@
                         "pageId": null
                     },
                     {
+                        "pageId": "status-restapi",
                         "id": "status-rest-api",
                         "label": "REST API",
                         "icon": "fa-code",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     },
                     {
                         "id": "status-services",
@@ -911,11 +921,11 @@
                 "icon": "fa-network-wired",
                 "items": [
                     {
+                        "pageId": "status-carp",
                         "id": "status-carp",
                         "label": "CARP (failover)",
                         "icon": "fa-clone",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     },
                     {
                         "id": "status-dhcp-leases",
@@ -1265,6 +1275,11 @@
                             [
                                 "/diagnostics/configuration-history",
                                 "configurationHistory",
+                                null
+                            ],
+                            [
+                                "/diagnostics/backup/import",
+                                "configurationImport",
                                 null
                             ]
                         ],

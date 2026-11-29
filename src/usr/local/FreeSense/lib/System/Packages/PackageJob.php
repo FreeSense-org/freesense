@@ -20,7 +20,22 @@ final readonly class PackageJob {
 	public const string DAEMON = '/usr/sbin/daemon';
 	public const string MARKER = 'FS-JOB-EXIT ';
 	public const int CHUNK = 65536;
-	private const string SCRIPT = '"$@"; echo "FS-JOB-EXIT $?"';
+	/**
+	 * $0 is the package. pkg ends every process its install scripts leave running, so after a successful run the services the
+	 * package names in share/FreeSense/package-services/<package> are started here (a disabled one stays stopped).
+	 */
+	private const string SCRIPT = <<<'SH'
+		"$@"
+		code=$?
+		list=/usr/local/share/FreeSense/package-services/$0
+		if [ "$code" = 0 ] && [ -n "$0" ] && [ -f "$list" ]; then
+			while read -r name; do
+				case $name in ''|*[!A-Za-z0-9_-]*) continue ;; esac
+				/usr/sbin/service "$name" status </dev/null >/dev/null 2>&1 || /usr/sbin/service "$name" start </dev/null
+			done < "$list"
+		fi
+		echo "FS-JOB-EXIT $code"
+		SH;
 
 	/** @param Closure(list<string>,int,?array<string,string>):CommandOutput $command */
 	public function __construct(private Closure $command, private string $directory = self::DIRECTORY) {}
@@ -54,7 +69,7 @@ final readonly class PackageJob {
 			if (file_put_contents($this->directory . '/job.log', '') === false || file_put_contents($this->directory . '/job.json', $record) === false) {
 				throw new RuntimeException('Cannot record the package job.');
 			}
-			$daemon = [self::DAEMON, '-p', $this->directory . '/job.pid', '-o', $this->directory . '/job.log', '/bin/sh', '-c', self::SCRIPT, 'sh', ...$argv];
+			$daemon = [self::DAEMON, '-p', $this->directory . '/job.pid', '-o', $this->directory . '/job.log', '/bin/sh', '-c', self::SCRIPT, PackageGuard::nameValid($meta['package']) ? $meta['package'] : '', ...$argv];
 			$started = ($this->command)(SupervisedDaemon::isolatedArguments($daemon), 512, PackageCatalog::ENVIRONMENT);
 			for ($i = 0; $started->exitCode === 0 && $i < 40; ++$i) {
 				if ($this->running() || $this->finished() !== null) {

@@ -15,11 +15,12 @@ use InvalidArgumentException;
 final readonly class InterfaceBinding {
 	private function __construct(public string $device, private DOMElement $element) {}
 
+	/** A kernel device an assignment can use; VLAN and QinQ names carry their tags (`vtnet1.10`, `vtnet1.100.200`). */
 	public static function validDevice(string $name): bool {
 		return SnapshotCollector::validDevice($name)
 			&& $name !== 'inet6'
 			// The 1.2 6rd/6to4 tunnel name `<role>_stf` (StfTunnel) is the one interface name without a unit number.
-			&& preg_match('/^(?:[a-z][a-z0-9_]*[0-9]|epair[0-9]+[ab]|(?:wan|lan|opt[1-9][0-9]{0,2})_stf)$/D', $name) === 1
+			&& preg_match('/^(?:[a-z][a-z0-9_]*[0-9](?:\.[0-9]{1,4}){0,2}|epair[0-9]+[ab]|(?:wan|lan|opt[1-9][0-9]{0,2})_stf)$/D', $name) === 1
 			&& preg_match('/^(?:lo|enc|pflog|pfsync|pflow)[0-9]+$/D', $name) !== 1;
 	}
 

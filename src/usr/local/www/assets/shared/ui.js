@@ -2,7 +2,7 @@
 // The one place that knows how the WebUI looks. Pages ask for roles (a field, a secondary button, an error line); this map
 // turns each role into the classes of the active component set. Another look is a different map plus a different theme.css.
 // Pages and shared code never write component class names themselves.
-import {icon, iconForTitle} from './icons.js';
+import {icon, icon as glyph, iconForTitle} from './icons.js';
 import {Dialog, Drawer, Menu, Popover, Tooltip} from './bootstrap.js';
 import {message as translated} from './language.js';
 
@@ -147,6 +147,12 @@ export function repeater(label, {columns = [], addLabel = 'Add', addName = 'Add 
 	if (help) foot.append(hint(help));
 	body.append(head, list, foot);
 	group.append(name, body);
+	// Where the column headings are hidden (narrow screens, theme.css) every cell names itself from data-caption.
+	if (columns.length > 1) new MutationObserver(records => {
+		for (const record of records) for (const row of record.addedNodes) if (row instanceof HTMLElement) {
+			[...row.children].filter(cell => !cell.matches('.fs-actions')).forEach((cell, index) => { if (columns[index]) cell.dataset.caption = columns[index]; });
+		}
+	}).observe(list, {childList: true});
 	return {group, list, foot, add, head, label: name};
 }
 
@@ -298,6 +304,34 @@ export function fieldHelp(row, text, title = '') {
 	return note;
 }
 
+// The button row of a dialog (button-rows rule): one row, right-aligned, Cancel or Close first and the primary action last.
+export function modalFooter(...buttons) {
+	const row = el('div');
+	row.dataset.modalFooter = '';
+	row.append(...buttons);
+	return row;
+}
+
+// Put Cancel before the submit button in the action row of a form that sits in a dialog (settingsForm builds that row).
+export function formCancel(form, close, label = translated('Cancel')) {
+	const cancel = button(label, close);
+	cancel.classList.remove(theme['button.small']); // as high as the submit button beside it
+	form.querySelector('[data-form-actions]').prepend(cancel);
+	return cancel;
+}
+
+// The action row at the end of a hand-built form: Cancel or Back first, the submit button last, then the form's error line.
+export function formActions(...nodes) {
+	const bar = cardFooter();
+	bar.dataset.formActions = '';
+	for (const node of nodes) {
+		if (node instanceof HTMLButtonElement && node.type === 'submit') style(node, 'button');
+		else if (node instanceof HTMLAnchorElement) node.classList.remove(theme['button.small']);
+	}
+	bar.append(...nodes, errorOutput());
+	return bar;
+}
+
 export function actions() {
 	return style(el('div'), 'actions');
 }
@@ -326,6 +360,22 @@ export function tab(title, href) {
 export function markInvalid(field, invalid) {
 	if (invalid) { field.setAttribute('aria-invalid', 'true'); field.classList.add(theme.invalid); }
 	else { field.removeAttribute('aria-invalid'); field.classList.remove(theme.invalid); }
+}
+
+// Tabs between the pages of one feature that the navigation payload does not list as a tab group (Optional Packages, sub pages).
+// `items`: [{title, href, current, icon}]; each link navigates in place and carries its concept icon.
+export function linkTabs(label, items) {
+	const navigation = tabs(label);
+	for (const item of items) {
+		const link = tab(item.title, item.href);
+		link.dataset.page = '';
+		const glyph = icon(item.icon ?? iconForTitle(item.title));
+		glyph.classList.add('fs-tab-icon');
+		link.prepend(glyph);
+		if (item.current) link.setAttribute('aria-current', 'page');
+		navigation.append(link);
+	}
+	return navigation;
 }
 
 // Card pieces of the 1.2 look. The look lives in theme.css on these data attributes; pages pass icon nodes in.
@@ -359,6 +409,27 @@ export function cardFooter() {
 	const footer = el('footer');
 	footer.dataset.cardFooter = '';
 	return footer;
+}
+
+// The page's own buttons and links in the shell header (the pinned page actions). They leave with the page (`signal`).
+export function pageActions(signal, ...nodes) {
+	const holder = el('div');
+	holder.className = 'd-flex flex-wrap align-items-center gap-3';
+	holder.dataset.pageOwnActions = '';
+	holder.append(...nodes);
+	document.querySelector('#workspace [data-page-actions]')?.prepend(holder);
+	signal.addEventListener('abort', () => holder.remove(), {once: true});
+	return holder;
+}
+
+// A link that looks like a header button and navigates in place.
+export function actionLink(label, href, iconName) {
+	const link = el('a');
+	link.className = 'btn-outline theme-secondary btn-sm';
+	link.href = href;
+	link.dataset.page = '';
+	link.append(icon(iconName), ' ' + label);
+	return link;
 }
 
 // A form panel (1.2 look): fieldset with a heading bar (legend), or details with the title as summary when `disclosure`.
@@ -436,7 +507,7 @@ export function card(title, {icon, status} = {}) {
 	panel.dataset.card = '';
 	const header = el('header');
 	header.dataset.cardHeader = '';
-	if (icon) header.append(iconChip(icon));
+	header.append(iconChip(typeof icon === 'string' ? glyph(icon) : icon ?? glyph(iconForTitle(title))));
 	const heading = el('h2', title);
 	header.append(heading);
 	if (status) {

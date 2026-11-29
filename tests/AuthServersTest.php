@@ -730,8 +730,7 @@ try {
 		'<freesense format="2.0"><system><hostname>fw</hostname><user><name>ops</name><scope>user</scope><uid>2000</uid><priv>page-system-restapi-keys</priv><bcrypt-hash>'
 		. $hasher->hash('ops-local-pass') . '</bcrypt-hash></user><webgui><session_timeout>' . $minutes . '</session_timeout></webgui></system><restapi><enable/></restapi></freesense>';
 	$idleStore->save($idleXml('60'));
-	$routes = new SignInRoutes($idleStore, 'http://127.0.0.1');
-	$login = (new ReflectionMethod($routes, 'service'))->invoke($routes);
+	$login = SignInRoutes::passwordSignIn($idleStore);
 	$session = $login->login('ops', 'ops-local-pass', '203.0.113.20', NOW);
 	asCheck($session['idle'] === 3600, 'The sign-in route builds its session keys with the saved idle time.');
 	$header = 'Bearer ' . $session['token'];

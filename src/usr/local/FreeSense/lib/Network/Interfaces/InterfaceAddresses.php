@@ -173,7 +173,7 @@ final readonly class InterfaceAddresses {
 	}
 
 	/** The static WAN gateway owns the default route unless System > Routing selects another default gateway. */
-	private function defaultRoute(DOMXPath $path, string $role, string $device): void {
+	public function defaultRoute(DOMXPath $path, string $role, string $device): void {
 		if ($role !== 'wan') {
 			return;
 		}

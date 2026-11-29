@@ -4,6 +4,7 @@ import unittest
 
 from playwright.sync_api import expect
 import ui_helpers  # noqa: F401  (installs the form-grid sweep; see ui_helpers.py)
+from ui_helpers import OPEN_PANELS
 
 from advanced_fixture import AdvancedBrowserCase, AdvancedFixture
 
@@ -77,6 +78,7 @@ class PerformanceBrowserTests(AdvancedBrowserCase):
     def setUp(self):
         self.server.state = fresh_state()
         super().setUp()
+        self.page.add_init_script(OPEN_PANELS)
 
     def open(self):
         self.sign_in(PAGE)
@@ -85,7 +87,7 @@ class PerformanceBrowserTests(AdvancedBrowserCase):
 
     def test_sections_and_fields_of_bare_metal(self):
         self.open()
-        expect(self.page.locator("legend")).to_have_text(["Packet Processing", "Network Buffers", "Power Savings - Intel Speed Shift / AMD CPPC",
+        expect(self.page.locator("[data-panel-title]")).to_have_text(["Packet Processing", "Network Buffers", "Power Savings - Intel Speed Shift / AMD CPPC",
                                                           "Power Savings - PowerD", "Cryptographic & Thermal Hardware", "Kernel Page Table Isolation",
                                                           "Microarchitectural Data Sampling Mitigation"])
         for label in ["Receive threads", "Buffer clusters", "Speed Shift / CPPC", "Control Level", "Power Preference", "PowerD", "AC Power", "Battery Power",
@@ -106,7 +108,7 @@ class PerformanceBrowserTests(AdvancedBrowserCase):
     def test_a_virtual_machine_is_offered_only_what_it_can_do(self):
         self.server.state = fresh_state(virtual_machine)
         self.open()
-        expect(self.page.locator("legend:visible")).to_have_text(["Packet Processing", "Network Buffers", "Power Savings - PowerD",
+        expect(self.page.locator("[data-panel-title]:visible")).to_have_text(["Packet Processing", "Network Buffers", "Power Savings - PowerD",
                                                           "Cryptographic & Thermal Hardware"])
         for label in ["Speed Shift / CPPC", "Control Level", "Power Preference", "CPU Microcode", "Kernel PTI", "MDS Mode", "AMD CCP (experimental)"]:
             expect(self.page.get_by_label(label, exact=True)).to_be_hidden()

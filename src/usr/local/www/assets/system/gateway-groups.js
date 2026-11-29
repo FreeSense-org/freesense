@@ -1,5 +1,5 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
-import {asIconButton, style, choices, el, errorOutput, labeled} from '../shared/ui.js';
+import {actionLink, asIconButton, style, choices, el, errorOutput, formActions, hint, labeled, panel} from '../shared/ui.js';
 import {registerForm} from '../shared/commands.js';
 import {routingLink} from './static-routing.js';
 
@@ -88,25 +88,28 @@ function editor(content,state,registry,api,signal,navigate,permissions,table) {
 		return;
 	}
 	const form=el('form');
-	const name=formField(form,'name',el('input'),'Group Name');
+	const identity=panel('Gateway Group',false,{icon:'routing'}), priority=panel('Gateway Priority',false,{icon:'table'}),
+		behaviour=panel('Failover Behaviour',false,{icon:'sliders'});
+	form.append(identity,priority,behaviour);
+	const name=formField(identity,'name',el('input'),'Group Name');
 	name.value=row?.name ?? ''; name.readOnly=Boolean(row);
 	const member=memberChoices(state,descriptor.fields.members.items,table);
 	const fieldset=el('fieldset');
 	fieldset.dataset.computed='members';
-	fieldset.append(el('legend','Gateway Priority'), member.table);
+	fieldset.append(member.table);
 	const memberError=el('p');
 	style(memberError, 'error');
 	memberError.dataset.errorFor='members';
 	memberError.setAttribute('role','alert');
 	fieldset.append(memberError);
-	form.append(fieldset,el('p','A lower tier has higher priority. Keep all selected gateways in the same IP family.'));
-	formField(form,'keep_failover_states',
+	priority.append(fieldset,hint('A lower tier has higher priority. Keep all selected gateways in the same IP family.'));
+	formField(behaviour,'keep_failover_states',
 		choices(descriptor.fields.keep_failover_states,row?.keep_failover_states ?? '',state.recovery),'Keep Failover States');
-	formField(form,'trigger',choices(descriptor.fields.trigger,row?.trigger ?? 'down',state.triggers),'Trigger Level');
-	formField(form,'description',el('input'),'Description').value=row?.description ?? '';
+	formField(behaviour,'trigger',choices(descriptor.fields.trigger,row?.trigger ?? 'down',state.triggers),'Trigger Level');
+	formField(behaviour,'description',el('input'),'Description').value=row?.description ?? '';
 	const save=el('button','Save');
 	save.type='submit'; save.disabled=true;
-	form.append(save,errorOutput());
+	form.append(formActions(...(permissions.gatewayGroups ? [actionLink('Cancel',page,'close')] : []),save));
 	content.append(form);
 	const computed={revision:()=>state.revision,members:member.read};
 	if (row) computed.id=()=>row.id;

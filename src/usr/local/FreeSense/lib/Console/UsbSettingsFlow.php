@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace FreeSense\Console;
 
 use Closure;
+use FreeSense\Auth\Accounts\AccountsNotApplied;
 use FreeSense\Config\UsbKey;
 use FreeSense\Config\UsbSettings;
 use InvalidArgumentException;
@@ -12,6 +13,9 @@ use RuntimeException;
 
 /* The questions for moving settings to or from a USB key. The screen or the plain terminal supplies the asking. */
 final class UsbSettingsFlow {
+	public const string CONFIRM = 'CONTINUE';
+	private const int PAGE = 6;
+
 	/**
 	 * @param Closure(string): ?string $ask text answer, null when cancelled
 	 * @param Closure(string): ?string $askHidden secret answer, null when cancelled
@@ -45,9 +49,48 @@ final class UsbSettingsFlow {
 	}
 
 	/**
+	 * A converted file with settings 2.0 cannot apply is used only after the operator has seen every one of them and typed
+	 * the confirmation. The list is shown a few items at a time so none scrolls off the console.
+	 *
+	 * @param array<string, mixed> $report
+	 */
+	public function acceptUnsupported(array $report): bool {
+		$required = array_values(array_map('strval', $report['required'] ?? []));
+		if ($required !== []) {
+			$this->show('These cannot be left out, the appliance would allow more than before. Change them in 1.2 first', $required);
+			return false;
+		}
+		$warnings = array_values(array_map('strval', $report['warnings'] ?? []));
+		if ($warnings !== [] && !$this->show('After the import', $warnings)) {
+			return false;
+		}
+		$items = array_values(array_map('strval', $report['unsupported'] ?? []));
+		if ($items === []) {
+			return true;
+		}
+		if (!$this->show('FreeSense 2.0 cannot apply ' . count($items) . ' setting(s) of this file', $items)) {
+			return false;
+		}
+		return ($this->ask)("Without these settings the appliance behaves differently than before.\nThe original file is kept.\n"
+			. 'Type ' . self::CONFIRM . ' to use the file without them, anything else to change nothing.') === self::CONFIRM;
+	}
+
+	/** A few items at a time so none scrolls off the console. False when the operator cancelled. */
+	private function show(string $title, array $items): bool {
+		$pages = array_chunk($items, self::PAGE);
+		foreach ($pages as $number => $page) {
+			if (($this->ask)($title . ' (page ' . ($number + 1) . ' of ' . count($pages) . "):\n\n- " . implode("\n- ", $page)
+				. "\n\nPress Enter to continue, or cancel.") === null) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
 	 * Reads a saved configuration from a key without applying it, for an installation that starts from saved settings.
 	 *
-	 * @return array{xml: ?string, message: string} the configuration (not yet applied) or why there is none
+	 * @return array{xml: ?string, message: string, original?: ?string} the configuration (not yet applied) or why there is none
 	 */
 	public function load(): array {
 		$volume = $this->volume();
@@ -62,9 +105,17 @@ final class UsbSettingsFlow {
 		if (is_string($loaded)) {
 			return ['xml' => null, 'message' => $loaded];
 		}
-		return ['xml' => $loaded['xml'], 'message' => 'Settings found: ' . implode(', ', array_map('strval', $loaded['report']['imported']))
-			. (($loaded['report']['unsupported'] ?? []) === [] ? '' : "\nNot imported: " . implode(', ', array_map('strval', $loaded['report']['unsupported'])))
+		if (!$this->acceptUnsupported($loaded['report'])) {
+			return ['xml' => null, 'message' => 'Nothing was changed.'];
+		}
+		return ['xml' => $loaded['xml'], 'original' => $loaded['original'] ?? null, 'message' => 'Settings found: '
+			. implode(', ', array_map('strval', $loaded['report']['imported'])) . self::unsupportedSummary($loaded['report'])
 			. "\nSource: " . $loaded['report']['source']];
+	}
+
+	private static function unsupportedSummary(array $report): string {
+		$count = count($report['unsupported'] ?? []);
+		return $count === 0 ? '' : "\nLeft out: $count setting(s), as confirmed.";
 	}
 
 	/** @return array<string, mixed>|string the usable key, or a message for the operator */
@@ -135,14 +186,20 @@ final class UsbSettingsFlow {
 		}
 		$report = $loaded['report'];
 		$summary = 'Source: ' . $report['source'] . "\nSettings found: " . implode(', ', array_map('strval', $report['imported']));
-		if (($report['unsupported'] ?? []) !== []) {
-			$summary .= "\nNot imported: " . implode(', ', array_map('strval', $report['unsupported']));
+		if (!$this->acceptUnsupported($report)) {
+			return 'Nothing was changed.';
 		}
+		$summary .= self::unsupportedSummary($report);
 		$answer = ($this->ask)($summary . "\n\nThis replaces all settings of this appliance. The current settings stay in the backup list.\nType IMPORT to continue.");
 		if ($answer !== 'IMPORT') {
 			return 'Nothing was changed.';
 		}
-		$this->settings->apply($loaded['xml']);
-		return "The settings were imported. They apply at the next startup.\nThe previous settings are in the backup list (Restore configuration).";
+		try {
+			$warnings = $this->settings->apply($loaded);
+		} catch (AccountsNotApplied $failure) {
+			return $failure->getMessage();
+		}
+		return "The settings were imported. Users and passwords changed now; the other settings apply at the next startup.\nThe previous settings are in the backup list (Restore configuration)."
+			. implode('', array_map(static fn(string $warning): string => "\nWARNING: " . $warning, $warnings));
 	}
 }

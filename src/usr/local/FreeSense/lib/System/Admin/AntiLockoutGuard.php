@@ -10,8 +10,9 @@ use Throwable;
 
 /**
  * Decision D1a-4: the anti-lockout rule may only be disabled while another rule keeps the webConfigurator reachable.
- * The guard reads the saved LAN rules: an enabled pass rule on the LAN for TCP (or TCP/UDP, or any protocol) that either
- * names no destination port or covers the listener port. `$confirmed` answers whether the saved policy is the confirmed one
+ * The guard reads the saved LAN rules: an enabled IPv4 pass rule on the LAN for TCP (or TCP/UDP, or any protocol) that either
+ * names no destination port or covers the listener port, whose destination can be the firewall itself, and which no earlier
+ * block of everything from the LAN to that port comes before. `$confirmed` answers whether the saved policy is the confirmed one
  * (the firewall journal); the default treats the saved policy as confirmed so a host without a journal can still refuse.
  */
 final readonly class AntiLockoutGuard {
@@ -28,21 +29,27 @@ final readonly class AntiLockoutGuard {
 		}
 		$port = AdminAccessConfig::listenerPort($document);
 		$path = new DOMXPath($document);
-		foreach ($path->query('/freesense/filter/rule') as $rule) {
-			$field = static fn(string $name): string => trim((string)$path->evaluate('string(' . $name . ')', $rule));
-			$protocol = $field('protocol');
-			if ($field('type') !== 'pass' || $field('interface') !== 'lan' || $path->evaluate('boolean(disabled)', $rule)
-				|| !in_array($protocol, ['', 'tcp', 'tcp/udp'], true) || $field('ipprotocol') === 'inet6') continue;
-			$destinationPort = $field('destination/port');
-			if ($destinationPort === '' || self::covers($destinationPort, $port)) return true;
-		}
-		return false;
-	}
-
-	private static function covers(string $spec, int $port): bool {
-		foreach (explode(',', $spec) as $part) {
-			[$from, $to] = array_pad(explode(':', trim($part), 2), 2, null);
-			if (ctype_digit($from) && ($to === null || ctype_digit($to)) && (int)$from <= $port && $port <= (int)($to ?? $from)) return true;
+		$address = trim((string)$path->evaluate('string(/freesense/interfaces/lan/ipaddr)'));
+		$self = ['any', 'self', 'address:lan', $address];
+		foreach ($path->query('/freesense/firewall/rule') as $rule) {
+			$protocol = $rule->getAttribute('protocol');
+			$action = $rule->getAttribute('action');
+			if (!in_array($action, ['pass', 'block', 'reject'], true) || $rule->getAttribute('enabled') !== 'true'
+				|| !in_array($rule->getAttribute('traffic'), ['', 'transit'], true) || ($rule->getAttribute('interface') ?: 'lan') !== 'lan'
+				|| !in_array($protocol, ['', 'any', 'tcp', 'tcp/udp'], true) || $rule->getAttribute('family') === 'inet6'
+				|| $rule->getAttribute('destination_not') === 'true') continue;
+			$from = $rule->getAttribute('destination_port');
+			// A port alias is not resolved here; only numeric ports prove the listener stays reachable.
+			if ($rule->hasAttribute('destination_port_alias')) continue;
+			if ($from !== '' && !((int)$from <= $port && $port <= (int)($rule->getAttribute('destination_port_end') ?: $from))) continue;
+			$destination = $rule->getAttribute('destination');
+			if ($action === 'pass') {
+				// An address alias or the LAN network may contain the firewall; a single other address does not.
+				if (in_array($destination, $self, true) || str_starts_with($destination, '@') || $destination === 'network:lan') return true;
+				continue;
+			}
+			if (in_array($destination, $self, true) && in_array($rule->getAttribute('source'), ['any', 'network:lan'], true)
+				&& $rule->getAttribute('source_not') !== 'true' && !$rule->hasAttribute('source_port') && !$rule->hasAttribute('tagged')) return false;
 		}
 		return false;
 	}

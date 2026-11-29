@@ -1,16 +1,10 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
-import {asIconButton, el, labeled, style} from '../shared/ui.js';
+import {actionLink, asIconButton, el, emptyState, iconLink, labeled, pageActions, rowActions, toolbar, toolbarFill} from '../shared/ui.js';
 import {registerForm} from '../shared/commands.js';
 import {settingsForm} from '../shared/settings-form.js';
 
 const page = '/services/dhcp/lan/mappings';
 const endpoint = '/api/v1' + page;
-
-function link(title, path) {
-	const item = el('a', title);
-	item.href = path; item.dataset.page = '';
-	return item;
-}
 
 function removeButton(row, revision, descriptor, api, signal, navigate) {
 	const form = el('form');
@@ -37,10 +31,12 @@ export async function dhcpMappingsPage(content, api, signal, listing, permission
 		api.request('/api/v1/forms', {signal})]);
 	if (signal.aborted) return;
 	const ops = registry.operations;
-	if (permissions.dhcp) content.append(link('LAN DHCP settings', '/services/dhcp/lan'));
-	if (permissions.dhcpSettings) content.append(link('DHCP Settings', '/services/dhcp/settings'));
+	const links = [];
+	if (permissions.dhcp) links.push(actionLink('LAN DHCP settings', '/services/dhcp/lan', 'leases'));
+	if (permissions.dhcpSettings) links.push(actionLink('DHCP Settings', '/services/dhcp/settings', 'sliders'));
+	if (!listing && permissions.dhcp) links.push(actionLink('Static Mappings', page, 'table'));
+	pageActions(signal, ...links);
 	if (!listing) {
-		if (permissions.dhcp) content.append(link('Static Mappings', page));
 		const row = draft.mapping;
 		const operation = row ? 'editDhcpMapping' : 'createDhcpMapping';
 		if (ops[operation]) {
@@ -58,15 +54,18 @@ export async function dhcpMappingsPage(content, api, signal, listing, permission
 		}
 		return;
 	}
-	if (ops.createDhcpMapping) content.append(link('Add static mapping', page + '/edit'));
-	if (!draft.mappings.length) { content.append(el('p', 'No static mappings on this interface yet.')); return; }
-	const search = el('input'); search.type = 'search'; labeled(content, 'Search IP, hostname, MAC or client identifier', search);
+	const add = ops.createDhcpMapping ? actionLink('Add static mapping', page + '/edit', 'add') : null;
+	if (!draft.mappings.length) { content.append(emptyState('No static mappings on this interface yet.', undefined, add ?? undefined)); return; }
+	const bar = toolbar();
+	const search = el('input'); search.type = 'search'; labeled(bar, 'Search IP, hostname, MAC or client identifier', search);
+	if (add) bar.append(toolbarFill(), add);
+	content.append(bar);
 	const actions = permissions.dhcpMappingEditor || ops.removeDhcpMapping;
 	const rows = draft.mappings.map(row => {
 		const cells = [row.address ?? 'Dynamic',row.hostname ?? '',row.mac ?? '',row.clientId ?? '',row.description ?? ''];
 		if (actions) {
-			const box = el('div'); style(box, 'actions');
-			if (permissions.dhcpMappingEditor) box.append(link(ops.editDhcpMapping ? 'Edit' : 'View', page + '/edit/' + row.id));
+			const box = rowActions();
+			if (permissions.dhcpMappingEditor) box.append(iconLink(ops.editDhcpMapping ? 'edit' : 'info', ops.editDhcpMapping ? 'Edit' : 'View', page + '/edit/' + row.id));
 			if (ops.removeDhcpMapping) box.append(removeButton(row, draft.revision, ops.removeDhcpMapping, api, signal, navigate));
 			cells.push(box);
 		}

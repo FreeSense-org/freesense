@@ -90,6 +90,17 @@ $control = static function (array $request) use ($store, $directory, $xml): arra
 				(new DOMXPath($doc))->query('/freesense/system')->item(0)->appendChild($user);
 			});
 			return ['ok' => true];
+		case 'two-factor':
+			$store->editDocument(function (DOMDocument $doc) use ($request): void {
+				(new FreeSense\Auth\TwoFactor\TwoFactorAccounts($doc))->enable($request['user'], $request['secret'],
+					[hash('sha256', 'one'), hash('sha256', 'two')]);
+			});
+			return ['ok' => true];
+		case 'two-factor-require':
+			$store->editDocument(function (DOMDocument $doc) use ($request): void {
+				(new FreeSense\Auth\TwoFactor\TwoFactorAccounts($doc))->mark('user', $request['user'], true);
+			});
+			return ['ok' => true];
 		case 'profile-files':
 			return ['files' => array_map('basename', glob($directory . '/profile-*.json'))];
 		case 'api-key':

@@ -19,6 +19,8 @@ use FreeSense\System\Ssh\SerialConsoleSettings;
 use FreeSense\System\Ssh\SshdSettings;
 use FreeSense\System\Ssh\SshGuardService;
 use FreeSense\System\Ssh\SshGuardSettings;
+use FreeSense\System\Ssh\SshTwoFactorService;
+use FreeSense\System\ApplyStep;
 use FreeSense\Validation\InvalidField;
 use FreeSense\Web\AdminAccessSettings;
 use RuntimeException;
@@ -73,16 +75,25 @@ enum AdminAccessForm: string implements SystemCommand {
 		$console ??= ConsoleFacts::standard();
 		$guard ??= new AntiLockoutGuard();
 		try {
-			return $store->editDocument(static function (DOMDocument $document) use ($values, $authorize, $applier, $console, $guard): array {
+			$saved = [];
+			$result = $store->editDocument(static function (DOMDocument $document) use ($values, $authorize, $applier, $console, $guard, &$saved): array {
 				$identity = $authorize($document);
 				$fields = $values;
 				unset($fields['revision']);
 				$primary = $console->primary();
 				[$before, $after] = AdminAccessConfig::replace($document, $values['revision'], $fields, $primary, $guard);
 				$steps = array_map(static fn($step): array => $step->record(), $applier->apply($before, $after, $primary));
+				$saved = [$before, $after];
 				return AdminAccessConfig::view($document, $primary) + ['steps' => $steps,
 					'browserTitle' => AdminAccessSettings::title($document, $identity->username)];
 			});
+			foreach ($applier->applySaved(...$saved) as $step) {
+				$result['steps'][] = $step->record();
+			}
+			// The two-factor `Match` blocks depend on the secure shell choices.
+			$warning = SshTwoFactorService::standard()?->tryApply($store);
+			if ($warning !== null) $result['steps'][] = (new ApplyStep('sshd-two-factor', false, $warning))->record();
+			return $result;
 		} catch (FormError $error) {
 			throw $error;
 		} catch (InvalidField $error) {

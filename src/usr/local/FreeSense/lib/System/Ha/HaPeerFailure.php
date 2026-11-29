@@ -12,6 +12,7 @@ final class HaPeerFailure extends \RuntimeException {
 		'network_not_allowed' => 'The other firewall does not allow API access from this address (System > REST API > Settings).',
 		'not_enabled' => 'The management API is switched off on the other firewall.',
 		'unauthorized' => 'The other firewall did not accept the user name and password.',
+		'second_factor_required' => 'The user on the other firewall uses two-factor authentication. Use a separate synchronization user without it.',
 		'session_expired' => 'The session on the other firewall ended during the exchange.',
 		'revision_conflict' => 'The configuration on the other firewall changed during the exchange. Try again.',
 	];

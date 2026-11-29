@@ -24,6 +24,11 @@ try {
 	}
 	$operations = (array)$packet['body']['data']['operations'];
 	foreach (ManagementRouter::systemCommands() as $id => $command) {
+		// The own second factor is offered to browser sessions only, and this registry is read with a key.
+		if ($command->permission() === FreeSense\Auth\ApiPermission::OwnTwoFactor) {
+			if (isset($operations[$id])) throw new RuntimeException("An API key is offered $id.");
+			continue;
+		}
 		if (!isset($operations[$id])) {
 			throw new RuntimeException("The administrator's registry misses the command $id.");
 		}

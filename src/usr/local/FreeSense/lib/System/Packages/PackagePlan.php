@@ -27,7 +27,7 @@ final readonly class PackagePlan {
 				$section = 'removed';
 			} elseif (preg_match('/\A[A-Z][A-Za-z ]+:\z/', $line) === 1 || trim($line) === '') {
 				$section = '';
-			} elseif ($section !== '' && preg_match('/\A\s+(\S+?): (.+?)(?: \[([^\]]+)\])?\z/', $line, $found) === 1) {
+			} elseif ($section !== '' && preg_match('/\A\s+(\S+?): (.+?)(?: \[([^\]]+)\])?(?: \(required by [^()]*\))?\z/', $line, $found) === 1) {
 				if ($section === 'removed') {
 					$removed[] = $found[1];
 				} elseif ($section === 'new') {

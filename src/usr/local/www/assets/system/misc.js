@@ -101,7 +101,7 @@ export async function render(ctx) {
 		target.append(el('h2', 'Miscellaneous'), el('p', 'Your key does not allow changing the miscellaneous settings.'));
 		return;
 	}
-	settingsForm(target, {operation, descriptor, values: state, title: 'Miscellaneous', submit: 'Save', api, signal, sections,
+	settingsForm(target, {operation, descriptor, values: state, title: 'Miscellaneous', submit: 'Save', api, signal, sections, accordion: 'system-advanced-misc', collapse: true,
 		saved: receipt => ctx.reload(receipt.message)});
 	annotate(target.querySelector('form'), state);
 }

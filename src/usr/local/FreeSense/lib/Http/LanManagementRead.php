@@ -5,7 +5,6 @@ namespace FreeSense\Http;
 
 use Closure;
 use DOMDocument;
-use DOMXPath;
 use FreeSense\Auth\ApiIdentity;
 use FreeSense\Auth\ApiPermission;
 use FreeSense\Auth\LanManagement;
@@ -14,7 +13,6 @@ use FreeSense\Live\LanLiveSessions;
 use FreeSense\Live\StatusTicketContext;
 use FreeSense\Live\WebUiLiveEndpoint;
 use FreeSense\Network\Diagnostics\SnapshotCollector;
-use FreeSense\System\RestApi\RestApiSettings;
 
 /* Only these listener parameters cross the worker boundary. The broker repeats route and endpoint validation. */
 final readonly class LanManagementRead {
@@ -155,14 +153,13 @@ final readonly class LanManagementRead {
 		}
 	}
 
-	/** The checks of the front controller for a bearer credential: API access, allowed network and a live session. */
+	/** The checks of the front controller for a bearer credential: a browser session, or API access from an allowed network. */
 	private function webIdentity(DOMDocument $doc, array $fields): ?ApiIdentity {
-		if (!(new DOMXPath($doc))->evaluate('boolean(/freesense/restapi/enable)')
-			|| !RestApiSettings::read($doc)->allows($fields['REMOTE_ADDR'])) {
+		$identity = ApiIdentity::authenticate($doc, $fields['HTTP_AUTHORIZATION'], time());
+		if ($identity === null || RestApiAccess::refusal($doc, $identity, [], $fields['REMOTE_ADDR']) !== null) {
 			return null;
 		}
-		$identity = ApiIdentity::authenticate($doc, $fields['HTTP_AUTHORIZATION'], time());
-		return $identity !== null && (new SignInRoutes($this->store, null))->active($doc, $fields) ? $identity : null;
+		return (new SignInRoutes($this->store, null))->active($doc, $fields) ? $identity : null;
 	}
 
 	private static function unauthorized(): ManagementResponse {

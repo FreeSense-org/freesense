@@ -14,6 +14,7 @@ use FreeSense\Http\Update\BootEnvironmentSettingsForm;
 use FreeSense\Http\Update\BootEnvironmentSettingsPage;
 use FreeSense\Http\Accounts\AuthServerForm;
 use FreeSense\Http\Accounts\AuthServerPage;
+use FreeSense\Http\Accounts\TwoFactorPage;
 use FreeSense\Http\Accounts\AuthSettingsForm;
 use FreeSense\Http\Accounts\AuthSettingsPage;
 use FreeSense\Http\System\GeneralSetupForm;
@@ -75,6 +76,8 @@ final class SystemPages {
 			new PageDefinition('system-usermanager-settings', AuthSettingsForm::PAGE, 'Settings', 'System', 'User Manager',
 				ApiPermission::UserManagerSettings, null, '/assets/system/auth-settings.js',
 				AuthSettingsForm::class, AuthSettingsPage::class, tabGroup: 'system-usermanager'),
+			new PageDefinition('system-two-factor', '/system/user-manager/two-factor', 'Two-Factor', 'System', 'User Manager',
+				ApiPermission::UserManager, null, '/assets/system/two-factor.js', null, TwoFactorPage::class, tabGroup: 'system-usermanager'),
 			new PageDefinition('system-authservers', AuthServerForm::PAGE, 'Authentication Servers', 'System', 'User Manager',
 				ApiPermission::AuthServers, null, '/assets/system/auth-servers.js',
 				AuthServerForm::class, AuthServerPage::class, tabGroup: 'system-usermanager'),
@@ -95,11 +98,11 @@ final class SystemPages {
 				RestApiSettingsForm::class, RestApiSettingsPage::class, tabGroup: 'system-restapi'),
 			new PageDefinition('system-restapi-listeners', '/system/rest-api/listeners', 'Listeners', 'System', 'REST API',
 				ApiPermission::RestApiSettings, null, '/assets/system/rest-api-listeners.js',
-				null, RestApiListenersPage::class, tabGroup: 'system-restapi'),
+				\FreeSense\Http\System\RestApiListenerForm::class, RestApiListenersPage::class, tabGroup: 'system-restapi'),
 			new PageDefinition('system-restapi-guide', '/system/rest-api/guide', 'Guide', 'System', 'REST API',
-				ApiPermission::RestApiSettings, null, '/assets/system/rest-api-guide.js', tabGroup: 'system-restapi'),
+				ApiPermission::RestApiExplorer, null, '/assets/system/rest-api-guide.js', tabGroup: 'system-restapi'),
 			new PageDefinition('system-restapi-explorer', '/system/rest-api/explorer', 'API Explorer', 'System', 'REST API',
-				ApiPermission::RestApiSettings, null, '/assets/system/rest-api-explorer.js',
+				ApiPermission::RestApiExplorer, null, '/assets/system/rest-api-explorer.js',
 				null, RestApiExplorerPage::class, tabGroup: 'system-restapi'),
 		];
 	}

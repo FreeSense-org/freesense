@@ -1,5 +1,5 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
-import {asIconButton, badge, button, emptyState, iconButton, modal, style, el} from '../shared/ui.js';
+import {asIconButton, badge, button, emptyState, iconButton, modal, style, el, formCancel, labeled} from '../shared/ui.js';
 import {registerForm} from '../shared/commands.js';
 import {settingsForm} from '../shared/settings-form.js';
 import {message} from '../shared/language.js';
@@ -108,10 +108,10 @@ function editor(content, gateway, state, group, page, ops, api, signal, permissi
 	const values = {[key]:options[0],enabled:true,description:'',...(gateway ? {weight:1,ipprotocol:row?.address?.includes(':') ? 'inet6' : 'inet',monitor:'',gw_down_kill_states:'',
 		...Object.fromEntries(flagFields.map(name => [name, false])),...monitorDefaults} : {}),...row,revision:state.revision};
 	const fieldEditors = {byName:{enabled(enabled) {
-		const group = el('label','Disabled'), input = el('input');
+		const holder = el('div'), input = el('input');
 		input.type = 'checkbox'; input.checked = !enabled; input.dataset.computed = 'enabled';
-		group.append(input);
-		return {group,read:()=>!input.checked};
+		labeled(holder,'Disabled',input);
+		return {group:holder.firstElementChild,read:()=>!input.checked};
 	}}};
 	settingsForm(content,{operation,descriptor:{...descriptor,fields,choiceLabels},values,
 		title:gateway?'Edit Gateway':'Edit Route Entry',submit:'Save',api,signal,fieldEditors,alwaysSubmit:gateway ? optionalFields : ['description'],
@@ -141,7 +141,7 @@ function openDynamic(content, row, state, descriptor, api, signal, navigate, pag
 	if (name) { name.readOnly = true; name.closest('[data-field]')?.append(el('p', row.role.toUpperCase() + ' · ' + row.address)); }
 	const heading = dialog.querySelector('h2');
 	if (heading) { heading.id = 'dynamic-gateway-' + row.id; editor.labelBy(heading); }
-	dialog.querySelector('form')?.append(button('Cancel', () => editor.close()));
+	formCancel(dialog.querySelector('form'), () => editor.close());
 	editor.open();
 }
 
@@ -163,7 +163,8 @@ export async function staticRoutingPage(content, api, signal, gateway, listing, 
 	const rows = [...(state.defaults ?? []), ...state.rows].map(row => {
 		const builtin = row.id === 'wan4' || row.id === 'wan6' || row.dynamic === true;
 		const label = gateway ? row.name : row.destination;
-		const isDefault = row.dynamic ? chosen.includes(row.name) || (row.id === 'wan6' && !state.defaultSelection?.defaultgw6) : row.id === 'wan4' || row.id === 'wan6';
+		const isDefault = row.dynamic ? chosen.includes(row.name) || (row.id === 'wan6' && !state.defaultSelection?.defaultgw6)
+			|| (row.id === 'wan4' && !state.defaultSelection?.defaultgw4) : row.id === 'wan4' || row.id === 'wan6';
 		const cells = gateway ? [label,builtin?(isDefault?(row.address.includes(':')?'IPv6':'IPv4'):''):(
 			chosen.includes(row.name)?(row.address.includes(':')?'IPv6':'IPv4'):''),row.role.toUpperCase(),row.address,row.monitor ?? row.address,
 			row.description ?? ''] :

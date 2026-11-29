@@ -5,7 +5,7 @@
 import {registerForm} from '../shared/commands.js';
 import {message} from '../shared/language.js';
 import {settingsForm} from '../shared/settings-form.js';
-import {asIconButton, badge, button, countLabel, el, emptyState, errorOutput, hint, iconButton, labeled, modal, pager, rowActions, toolbar, toolbarFill} from '../shared/ui.js';
+import {asIconButton, badge, button, countLabel, el, emptyState, errorOutput, hint, iconButton, labeled, modal, pager, rowActions, toolbar, toolbarFill, formCancel} from '../shared/ui.js';
 import {table} from '../shared/page-parts.js';
 
 const pageSize = 25;
@@ -54,7 +54,7 @@ function openEditor(content, {operation, descriptor, values, title, saved, sourc
 	}
 	const target = field(form, operation === 'renameBootEnvironment' ? 'newName' : operation === 'describeBootEnvironment' ? 'description' : 'name');
 	if (operation !== 'describeBootEnvironment') target.closest('[data-field]').after(hint(message('Letters, digits, ".", "_" and "-"; up to 64 characters.')));
-	form.append(button(message('Cancel'), () => editor.close()));
+	formCancel(form, () => editor.close(), message('Cancel'));
 	editor.open(target);
 }
 

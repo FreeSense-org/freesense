@@ -5,6 +5,7 @@ namespace FreeSense\Network\Gateways;
 
 use FreeSense\Network\IpLiteral;
 use FreeSense\Network\Routing\RouteGateway;
+use FreeSense\Network\Routing\RoutingLinks;
 use FreeSense\Network\Routing\StaticRouteReceipt;
 use FreeSense\Network\VirtualIp\VirtualIpReceipt;
 use FreeSense\Network\VirtualIp\VirtualIps;
@@ -22,12 +23,25 @@ final readonly class GatewayGroupGeneration {
 			foreach ($group->members as $member) $tiers[$member['tier']][] = $weights[$member['gateway']] ?? 1;
 			foreach ($tiers as $tier) GatewayLoadBalancing::repetitions($tier);
 		}
-		$this->digest = hash('sha256',"freesense-approved-gateway-groups-v1\n".json_encode($this->input(),JSON_THROW_ON_ERROR));
+		$stable = array_replace($this->input(), ['gateways'=>DynamicGateway::stableBindings($gateways)]);
+		$this->digest = hash('sha256',"freesense-approved-gateway-groups-v1\n".json_encode($stable,JSON_THROW_ON_ERROR));
 	}
 
 	public function input(): array {
 		return ['groups'=>array_values(array_map(static fn(GatewayGroup $group): array => $group->fields(),$this->groups)),
 			'gateways'=>$this->gateways,'virtual_ips'=>$this->virtualIps] + ($this->weights ? ['weights'=>$this->weights] : []);
+	}
+
+	/** The same approval with each dynamic binding as the interface client provides it now. */
+	public function rebound(RoutingLinks $links): self {
+		$gateways = $this->gateways;
+		foreach ($gateways as $id=>$entry) {
+			$row = DynamicGateway::isDynamic($entry['link']) ? ($links->defaults[$id] ?? null) : null;
+			if ($row === null) continue;
+			$link = $links->gateway($row);
+			if (DynamicGateway::same($link,$entry['link'])) $gateways[$id]['link'] = $link;
+		}
+		return $gateways === $this->gateways ? $this : new self($this->groups,$gateways,$this->virtualIps,$this->weights);
 	}
 
 	public static function empty(): self {
@@ -106,7 +120,9 @@ final readonly class GatewayGroupGeneration {
 		if (array_key_exists('weights',$input) && (!is_array($weights) || !$weights ||
 			array_keys($weights) !== array_keys(array_intersect_key($gateways,$weights)))) throw new RuntimeException('Invalid approved gateway weights.');
 		foreach ($weights as $id=>$weight) {
-			if ($id === 'wan4' || $id === 'wan6' || RouteGateway::weight($weight) === 1) throw new RuntimeException('Unexpected weight for this gateway.');
+			if ((DynamicGateway::builtinId($id) && !DynamicGateway::isDynamic($gateways[$id]['link'])) || RouteGateway::weight($weight) === 1) {
+				throw new RuntimeException('Unexpected weight for this gateway.');
+			}
 		}
 		return new self($groups,$gateways,$vips,$weights);
 	}

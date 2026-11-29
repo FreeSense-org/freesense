@@ -24,7 +24,9 @@ final class AdminAccessSettings {
 	 */
 	public static function keySignInEnabled(\Closure $document): bool {
 		try {
-			return self::draft($document())['webgui-api-key-sign-in'];
+			$loaded = $document();
+			// A pasted API key is external API access: do not offer it while System > REST API is off.
+			return self::draft($loaded)['webgui-api-key-sign-in'] && (new \DOMXPath($loaded))->evaluate('boolean(/freesense/restapi/enable)');
 		} catch (\Throwable) {
 			return false;
 		}

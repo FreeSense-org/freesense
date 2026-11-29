@@ -51,8 +51,8 @@ enum FirewallForm: string implements SystemCommand {
 			}
 			if ($document !== null) {
 				// Rule writers need the names they can reference. Membership belongs to the aliases page.
-				$fields[$key]['aliasNames'] = array_column(AliasCatalog::Addresses->draft($document)['aliases'], 'name');
-				$fields[$key]['portAliasNames'] = array_column(AliasCatalog::Ports->draft($document)['aliases'], 'name');
+				$fields[$key]['aliasNames'] = AliasCatalog::Addresses->names($document);
+				$fields[$key]['portAliasNames'] = AliasCatalog::Ports->names($document);
 				$fields[$key]['virtualIps'] = array_values(\FreeSense\Network\VirtualIp\VirtualIps::choices($document));
 				$choices = MulticastLinks::choices($document);
 				$fields[$key]['internalRoles'] = $choices['roles'];

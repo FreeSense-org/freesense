@@ -9,7 +9,8 @@ use FreeSense\Http\FormInput;
 use FreeSense\Http\ManagementRoute;
 use FreeSense\Http\ManagementRouter;
 use FreeSense\Http\System\RestApiSettingsForm;
-use FreeSense\System\RestApi\RestApiListeners;
+use FreeSense\System\RestApi\RestApiListenerService;
+use FreeSense\System\RestApi\RestApiRuntime;
 use FreeSense\System\RestApi\RestApiNetworks;
 use FreeSense\System\RestApi\RestApiRequestLog;
 use FreeSense\System\RestApi\RestApiSettings;
@@ -84,8 +85,15 @@ foreach ($before as $tag => $bytes) {
 $xp = new DOMXPath($reloaded);
 raCheck($reloaded->saveXML($xp->query('/freesense/restapi/apilistener')->item(0)) === $listener
 	&& $reloaded->saveXML($xp->query('/freesense/restapi/apitoken')->item(0)) === $token, 'Listeners and tokens are untouched.');
+raCheck(RestApiSettings::draft($reloaded)['allowhttp'] === false, 'A save without the switch leaves an imported value that had no effect off.');
+// An imported value counts where it did in 1.2: only while the WebGUI itself ran over HTTP.
+foreach (['https' => false, 'http' => true] as $protocol => $expected) {
+	$imported = ConfigurationDocument::parse("<freesense format=\"2.0\"><system><webgui><protocol>$protocol</protocol></webgui></system><restapi><enable/><allowhttp/></restapi></freesense>");
+	raCheck(RestApiSettings::read($imported)->allowHttp === $expected, "Imported Allow HTTP with a $protocol WebGUI.");
+}
+raCheck(!RestApiSettings::read(ConfigurationDocument::parse('<freesense format="2.0"><restapi><enable/></restapi></freesense>'))->allowHttp, 'Allow HTTP is off when absent.');
 raCheck($xp->query('/freesense/restapi/enable')->length === 1 && $xp->query('/freesense/restapi/allowhttp')->length === 1
-	&& $xp->query('/freesense/restapi/noguiapi')->length === 1, 'The retired switches stay in the configuration.');
+	&& $xp->query('/freesense/restapi/noguiapi')->length === 1, 'A save that does not send the switches keeps them.');
 raCheck($xp->query('/freesense/restapi/log_level')->item(0)->textContent === 'all'
 	&& $xp->query('/freesense/restapi/log_days')->item(0)->textContent === '7', 'The values are stored in the pinned elements.');
 raCheck(RestApiSettings::replace($doc, $saved['revision'], ['allowednetworks' => '10.0.0.0/8 192.0.2.7', 'log_level' => 'all', 'log_days' => 7,
@@ -120,52 +128,49 @@ try {
 	throw new RuntimeException('A stale revision must be refused.');
 } catch (DomainException) {
 }
-try {
-	$none = ConfigurationDocument::parse('<freesense format="2.0"><system/></freesense>');
-	RestApiSettings::replace($none, RestApiSettings::draft($none)['revision'], $good);
-	throw new RuntimeException('A missing section must be refused.');
-} catch (DomainException) {
-}
+$none = ConfigurationDocument::parse('<freesense format="2.0"><system/></freesense>');
+$made = RestApiSettings::replace($none, RestApiSettings::draft($none)['revision'], ['enable' => true] + $good);
+raCheck($made['enable'] === true && (new DOMXPath($none))->evaluate('count(/freesense/restapi/enable)') === 1.0, 'A missing section is created.');
+// Console pairing marks its enable switch; reading it and saving around it keeps the mark.
+$marked = ConfigurationDocument::parse('<freesense format="2.0"><restapi><enable managed="fleet"/></restapi></freesense>');
+RestApiSettings::replace($marked, RestApiSettings::draft($marked)['revision'], ['enable' => true] + $good);
+raCheck(RestApiSettings::read($marked)->enabled && str_contains($marked->saveXML(), '<enable managed="fleet"/>'), 'A marked switch is read and kept.');
 
 // 4. Request log: levels, line format, size and age limits.
 foreach ([['off', 'GET', 500, false], ['failures', 'GET', 200, false], ['failures', 'GET', 404, true], ['changes', 'GET', 200, false], ['changes', 'PUT', 200, true],
 	['changes', 'GET', 403, true], ['all', 'GET', 200, true], ['bogus', 'GET', 500, false]] as [$level, $method, $status, $expect]) {
 	raCheck(RestApiRequestLog::records($level, $method, $status) === $expect, "Level $level records $method $status: " . var_export($expect, true));
 }
-$line = RestApiRequestLog::line(1700000000, "10.0.0.5\n", 'GET', '/api/v1/system/rest-api/keys?q=secret-value&page=2', 200, 12);
-raCheck($line === "2023-11-14T22:13:20Z\t10.0.0.5?\tGET\t/api/v1/system/rest-api/keys\t200\t12\n" && !str_contains($line, 'secret-value'),
-	'A line has no query value and no control character.');
+$line = RestApiRequestLog::line(['t' => 1700000000, 'ip' => "10.0.0.5\n", 'm' => 'GET', 'p' => '/api/v1/system/rest-api/keys?q=secret-value&page=2',
+	's' => 200, 'ms' => 12, 'k' => '000000000001', 'u' => 'ops']);
+raCheck(json_decode($line, true)['ip'] === '10.0.0.5' && json_decode($line, true)['p'] === '/api/v1/system/rest-api/keys' && !str_contains($line, 'secret-value')
+	&& substr_count($line, "\n") === 1, 'A line has no query value and no control character.');
 $logDir = sys_get_temp_dir() . '/fs20-restapi-log-' . bin2hex(random_bytes(8));
 mkdir($logDir, 0700);
 try {
 	$file = $logDir . '/requests.log';
 	$log = new RestApiRequestLog($file);
 	$all = new RestApiSettings([], 'all', 1, 1);
-	$log->write(new RestApiSettings([], 'off', 1, 1), 1700000000, '10.0.0.5', 'GET', '/api/v1/x', 200, 1);
+	$entry = static fn(int $time, string $path): array => ['t' => $time, 'ip' => '10.0.0.5', 'm' => 'GET', 'p' => $path, 's' => 200, 'ms' => 1];
+	$log->write(new RestApiSettings([], 'off', 1, 1), $entry(1700000000, '/api/v1/x'));
 	raCheck(!is_file($file), 'Level off writes nothing.');
-	$log->write($all, 1700000000, '10.0.0.5', 'GET', '/api/v1/x', 200, 1);
-	raCheck(is_file($file) && substr_count((string)file_get_contents($file), "\n") === 1, 'A recorded request is one line.');
-	$log->write($all, 1700000000 + 3 * 86400, '10.0.0.5', 'GET', '/api/v1/y', 200, 1);
+	$log->write($all, $entry(1700000000, '/api/v1/x'));
+	raCheck(count($log->entries()) === 1, 'A recorded request is one entry.');
+	$log->write($all, $entry(1700000000 + 3 * 86400, '/api/v1/y'));
 	$log->prune($all, 1700000000 + 3 * 86400);
-	$kept = (string)file_get_contents($file);
-	raCheck(!str_contains($kept, '/api/v1/x') && str_contains($kept, '/api/v1/y'), 'Entries older than the day limit are removed.');
-	file_put_contents($file, str_repeat('2099-01-01T00:00:00Z' . "\t10.0.0.5\tGET\t/" . str_repeat('p', 180) . "\t200\t1\n", 8000));
+	raCheck(array_column($log->entries(), 'p') === ['/api/v1/y'], 'Entries older than the day limit are removed.');
+	file_put_contents($file, str_repeat(RestApiRequestLog::line($entry(4070908800, '/' . str_repeat('p', 180))), 8000));
 	$log->prune($all, 1700000000);
-	$size = filesize($file);
+	$size = $log->size();
 	raCheck($size <= 1048576 && $size > 700000, 'A log over its size limit is cut to about 90 percent, newest entries kept.');
 	$missing = new RestApiRequestLog($logDir . '/absent/requests.log');
-	$missing->write($all, 1700000000, '10.0.0.5', 'GET', '/api/v1/x', 200, 1);
+	$missing->write($all, $entry(1700000000, '/api/v1/x'));
 	raCheck(!is_dir($logDir . '/absent'), 'A missing log directory is not created and never throws.');
 } finally {
 	raClean($logDir);
 }
 
-// 5. Listeners view: the one WebUI listener, plus a count of imported extra listeners that nothing serves.
-$view = RestApiListeners::view($doc);
-raCheck(count($view['listeners']) === 1 && $view['listeners'][0]['id'] === 'webui' && $view['imported'] === 1
-	&& is_string($view['listeners'][0]['state']), 'The view lists the WebUI listener and counts imported ones.');
-
-// 6. Store, form and router.
+// 5. Store, form and router.
 $dir = sys_get_temp_dir() . '/fs20-restapi-' . bin2hex(random_bytes(8));
 mkdir($dir, 0700);
 $logPath = $dir . '/requests.log';
@@ -188,12 +193,13 @@ try {
 		&& $form->schema()['maxRequestBytes'] === FormInput::limits($form->schema())[0]
 		&& $form->schema()['fields']['log_level']['choices'] === ['off', 'failures', 'changes', 'all'], 'The command is registered under its page.');
 	$revision = static fn(): string => RestApiSettings::draft($config->document())['revision'];
-	$submit = static function (array $body, ?Closure $authorize = null, ?string $client = null) use ($config, $form, $logPath): array {
+	$submit = static function (array $body, ?Closure $authorize = null, ?string $client = null) use ($config, $form, $logPath, $dir): array {
 		$values = FormInput::read(['CONTENT_TYPE' => 'application/json'], $form->schema(), json_encode($body, JSON_THROW_ON_ERROR));
-		return $form->execute($config, $values, $authorize ?? static fn() => null, $client, new RestApiRequestLog($logPath));
+		return $form->execute($config, $values, $authorize ?? static fn() => null, $client, new RestApiRequestLog($logPath),
+			new RestApiRuntime(new RestApiListenerService($dir . '/run'), static fn() => throw new RuntimeException('No packet filter.')));
 	};
 	$result = $submit(['revision' => $revision(), 'allowednetworks' => '10.0.0.0/8', 'log_level' => 'changes', 'log_days' => 9, 'log_mb' => 3], null, '10.2.3.4');
-	raCheck($result['log_days'] === 9 && $result['message'] === 'The REST API settings were saved.'
+	raCheck($result['log_days'] === 9 && $result['message'] === 'REST API settings saved.'
 		&& RestApiSettings::read($config->document())->logLevel === 'changes', 'The command saves through the store.');
 	$reject = static function (callable $run, int $status, ?string $field = null): void {
 		try {
@@ -224,7 +230,8 @@ try {
 
 	$prefix = dirname(__DIR__) . '/src/usr/local';
 	$bearer = static fn(string $name): string => 'Bearer fsk_' . sprintf('%012x', array_search($name, array_keys($users), true) + 1) . '_' . $secret;
-	$router = new ManagementRouter($prefix, $dir, '', '', 0, requestLog: new RestApiRequestLog($logPath));
+	$router = new ManagementRouter($prefix, $dir, '', '', 0, requestLog: new RestApiRequestLog($logPath),
+		apiRuntime: new RestApiRuntime(new RestApiListenerService($dir . '/run'), static fn() => throw new RuntimeException('No packet filter.')));
 	$call = static function (string $method, string $uri, ?string $user = null, array $extra = []) use ($router, $bearer): array {
 		$server = ['HTTP_HOST' => '127.0.0.1', 'REMOTE_ADDR' => '127.0.0.1', 'SERVER_PORT' => 80, 'REQUEST_METHOD' => $method, 'REQUEST_URI' => $uri] + $extra;
 		if ($user !== null) {
@@ -238,14 +245,15 @@ try {
 			&& ManagementRoute::resolve("/assets/system/rest-api-$page.js") === ManagementRoute::CatalogAsset, "The $page page resolves through the catalogue.");
 		raCheck($call('GET', "/assets/system/rest-api-$page.js")['status'] === 200, "The $page module is served without a credential.");
 		raCheck($call('GET', "/api/v1/system/rest-api/$page")['status'] === 401, "An unauthenticated read of $page answers 401.");
-		raCheck($call('GET', "/api/v1/system/rest-api/$page", 'plain')['status'] === 403, "A key without the grant cannot read $page.");
+		// 'plain' holds "REST API access", which in 1.2 also opens the guide and explorer (system_restapi_explorer.php).
+		raCheck(($call('GET', "/api/v1/system/rest-api/$page", 'plain')['status'] === 403) === in_array($page, ['settings', 'listeners'], true), "The grant of $page is wrong.");
 	}
 	$settings = $call('GET', '/api/v1/system/rest-api/settings', 'reader');
 	raCheck($settings['status'] === 200 && isset($settings['body']['data']['revision'], $settings['body']['data']['levels'])
 		&& $settings['body']['data']['log_level'] === 'failures', 'The grant reads the settings.');
 	raCheck($call('GET', '/api/v1/system/rest-api/settings?x=1', 'reader')['status'] === 400, 'The read refuses a query.');
 	$listeners = $call('GET', '/api/v1/system/rest-api/listeners', 'reader');
-	raCheck($listeners['status'] === 200 && $listeners['body']['data']['listeners'][0]['id'] === 'webui', 'The grant reads the listeners.');
+	raCheck($listeners['status'] === 200 && $listeners['body']['data']['listeners'] === [] && $listeners['body']['data']['defaults']['port'] === 8443, 'The grant reads the listeners.');
 	$put = $call('PUT', $form->path(), 'plain', ['HTTP_X_FREESENSE_COMMAND' => $form->value, 'HTTP_ORIGIN' => 'http://127.0.0.1', 'CONTENT_TYPE' => 'application/json']);
 	raCheck($put['status'] === 403 && !isset($put['body']['data']), 'The save answers 403 without the grant.');
 	raCheck(isset(ManagementRouter::systemCommands()['saveRestApiSettings'], ManagementRouter::systemCommands()['bulkDeleteSystemApiKeys'],
@@ -278,9 +286,9 @@ try {
 	raCheck($call('GET', '/api/v1/system/rest-api/settings', 'reader', ['HTTP_X_FREESENSE_PEER' => 'not-an-address'])['status'] === 403, 'An unusable peer address is not trusted.');
 	raCheck($call('GET', '/system/rest-api/settings')['status'] === 200, 'The page shell is not an API request and stays reachable.');
 	$logged = (string)file_get_contents($logPath);
-	raCheck(str_contains($logged, "\t8.8.8.8\tGET\t/api/v1/system/rest-api/settings\t403\t") && !str_contains($logged, 'x=1')
+	raCheck(str_contains($logged, '"ip":"8.8.8.8","m":"GET","p":"/api/v1/system/rest-api/settings","s":403') && !str_contains($logged, 'x=1')
 		&& !str_contains($logged, $secret), 'Requests are logged without query values or credentials.');
-	raCheck(!str_contains($logged, "/assets/") && !str_contains($logged, "\t/system/rest-api/settings\t"), 'Only API requests are logged.');
+	raCheck(!str_contains($logged, "/assets/") && !str_contains($logged, '"p":"/system/rest-api/settings"'), 'Only API requests are logged.');
 	$submit(['revision' => $revision(), 'allowednetworks' => '', 'log_level' => 'failures', 'log_days' => 30, 'log_mb' => 10]);
 	$size = filesize($logPath);
 	raCheck($call('GET', '/api/v1/system/rest-api/settings', 'reader')['status'] === 200 && filesize($logPath) === $size, 'At level failures a successful read is not logged.');

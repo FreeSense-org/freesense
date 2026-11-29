@@ -30,6 +30,8 @@ final class ManagementStatus {
 		if ($account !== null && $identity->allows(ApiPermission::OwnApiKeys)) $data['permissions']['ownApiKeys'] = true;
 		if ($identity->allows(ApiPermission::AdminAccess)) $data['permissions']['adminAccess'] = true;
 		if ($identity->allows(ApiPermission::RestApiSettings)) $data['permissions']['restApi'] = true;
+		if ($identity->allows(ApiPermission::RestApiStatus)) $data['permissions']['restApiStatus'] = true;
+		if ($identity->allows(ApiPermission::RestApiExplorer)) $data['permissions']['restApiExplorer'] = true;
 		if ($identity->allows(ApiPermission::AdvancedFirewall)) $data['permissions']['advancedFirewall'] = true;
 		if ($identity->allows(ApiPermission::AdvancedNotifications)) $data['permissions']['advancedNotifications'] = true;
 		if ($identity->allows(ApiPermission::AdvancedNetwork)) $data['permissions']['advancedNetwork'] = true;
@@ -76,8 +78,13 @@ final class ManagementStatus {
 		if ($identity->allows(ApiPermission::GroupManager)) $data['permissions']['groupManager'] = true;
 		if ($identity->allows(ApiPermission::UserPrivileges)) $data['permissions']['userPrivileges'] = true;
 		if ($identity->localAccount && $identity->allows(ApiPermission::OwnPasswordPage)) $data['permissions']['ownPassword'] = true;
+		// Account > Security: every signed-in local account manages its own second factor.
+		if ($identity->session && $identity->localAccount) $data['permissions']['twoFactor'] = true;
 		if ($identity->allows(ApiPermission::DnsAdvanced)) $data['permissions']['dnsAdvanced'] = true;
 		if ($identity->allows(ApiPermission::ConfigurationHistory)) $data['permissions']['configurationHistory'] = true;
+		if ($identity->allows(ApiPermission::RestoreConfigurationHistory) && $identity->allows(ApiPermission::EditUserManager)) {
+			$data['permissions']['configurationImport'] = true;
+		}
 		if ($identity->allows(ApiPermission::DhcpLeases)) $data['permissions']['dhcpLeases'] = true;
 		if ($identity->allows(ApiPermission::DnsDomainEditor)) $data['permissions']['dnsDomainEditor'] = true;
 		if ($identity->allows(ApiPermission::DnsHostEditor)) {

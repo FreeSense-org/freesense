@@ -1,0 +1,37 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+/*
+ * REST API upkeep. `listeners` starts, restarts or stops the API listeners to match the configuration and the current interface
+ * addresses (cron, every minute, and service start); `stop` stops them (service stop); `prune` applies the request log's limits
+ * (cron, nightly). Run as root.
+ */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\System\LocalAdministrator;
+use FreeSense\System\RestApi\RestApiListenerService;
+use FreeSense\System\RestApi\RestApiRequestLog;
+use FreeSense\System\RestApi\RestApiSettings;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+
+if ($argc !== 2 || !in_array($argv[1], ['listeners', 'stop', 'prune'], true)) {
+	fwrite(STDERR, "Usage: freesense-rest-api listeners|stop|prune\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	if ($argv[1] === 'stop') {
+		(new RestApiListenerService())->stop();
+		exit(0);
+	}
+	$document = (new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense'))->document();
+	if ($argv[1] === 'prune') {
+		(new RestApiRequestLog())->prune(RestApiSettings::read($document), time());
+		exit(0);
+	}
+	exit((new RestApiListenerService())->reconcile($document) ? 0 : 1);
+} catch (Throwable) {
+	fwrite(STDERR, "REST API: the operation failed.\n");
+	exit(1);
+}

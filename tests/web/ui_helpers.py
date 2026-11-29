@@ -120,6 +120,14 @@ SWEEP = r"""
 })();
 """
 
+# For a page whose panels are an accordion: a test of the fields opens every panel the way "Expand all" would.
+OPEN_PANELS = r"""
+(() => {
+	const open = () => { for (const panel of document.querySelectorAll('details[data-settings-section]:not([data-opened])')) { panel.dataset.opened = ''; panel.open = true; } };
+	addEventListener('DOMContentLoaded', () => new MutationObserver(open).observe(document, {childList: true, subtree: true}));
+})();
+"""
+
 _new_page = Browser.new_page
 _context_page = BrowserContext.new_page
 _close = Page.close

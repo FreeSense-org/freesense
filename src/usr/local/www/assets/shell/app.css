@@ -287,12 +287,8 @@ h2 { font-size: 1.22rem; font-weight: 650; letter-spacing: -.025em; }
 fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 section > form { margin-top: .85rem; max-width: 58rem; }
 section > form > button[type="submit"] { margin-top: .7rem; }
-.rule-editor { margin: .8rem 0; border-block-start: 1px solid var(--line); padding: .35rem 0 .9rem; }
-.rule-editor legend { padding-right: 1rem; font-weight: 650; }
 /* A rule's fields are form rows in the shared grid (label left, control right); side by side they had no room for either. */
-.rule-fields { display: grid; grid-template-columns: minmax(0, 1fr); }
 .list-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); align-items: baseline; gap: 1rem; }
-.rule-editor details { padding-block: .4rem; }
 .row-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .package-list { list-style: none; padding: 0; }
 .package-list li { padding: .6rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
@@ -331,9 +327,7 @@ section > form > button[type="submit"] { margin-top: .7rem; }
 	.facts { gap: .8rem 1.5rem; }
 }
 
-.api-key-dialog { width: min(34rem, calc(100% - 2rem)); max-height: min(85dvh, 48rem); padding: 1.35rem; border: 1px solid var(--line); border-radius: .55rem; background: var(--surface); color: var(--ink); }
-.api-key-dialog::backdrop { background: rgb(18 27 47 / .44); }
-.api-key-dialog h2, .api-key-dialog p, .api-key-dialog .row-actions { margin-block: .4rem .75rem; }
+.api-key-dialog p, .api-key-dialog .row-actions { margin-block: .4rem .75rem; }
 .api-key-dialog fieldset { margin-block: .75rem; }
 .api-key-dialog legend { font-weight: 650; }
 
@@ -386,8 +380,10 @@ main .nav-tabs .nav-link[aria-current], main .nav-tabs .nav-link.active { color:
 /* Forms in the workspace (the 1.2 look): one panel per section with a heading bar, [data-field] rows with the label on the left and
    the control on the right at any depth, a 1px rule between rows, help under the control, and a sticky action bar. */
 [data-form-panel] { display: block; margin: 0 0 1.1rem; padding: 0; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--fs-r-lg, .65rem); overflow: hidden; box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 8%, transparent); }
-[data-form-panel] > [data-panel-header] { display: block; float: none; width: 100%; margin: 0; padding: .6rem 1rem; background: var(--inset, var(--surface)); border-bottom: 1px solid var(--line); font-size: 1rem; font-weight: 600; letter-spacing: 0; cursor: default; }
-details[data-form-panel] > summary[data-panel-header] { cursor: pointer; }
+/* A <legend> is drawn on the fieldset border unless it floats; floated, the heading bar sits inside the panel's frame. */
+[data-form-panel] > [data-panel-header] { display: block; float: left; width: 100%; margin: 0; padding: .6rem 1rem; background: var(--inset, var(--surface)); border-bottom: 1px solid var(--line); font-size: 1rem; font-weight: 600; letter-spacing: 0; cursor: default; }
+details[data-form-panel] > summary[data-panel-header] { float: none; cursor: pointer; }
+[data-form-panel] > legend[data-panel-header] + * { clear: both; }
 details[data-form-panel]:not([open]) > summary[data-panel-header] { border-bottom: 0; }
 [data-form-panel] > .form-text, [data-form-panel] > fieldset > .form-text { margin: .6rem 1rem; }
 #content > section:has(> form > [data-form-panel]) > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -423,6 +419,38 @@ form > [data-form-actions] > [data-form-error]:empty { display: none; }
 	[data-form-panel] :is([data-field], [data-repeat]) + :is(.form-text, [data-help-for]) { margin-inline-start: 1rem; }
 }
 .alert.theme-info { color: var(--ink); background-color: color-mix(in srgb, var(--fs-info) 9%, var(--surface)); border-color: color-mix(in srgb, var(--fs-info) 40%, var(--line)); }
+.alert.theme-warning { color: var(--ink); background-color: color-mix(in srgb, var(--fs-warn) 12%, var(--surface)); border-color: color-mix(in srgb, var(--fs-warn) 55%, var(--line)); }
+.alert.theme-success { color: var(--ink); background-color: color-mix(in srgb, var(--fs-pass) 11%, var(--surface)); border-color: color-mix(in srgb, var(--fs-pass) 50%, var(--line)); }
+.alert.theme-danger { color: var(--ink); background-color: color-mix(in srgb, var(--danger) 11%, var(--surface)); border-color: color-mix(in srgb, var(--danger) 50%, var(--line)); }
+/* The Apply Changes box: glyph and words left, its button right, clear of the content below. */
+.fs-apply-changes:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin: 0 0 1rem; }
+.fs-apply-changes > span { flex: 1 1 14rem; }
+.fs-apply-changes > i { color: var(--fs-warn); }
+.fs-apply-changes[data-state="success"] > i { color: var(--fs-pass); }
+.fs-apply-changes[data-state="danger"] > i { color: var(--danger); }
+.fs-apply-changes > .btn-sm, .fs-apply-changes > button { margin-inline-start: auto; }
+/* Gateway quality history: a baseline and a value axis frame each line; the canvas never widens the page. */
+canvas[data-sparkline] { max-width: 100%; border-block-end: 1px solid var(--muted); border-inline-start: 1px solid var(--muted); }
+/* Text, lists and facts in a panel or card keep the same inset as its rows. */
+[data-form-panel] > :is(p, ul, ol, pre, dl, h3):not([data-panel-description], .invalid-feedback, .form-text) { margin: .75rem 1rem; }
+[data-form-panel] > .facts, [data-card] > .facts { margin-block: 0; border: 0; padding-block: .75rem; }
+[data-form-panel] > .facts { margin-inline: 0; padding-inline: 1rem; }
+[data-form-panel] > [data-table-wrap] { margin: 0; border: 0; border-radius: 0; }
+/* A status card followed by a form, and text above one, never touch the next block. */
+[data-card] + :is(form, section, [data-form-panel], [data-table-wrap]), #content > p + form { margin-top: 1.1rem; }
+/* A wide table scrolls under its row actions, which stay in reach. */
+@media (min-width: 45.02rem) {
+	[data-table-wrap] table th.fs-actions-col, [data-table-wrap] table td:has(> .fs-actions:only-child) { position: sticky; inset-inline-end: 0; background: var(--surface); box-shadow: -1px 0 0 var(--line); }
+	[data-table-wrap] table th.fs-actions-col { background: var(--inset, var(--surface)); }
+}
+/* Firewall rules: tighter cells so the 1.2 columns fit, state badges and flags together, disabled rules muted. */
+table[data-rule-list] > :is(thead, tbody) > tr > * { padding-inline: .45rem; }
+table[data-rule-list] tr[data-disabled] > td:not(:last-child) { color: var(--muted); }
+table[data-rule-list] .fs-actions { gap: 0; }
+table[data-rule-list] .fs-actions > .fs-icon-btn { width: 1.7rem; }
+[data-rule-state] { display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; }
+[data-rule-flag] { color: var(--muted); }
+.rule-editor [data-form-panel] > div[hidden] { display: none; }
 /* Guided steps (Central Management join flow): one step at a time; the list only shows where the user is. */
 [data-stepper] { display: flex; flex-wrap: wrap; gap: .4rem 1rem; margin: 0 0 1rem; padding: 0; list-style: none; counter-reset: fs-step; }
 [data-stepper] > li { counter-increment: fs-step; color: var(--muted); font-size: .9rem; }
@@ -436,3 +464,56 @@ form > [data-form-actions] > [data-form-error]:empty { display: none; }
 /* A row of related checkboxes under one label (Services > NTP Interface and NMEA; until the shared multiselect exists). */
 [data-check-list] { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; padding-top: .4rem; }
 [data-check-list] > label { display: inline-flex; align-items: center; gap: .4rem; font-weight: 400; }
+
+/* Two-factor authentication: enrolment (QR code and key) and recovery codes, at sign-in and on Account > Security. */
+[data-two-factor-enrolment], [data-two-factor-recovery] { display: grid; gap: .75rem; justify-items: start; min-width: 0; }
+[data-two-factor-enrolment] p, [data-two-factor-recovery] p { margin: 0; }
+[data-two-factor-qr] { line-height: 0; border-radius: .5rem; overflow: hidden; width: 12rem; max-width: 100%; }
+[data-two-factor-qr] svg { width: 100%; height: auto; }
+[data-two-factor-key] { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-width: 0; }
+[data-two-factor-key] code { overflow-wrap: anywhere; user-select: all; }
+[data-two-factor-recovery] ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .35rem 1rem; width: 100%; margin: 0; padding: 0; list-style: none; }
+[data-two-factor-recovery] code { user-select: all; white-space: nowrap; }
+[data-clock-warning] { margin: 0; padding: .5rem .75rem; border-inline-start: 3px solid var(--warning, #f0a91f); }
+#sign-in #sign-in-code-hint { margin: .9rem 0 0; color: var(--si-muted); }
+#sign-in #sign-in-enrolment { margin-top: .9rem; }
+#sign-in :is(#sign-in-back-row) { margin: .75rem 0 0; text-align: center; }
+#sign-in #sign-in-second[hidden] ~ #sign-in-back-row, #sign-in fieldset:has(> #sign-in-second[hidden]) > #sign-in-back-row { display: none; }
+#sign-in :is([data-two-factor-enrolment], [data-two-factor-recovery]) code { color: var(--si-text); }
+#sign-in #sign-in-recovery { display: grid; gap: 1rem; margin-top: 1rem; }
+[data-two-factor-body] { display: grid; gap: .75rem; padding: .85rem 1rem 1rem; border-top: 1px solid var(--line); }
+[data-two-factor-body] > p, [data-two-factor-body] > form > p { margin: 0; }
+[data-two-factor-body] > button { justify-self: end; }
+[data-two-factor-body] > form { display: grid; gap: .75rem; margin: 0; }
+[data-two-factor-body] > form [data-field] { padding-inline: 0 !important; }
+[data-two-factor-body] > form footer { position: static; justify-content: flex-end; padding: .75rem 0 0; }
+[data-two-factor-actions] { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
+[data-two-factor-status] { display: grid; margin: 0; }
+[data-two-factor-status] > div { display: grid; grid-template-columns: minmax(9rem, 17%) minmax(0, 1fr); gap: .25rem 1rem; align-items: center; padding: .55rem 1rem; border-top: 1px solid var(--line); }
+[data-two-factor-status] :is(dt, dd) { margin: 0; }
+[data-two-factor-status] dt { font-weight: 600; }
+@media (width < 720px) { [data-two-factor-status] > div { grid-template-columns: 1fr; } }
+
+/* A form that is only buttons is a plain action row. */
+form > [data-form-actions][data-bare] { position: static; margin: .5rem 0 0; padding: 0; background: none; border: 0; box-shadow: none; }
+[data-form-actions] > [data-form-error]:empty, [data-form-actions] > form > [data-form-error]:empty { display: none; }
+[data-card] > [data-form-actions] { margin-block: .75rem; }
+/* A sentence as a fact reads as text, not as a headline figure. */
+.facts dd[data-long] { font-size: 1rem; font-weight: 500; }
+
+/* Filter bars: controls wrap and line up on their bottom edge; buttons keep their own width; a box has a gap to its words. */
+[data-diagnostic-filters] fieldset, .system-filters, .system-pick fieldset, .system-filters fieldset { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .65rem; }
+[data-diagnostic-filters] fieldset > div, .system-filters > div, .system-filters fieldset > div, .system-pick fieldset > div { flex: 1 1 11rem; max-width: 22rem; min-width: 0; margin: 0; }
+[data-diagnostic-filters] fieldset > button, .system-filters button, .system-pick button { flex: 0 0 auto; min-height: 2.7rem; }
+:is([data-diagnostic-filters] fieldset, .system-filters, .system-pick fieldset) > div:has(> input[type="checkbox"]) { display: flex; flex: 0 0 auto; align-items: center; gap: .5rem; min-height: 2.7rem; }
+:is([data-diagnostic-filters] fieldset, .system-filters, .system-pick fieldset) > div:has(> input[type="checkbox"]) > input { order: -1; width: auto; min-height: 0; }
+[data-diagnostic-filters] fieldset > details { flex: 1 0 100%; }
+th button.route-sort { min-height: 1.5rem; }
+/* Forms inside a card are parts of that card, not cards of their own. */
+[data-card] [data-form-panel] { margin: 0; border: 0; border-radius: 0; box-shadow: none; }
+[data-card] form > [data-form-actions] { position: static; margin: 0; padding: .5rem 1rem; background: none; border: 0; box-shadow: none; }
+[data-card] section > h2 { margin: .75rem 1rem .25rem; font-size: .95rem; }
+:is([data-diagnostic-filters] fieldset, .system-filters, .system-pick fieldset) > div:has(> input[type="checkbox"]) > label { margin: 0; white-space: nowrap; }
+#content > section + h2, #content > form + h2 { margin-top: 1.25rem; }
+/* The sticky Save bar lies over the bottom of the window: focus and anchor scrolling stop above it. */
+html:has(#content form > [data-form-actions]:not([data-bare])) { scroll-padding-bottom: 5.5rem; }

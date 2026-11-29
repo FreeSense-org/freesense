@@ -7,8 +7,8 @@ use FreeSense\Network\IpLiteral;
 
 /* Static address aliases are local literals and explicitly named references. */
 final class AddressAliases {
-	public const int MAX_ALIASES = 64;
-	public const int MAX_MEMBERS = 128;
+	public const int MAX_ALIASES = 512;
+	public const int MAX_MEMBERS = 5000;
 	public const int MAX_RESOLVED_MEMBERS = AliasGraph::MAX_RESOLVED_MEMBERS;
 
 	public static function validName(string $name): bool {

@@ -5,8 +5,7 @@ namespace FreeSense\Network\VirtualIp;
 
 use FreeSense\Network\Diagnostics\SnapshotCollector;
 use FreeSense\Network\Interfaces\InterfaceBinding;
-use FreeSense\Network\Interfaces\LanAddress;
-use FreeSense\Network\Interfaces\StaticIpv6;
+
 use FreeSense\Config\PrivateFile;
 use FreeSense\System\KernelBoot;
 use FreeSense\Validation\TextFormat;
@@ -29,11 +28,19 @@ final readonly class VirtualIpReceipt {
 		if (!is_array($map) || count($map) > 2 * VirtualIps::MAX) throw new RuntimeException('Invalid virtual IP ownership map.');
 		$addresses = [];
 		foreach ($map as $id => $link) {
-			if (!is_string($id) || !TextFormat::Identifier128->accepts($id) || !is_array($link)
-				|| array_keys($link) !== ($ownership ? ['role','device','address','primary','prefix','hardware']
-					: ['role','device','address','primary','prefix']) || !in_array($link['role'], ['lan','wan'], true)
-				|| !is_string($link['device']) || !InterfaceBinding::validDevice($link['device']) || !is_string($link['primary'])
-				|| !is_string($link['address']) || !is_int($link['prefix']) || isset($addresses[$link['address']]) || $link['primary'] === $link['address']) {
+			$id = (string)$id;
+			$required = $ownership ? ['role','device','address','primary','prefix','hardware'] : ['role','device','address','primary','prefix'];
+			// Optional: the alias mask, the VHID group and the CARP parameters of an address.
+			if (!VirtualIp::validId($id) || !is_array($link) || array_diff($required, array_keys($link))
+				|| array_diff(array_keys($link), [...$required, 'bits', 'vhid', 'advbase', 'advskew', 'key'])
+				|| !is_string($link['role']) || !(InterfaceBinding::validRole($link['role']) || $link['role'] === 'lo0')
+				|| !is_string($link['device']) || !($link['device'] === 'lo0' || InterfaceBinding::validDevice($link['device'])) || !is_string($link['primary'])
+				|| !is_string($link['address']) || !is_int($link['prefix']) || isset($addresses[$link['address']]) || $link['primary'] === $link['address']
+				|| (isset($link['bits']) && (!is_int($link['bits']) || $link['bits'] < 1 || $link['bits'] > (str_contains($link['address'], ':') ? 128 : 32)))
+				|| (isset($link['vhid']) && (!is_int($link['vhid']) || $link['vhid'] < 1 || $link['vhid'] > 255))
+				|| (isset($link['advbase']) && (!is_int($link['advbase']) || $link['advbase'] < 1 || $link['advbase'] > 254))
+				|| (isset($link['advskew']) && (!is_int($link['advskew']) || $link['advskew'] < 0 || $link['advskew'] > 254))
+				|| (isset($link['key']) && (!is_string($link['key']) || preg_match('/\A[a-f0-9]{64}\z/', $link['key']) !== 1))) {
 				throw new RuntimeException('Invalid virtual IP ownership entry.');
 			}
 			if ($ownership && $link['hardware'] !== null && (!is_string($link['hardware']) || !preg_match('/\A(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\z/', $link['hardware']))) {
@@ -42,14 +49,12 @@ final readonly class VirtualIpReceipt {
 			$address = $link['address'];
 			$primary = $link['primary'];
 			$prefix = $link['prefix'];
-			if (str_contains($address, ':')) {
-				if (!TextFormat::Ipv6RoutedHost->accepts($address) || !TextFormat::Ipv6RoutedHost->accepts($primary) || $prefix !== 64
-					|| StaticIpv6::network($address) !== StaticIpv6::network($primary) || inet_ntop(inet_pton($address)) !== $address) {
-					throw new RuntimeException('Invalid IPv6 ownership entry.');
-				}
-			} elseif (!TextFormat::Ipv4Unicast->accepts($address) || !TextFormat::Ipv4Unicast->accepts($primary)
-				|| $prefix < 1 || $prefix > 32 || !LanAddress::isHostOnNetwork($address, LanAddress::network("$primary/$prefix"))) {
-				throw new RuntimeException('Invalid IPv4 ownership entry.');
+			$v6 = str_contains($address, ':');
+			// The primary is the interface's saved address; empty for localhost and dynamically addressed interfaces.
+			if (!($v6 ? TextFormat::Ipv6RoutedHost : TextFormat::Ipv4Unicast)->accepts($address) || ($v6 && inet_ntop(inet_pton($address)) !== $address)
+				|| ($primary !== '' && (!($v6 ? TextFormat::Ip : TextFormat::Ipv4Unicast)->accepts($primary) || $prefix < 1 || $prefix > ($v6 ? 128 : 32)))
+				|| ($primary === '' && $prefix !== 0)) {
+				throw new RuntimeException('Invalid virtual IP ownership entry.');
 			}
 			$addresses[$address] = true;
 		}
@@ -92,7 +97,8 @@ final readonly class VirtualIpReceipt {
 	public static function recognizes(array $owned, string $device, array $entry, bool $allowDad = false): bool {
 		foreach ($owned as $link) {
 			if ($device === $link['device'] && $entry['address'] === $link['address']
-				&& $entry['prefix'] === (str_contains($link['address'], ':') ? 128 : 32) && array_diff($entry['flags'] ?? [], $allowDad ? ['tentative','duplicated'] : []) === []) {
+				&& $entry['prefix'] === ($link['bits'] ?? (str_contains($link['address'], ':') ? 128 : 32))
+				&& array_diff($entry['flags'] ?? [], $allowDad ? ['tentative','duplicated'] : []) === []) {
 				return true;
 			}
 		}

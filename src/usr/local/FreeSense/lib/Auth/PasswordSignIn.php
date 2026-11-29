@@ -10,6 +10,8 @@ use FreeSense\Auth\Accounts\PasswordHasher;
 use FreeSense\Auth\Servers\AuthServers;
 use FreeSense\Auth\Servers\ExternalAuthenticator;
 use FreeSense\Auth\Servers\WebGuiAuthSettings;
+use FreeSense\Auth\TwoFactor\TwoFactor;
+use FreeSense\Auth\TwoFactor\TwoFactorAccounts;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Config\XmlFields;
 use InvalidArgumentException;
@@ -23,53 +25,115 @@ use InvalidArgumentException;
  * as in the pinned sign-in. A server's answer only counts for a name that has an enabled local account (a session belongs to a local
  * user), and never for a privileged local account: those sign in with their local password. The groups the server reports are
  * kept on the session so the matching remote groups grant their privileges.
+ *
+ * Two-factor authentication applies to the local account whichever side verified the password: an enrolled user also sends
+ * the code, and a user who must enrol does it here, before any session exists (the first answer carries the secret, the
+ * submission with its first code activates it). A session is only minted after both factors.
  */
 final readonly class PasswordSignIn {
 	/** bcrypt, cost 12, of a random string nobody knows. Verified against when the user or its hash does not exist. */
 	public const string DUMMY_HASH = '$2y$12$pR8JLyawxLktWVY9vxF0gekLtwzZhpPcz3sv73Ym4yyiYJidLn1Ja';
 	public const int MAX_USER = 64;
 	public const int MAX_PASSWORD = 1024;
+	public const int MAX_CODE = 32;
+
+	private TwoFactor $factors;
 
 	/** @param ?Closure(string):void $log receives one log line that never names a user or a password */
 	public function __construct(private ConfigurationStore $store, private PasswordHasher $hasher, private LoginThrottle $throttle,
 		private SessionKeys $sessions, private ?Closure $log = null, private ?ExternalAuthenticator $external = null,
-		private ?AuthServers $servers = null) {}
+		private ?AuthServers $servers = null, ?TwoFactor $factors = null, private ?Closure $shell = null) {
+		$this->factors = $factors ?? new TwoFactor($store->directory);
+	}
 
-	/** @return array{token:string,id:string,expires:int,idle:int} */
-	public function login(string $username, string $password, string $client, int $now): array {
+	/**
+	 * A session key; with `recoveryCodes` when this call completed a required enrolment. A user who must enrol and sends
+	 * no code receives `enrolment` (secret and otpauth URI) instead of a session.
+	 * @return array{token:string,id:string,expires:int,idle:int,recoveryCodes?:list<string>,recoveryLeft?:int}|array{enrolment:array{secret:string,uri:string}}
+	 */
+	public function login(string $username, string $password, string $client, int $now, string $code = ''): array {
 		if ($this->throttle->blockedFor($client, $now) > 0) throw SignInRefused::blocked();
 		$document = $this->store->document();
-		[$hash, $known] = $this->storedHash($document, $username);
-		$groups = $known ? $this->serverGroups($document, $username, $password, $now) : null;
+		[$verified, $hash, $groups] = $this->password($document, $username, $password, $now);
 		$viaServer = $groups !== null;
-		$verified = $viaServer || ($this->hasher->verify($password, $hash) && $known);
-		$owner = $known ? LocalPrivileges::resolve(new DOMXPath($document), $username, $now) : null;
-		if (!$verified || $owner === null) {
-			$blocked = $this->throttle->failure($client, $now);
-			$address = LoginThrottle::normalize($client);
-			// sshguard blocks the address at the firewall only for 1.2's whole line, script prefix included; it rejects '-' as a user.
-			$this->note("/index.php: webConfigurator authentication error for user 'unknown' from: " . $address);
-			if ($blocked > 0) $this->note("webConfigurator: Sign-in blocked for $blocked seconds after repeated failures from: " . $address);
-			throw SignInRefused::invalid();
+		$refusal = $code === '' ? SignInRefused::invalid() : SignInRefused::invalidWithCode();
+		if (!$verified) {
+			$this->refused($client, $now);
+			throw $refusal;
 		}
+		$accounts = new TwoFactorAccounts($document);
+		$enrolled = $accounts->enrolled($username);
+		$enrol = !$enrolled && $accounts->required($username, $groups ?? []);
+		// Neither answer counts as a success: the failure counter is only cleared after both factors.
+		if ($enrolled && $code === '') throw SignInRefused::secondFactor();
+		if ($enrol && $code === '') return ['enrolment' => $this->factors->begin($document, $username, $now, true)];
 		try {
-			$session = $this->store->editDocument(function (DOMDocument $doc) use ($username, $hash, $now, $viaServer, $groups): array {
+			$session = $this->store->editDocument(function (DOMDocument $doc) use ($username, $hash, $now, $viaServer, $groups, $code, $enrol, $enrolled, $refusal): array {
 				// The account may have changed since the password was checked.
 				[$current, $present] = $this->storedHash($doc, $username);
 				if (!$present || (!$viaServer && !hash_equals($hash, $current)) || LocalPrivileges::resolve(new DOMXPath($doc), $username, $now) === null) {
-					throw SignInRefused::invalid();
+					throw $refusal;
+				}
+				$accounts = new TwoFactorAccounts($doc);
+				if ($accounts->enrolled($username) !== $enrolled) throw $refusal;
+				// A requirement set while the password was being checked: the next attempt enrols.
+				if (!$enrolled && $accounts->required($username, $groups ?? []) !== $enrol) throw $refusal;
+				$extra = [];
+				if ($enrolled) {
+					$method = $this->factors->verify($doc, $username, $code, $now);
+					if ($method === null) throw $refusal;
+					if ($method === 'recovery') $extra['recoveryLeft'] = $accounts->recoveryRemaining($username);
+				} elseif ($enrol) {
+					$codes = $this->factors->confirm($doc, $username, $code, $now);
+					if ($codes === null) throw $refusal;
+					$extra['recoveryCodes'] = $codes;
 				}
 				$session = $this->sessions->mint($doc, $username, $now, $groups ?? []);
-				$identity = ApiIdentity::authenticate($doc, 'Bearer ' . $session['token'], $now);
-				if ($identity === null || !$identity->mayUseApi()) throw SignInRefused::noAccess();
-				return $session;
+				// No "REST API access" is needed to sign in; the session reaches what the account's page privileges give.
+				if (ApiIdentity::authenticate($doc, 'Bearer ' . $session['token'], $now) === null) throw $refusal;
+				return $session + $extra;
 			});
 		} catch (SignInRefused $refused) {
-			if ($refused->reason === SignInRefused::INVALID) $this->throttle->failure($client, $now);
+			if ($refused->reason === SignInRefused::INVALID) $this->refused($client, $now);
 			throw $refused;
 		}
 		$this->throttle->success($client, $now);
+		if (isset($session['recoveryCodes']) && $this->shell !== null) ($this->shell)($this->store->document());
 		return $session;
+	}
+
+	/**
+	 * Check an account's password as sign-in does (server first, local fallback), for an action that asks for it again.
+	 * A wrong one counts against the client like a failed sign-in.
+	 */
+	public function confirmPassword(string $username, string $password, string $client, int $now): bool {
+		if ($this->throttle->blockedFor($client, $now) > 0) throw SignInRefused::blocked();
+		[$verified] = $this->password($this->store->document(), $username, $password, $now);
+		if (!$verified) $this->refused($client, $now);
+		return $verified;
+	}
+
+	/** Count a wrong credential against the client and write the lines login protection reads. */
+	public function refused(string $client, int $now): void {
+		$blocked = $this->throttle->failure($client, $now);
+		$address = LoginThrottle::normalize($client);
+		// sshguard blocks the address at the firewall only for 1.2's whole line, script prefix included; it rejects '-' as a user.
+		$this->note(self::guardLine($address));
+		if ($blocked > 0) $this->note("webConfigurator: Sign-in blocked for $blocked seconds after repeated failures from: " . $address);
+	}
+
+	/** The line sshguard counts. Login protection depends on the exact text. */
+	public static function guardLine(string $address): string {
+		return "/index.php: webConfigurator authentication error for user 'unknown' from: " . $address;
+	}
+
+	/** @return array{bool,string,?list<string>} verified, the stored hash, and the groups when a server accepted the password */
+	private function password(DOMDocument $document, string $username, string $password, int $now): array {
+		[$hash, $known] = $this->storedHash($document, $username);
+		$groups = $known ? $this->serverGroups($document, $username, $password, $now) : null;
+		// An unknown user costs one verification against the dummy hash too.
+		$verified = $groups !== null || ($this->hasher->verify($password, $hash) && $known);
+		return [$verified && $known && LocalPrivileges::resolve(new DOMXPath($document), $username, $now) !== null, $hash, $groups];
 	}
 
 	/**

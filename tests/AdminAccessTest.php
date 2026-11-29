@@ -168,17 +168,13 @@ checkAdmin(!str_contains($primaryOnly->saveXML(), 'primaryconsole')
 
 // Anti-lockout (D1a-4): off to on of the disable switch needs another saved rule that keeps the webConfigurator reachable.
 $rule = static fn(string $inner): DOMDocument => ConfigurationDocument::parse(
-	'<freesense format="2.0"><system><hostname>edge</hostname></system><filter>' . $inner . '</filter></freesense>');
-$passAny = '<rule><type>pass</type><interface>lan</interface><protocol>tcp</protocol><source><any/></source><destination><any/></destination></rule>';
-$passHttps = '<rule><type>pass</type><interface>lan</interface><protocol>tcp</protocol><destination><any/><port>80,500:510</port></destination></rule>';
-foreach ([['', 'no rule'], ['<rule><type>pass</type><interface>lan</interface><protocol>tcp</protocol><disabled/><destination><any/></destination></rule>', 'disabled rule'],
-	['<rule><type>block</type><interface>lan</interface><destination><any/></destination></rule>', 'block rule'],
-	['<rule><type>pass</type><interface>wan</interface><protocol>tcp</protocol><destination><any/></destination></rule>', 'wrong interface'],
-	['<rule><type>pass</type><interface>lan</interface><protocol>udp</protocol><destination><any/></destination></rule>', 'udp only'],
-	['<rule><type>pass</type><interface>lan</interface><protocol>tcp</protocol><destination><any/><port>80</port></destination></rule>', 'other port'],
-	[
-		'<rule><type>pass</type><interface>lan</interface><protocol>tcp</protocol><ipprotocol>inet6</ipprotocol><destination><any/></destination></rule>',
-		'IPv6 only']] as [$inner, $why]) {
+	'<freesense format="2.0"><system><hostname>edge</hostname></system><firewall>' . $inner . '</firewall></freesense>');
+$passAny = '<rule enabled="true" action="pass" interface="lan" protocol="tcp" source="any" destination="any"/>';
+$passHttps = '<rule enabled="true" action="pass" protocol="tcp" source="any" destination="any" destination_port="80"/>';
+foreach ([['', 'no rule'], ['<rule enabled="false" action="pass" protocol="tcp"/>', 'disabled rule'],
+	['<rule enabled="true" action="block"/>', 'block rule'], ['<rule enabled="true" action="pass" interface="wan" protocol="tcp"/>', 'wrong interface'],
+	['<rule enabled="true" action="pass" protocol="udp"/>', 'udp only'], ['<rule enabled="true" action="pass" protocol="tcp" destination_port="80"/>', 'other port'],
+	['<rule enabled="true" action="pass" protocol="tcp" family="inet6"/>', 'IPv6 only']] as [$inner, $why]) {
 	$locked = $rule($inner);
 	try { adminField(static fn() => adminSave($locked, ['noantilockout' => true]), 'noantilockout');
 		} catch (RuntimeException $e) { throw new RuntimeException($why . ': ' . $e->getMessage()); }
@@ -191,8 +187,7 @@ adminSave($open, ['noantilockout' => false]);
 checkAdmin(!str_contains($open->saveXML(), 'noantilockout'), 'Enabling the rule again is always allowed');
 $ranged = $rule($passHttps);
 adminField(static fn() => adminSave($ranged, ['noantilockout' => true]), 'noantilockout');
-$listener = ConfigurationDocument::parse('<freesense format="2.0"><system><hostname>edge</hostname></system><filter>'
-	. str_replace('500:510', '500:510,443', $passHttps) . '</filter></freesense>');
+$listener = $rule(str_replace('destination_port="80"', 'destination_port="440" destination_port_end="450"', $passHttps));
 adminSave($listener, ['noantilockout' => true]);
 checkAdmin(str_contains($listener->saveXML(), '<noantilockout/>'), 'A rule covering the listener port permits management');
 $unconfirmed = $rule($passAny);
@@ -205,6 +200,19 @@ $already = ConfigurationDocument::parse('<freesense format="2.0"><system><hostna
 adminSave($already, ['noantilockout' => true, 'pagenamefirst' => true]);
 checkAdmin(str_contains($already->saveXML(), '<noantilockout/>') && str_contains($already->saveXML(), '<pagenamefirst/>'),
 	'An existing disabled anti-lockout rule is not re-checked');
+
+// DNS rebinding and HSTS are applied by their owners after the commit; a failure there keeps the save and is reported.
+$ran = [];
+$later = new AdminAccessApplier(new SshdService(static fn() => null, static fn() => true, static fn() => true), new SshGuardService(static fn() => null),
+	new SerialConsoleService(), static function () use (&$ran): void { $ran[] = 'resolver'; }, static function () use (&$ran): void {
+		$ran[] = 'https';
+		throw new RuntimeException('no daemon');
+	});
+$was = AdminAccessConfig::stored($plain);
+checkAdmin($later->applySaved($was, $was) === [] && $ran === [], 'An unchanged setting reloads nothing');
+$steps = $later->applySaved($was, ['nodnsrebindcheck' => true, 'webgui-hsts' => true] + $was);
+checkAdmin($ran === ['resolver', 'https'] && $steps[0]->ok && $steps[0]->step === 'resolver' && !$steps[1]->ok && $steps[1]->step === 'https',
+	'Changed rebinding and HSTS settings reach the resolver and the HTTPS server');
 
 // The form against a real store: authorization and the apply step run under the lock, a failed apply saves nothing.
 $directory = sys_get_temp_dir() . '/fs-admin-form-' . bin2hex(random_bytes(6));

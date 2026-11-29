@@ -61,7 +61,7 @@ final readonly class PortForward {
 			}
 		}
 		$vip = $fields['public_vip'] ?? null;
-		if (array_key_exists('public_vip', $fields) && (!is_string($vip) || !TextFormat::Identifier128->accepts($vip))) {
+		if (array_key_exists('public_vip', $fields) && !\FreeSense\Network\VirtualIp\VirtualIp::validId($vip)) {
 			throw new InvalidField('public_vip', 'Select a WAN IPv4 virtual address.');
 		}
 		return new self($id, $fields['enabled'], $fields['protocol'], $first, $last, $target, $targetPort,

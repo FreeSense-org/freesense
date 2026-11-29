@@ -41,6 +41,10 @@ final class DefaultGatewaySelection {
 	public static function choices(DOMDocument $doc, array $definitions, int $family): array {
 		$families = ['wan4'=>4,'wan6'=>6];
 		$names = [];
+		foreach ((new DOMXPath($doc))->query('/freesense/interfaces/*') as $interface) {
+			$families[$interface->nodeName . '4'] = 4;
+			$families[$interface->nodeName . '6'] = 6;
+		}
 		foreach ($definitions['gateways'] as $row) {
 			$familyOfRow = str_contains($row['address'],':') ? 6 : 4;
 			$families[$row['id']] = $familyOfRow;

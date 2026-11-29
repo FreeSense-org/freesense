@@ -14,6 +14,8 @@ final readonly class BackupRoutes implements FeatureRoutes {
 	public function paths(): array {
 		return [
 			'/diagnostics/configuration-history' => ManagementRoute::Shell,
+			'/diagnostics/backup/import' => ManagementRoute::Shell,
+			'/assets/diagnostics/configuration-import.js' => ManagementRoute::ConfigurationImportScript,
 			'/api/v1/diagnostics/configuration-history' => ManagementRoute::ConfigurationHistory,
 			'/assets/diagnostics/configuration-history.js' => ManagementRoute::ConfigurationHistoryScript,
 		];
@@ -28,6 +30,7 @@ final readonly class BackupRoutes implements FeatureRoutes {
 	public function assets(): array {
 		return [
 			[ManagementRoute::ConfigurationHistoryScript, 'www/assets/diagnostics/configuration-history.js', 'text/javascript'],
+			[ManagementRoute::ConfigurationImportScript, 'www/assets/diagnostics/configuration-import.js', 'text/javascript'],
 		];
 	}
 
@@ -35,7 +38,7 @@ final readonly class BackupRoutes implements FeatureRoutes {
 	public function grants(): array {
 		return [
 			[ApiPermission::ConfigurationHistory, ManagementRoute::ConfigurationHistory],
-			[null, ManagementRoute::ConfigurationHistoryScript],
+			[null, ManagementRoute::ConfigurationHistoryScript, ManagementRoute::ConfigurationImportScript],
 		];
 	}
 
@@ -45,6 +48,8 @@ final readonly class BackupRoutes implements FeatureRoutes {
 			'restoreNetworkConfiguration' => new RestoreConfigurationForm(),
 			'deleteConfigurationBackup' => new DeleteConfigurationBackupForm(),
 			'saveConfigurationBackupRetention' => new ConfigurationBackupRetentionForm(),
+			ImportConfigurationForm::Check->value => ImportConfigurationForm::Check,
+			ImportConfigurationForm::Apply->value => ImportConfigurationForm::Apply,
 		];
 	}
 }

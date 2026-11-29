@@ -5,6 +5,7 @@ import unittest
 
 from playwright.sync_api import expect
 import ui_helpers  # noqa: F401  (installs the form-grid sweep; see ui_helpers.py)
+from ui_helpers import OPEN_PANELS
 
 from advanced_fixture import AdvancedBrowserCase, AdvancedFixture
 
@@ -61,6 +62,7 @@ class AdvancedNetworkBrowserTests(AdvancedBrowserCase):
     def setUp(self):
         self.server.state = fresh_state()
         super().setUp()
+        self.page.add_init_script(OPEN_PANELS)
 
     def open(self):
         self.sign_in(PAGE)
@@ -70,7 +72,7 @@ class AdvancedNetworkBrowserTests(AdvancedBrowserCase):
         self.open()
         expect(self.page.get_by_text("System / Advanced / Networking")).to_be_visible()
         expect(self.page.get_by_text("Imported settings kept unchanged and no longer editable here: IPv6 over IPv4 tunneling.")).to_be_visible()
-        legends = self.page.locator("legend")
+        legends = self.page.locator("[data-panel-title]")
         expect(legends).to_have_text(["DHCP Options", "IPv6 Options", "Network Interfaces"])
         for label in ["RADVD Debug", "DHCP6 Debug", "Do not allow PD/Address release", "Allow IPv6", "Prefer IPv4 over IPv6", "IPv6 DNS entry",
                       "ARP Handling", "Reset All States"]:

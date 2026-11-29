@@ -16,10 +16,12 @@ final readonly class FirewallRoutes implements FeatureRoutes {
 			'/firewall' => ManagementRoute::Shell,
 			'/firewall/aliases' => ManagementRoute::Shell,
 			'/firewall/aliases/ports' => ManagementRoute::Shell,
+			'/firewall/aliases/urls' => ManagementRoute::Shell,
 			'/firewall/nat/port-forwards' => ManagementRoute::Shell,
 			'/firewall/nat/one-to-one' => ManagementRoute::Shell,
 			'/firewall/nat/outbound' => ManagementRoute::Shell,
 			'/assets/firewall/aliases.js' => ManagementRoute::AliasScript,
+			'/assets/firewall/url-aliases.js' => ManagementRoute::UrlAliasScript,
 			'/assets/firewall/rules.js' => ManagementRoute::FirewallScript,
 			'/assets/firewall/one-to-one.js' => ManagementRoute::OneToOneScript,
 			'/assets/firewall/outbound.js' => ManagementRoute::OutboundMappingScript,
@@ -27,6 +29,7 @@ final readonly class FirewallRoutes implements FeatureRoutes {
 			'/api/v1/firewall/rules' => ManagementRoute::FirewallRules,
 			'/api/v1/firewall/aliases' => ManagementRoute::FirewallAliases,
 			'/api/v1/firewall/aliases/ports' => ManagementRoute::FirewallPortAliases,
+			UrlAliasForm::CATALOG => ManagementRoute::FirewallUrlAliases,
 			OneToOneForm::CATALOG => ManagementRoute::OneToOneMappings,
 			OutboundMappingForm::CATALOG => ManagementRoute::OutboundMappings,
 			PortForwardForm::CATALOG => ManagementRoute::PortForwards,
@@ -43,6 +46,7 @@ final readonly class FirewallRoutes implements FeatureRoutes {
 	public function assets(): array {
 		return [
 			[ManagementRoute::AliasScript, 'www/assets/firewall/aliases.js', 'text/javascript'],
+			[ManagementRoute::UrlAliasScript, 'www/assets/firewall/url-aliases.js', 'text/javascript'],
 			[ManagementRoute::FirewallScript, 'www/assets/firewall/rules.js', 'text/javascript'],
 			[ManagementRoute::OneToOneScript, 'www/assets/firewall/one-to-one.js', 'text/javascript'],
 			[ManagementRoute::OutboundMappingScript, 'www/assets/firewall/outbound.js', 'text/javascript'],
@@ -54,11 +58,13 @@ final readonly class FirewallRoutes implements FeatureRoutes {
 	public function grants(): array {
 		return [
 			[ApiPermission::FirewallRules, ManagementRoute::FirewallRules],
-			[ApiPermission::Aliases, ManagementRoute::FirewallAliases, ManagementRoute::FirewallPortAliases],
+			[ApiPermission::Aliases, ManagementRoute::FirewallAliases, ManagementRoute::FirewallPortAliases,
+				ManagementRoute::FirewallUrlAliases],
 			[ApiPermission::PortForwards, ManagementRoute::PortForwards],
 			[ApiPermission::OneToOne, ManagementRoute::OneToOneMappings],
 			[ApiPermission::OutboundNat, ManagementRoute::OutboundMappings, ManagementRoute::OutboundNat],
-			[null, ManagementRoute::FirewallScript, ManagementRoute::AliasScript, ManagementRoute::PortForwardScript, ManagementRoute::OneToOneScript,
+			[null, ManagementRoute::FirewallScript, ManagementRoute::AliasScript, ManagementRoute::UrlAliasScript,
+				ManagementRoute::PortForwardScript, ManagementRoute::OneToOneScript,
 				ManagementRoute::OutboundMappingScript],
 		];
 	}
@@ -69,6 +75,7 @@ final readonly class FirewallRoutes implements FeatureRoutes {
 		foreach ([
 			...FirewallForm::cases(),
 			...AliasForm::cases(),
+			...UrlAliasForm::cases(),
 			...PortForwardForm::cases(),
 			...OutboundMappingForm::cases(),
 			...OneToOneForm::cases(),

@@ -1,0 +1,41 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Firewall\Aliases\UrlAliasService;
+use FreeSense\System\LocalAdministrator;
+
+/*
+ * URL and URL table aliases (1.2 rc.update_urltables and rc.update_alias_url_data). cron: the lists that are due or were never
+ * downloaded; update [NAME]: download now; status: the last result per alias.
+ */
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+$verb = $argv[1] ?? '';
+if (!(($verb === 'cron' || $verb === 'status') && $argc === 2) && !($verb === 'update' && $argc <= 3)) {
+	fwrite(STDERR, "Usage: freesense-url-alias cron|update [NAME]|status\n");
+	exit(64);
+}
+ini_set('memory_limit', '512M');
+try {
+	LocalAdministrator::requireFreeBsd();
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	$service = new UrlAliasService($store);
+	$lock = null;
+	if ($verb === 'status') {
+		$result = $service->refresher($store->document())->status();
+	} else {
+		$lock = fopen('/var/run/freesense-url-alias.lock', 'ce');
+		if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
+			echo json_encode(['running' => true]), "\n";
+			exit(0);
+		}
+		$result = $service->update($verb === 'update', $argv[2] ?? null);
+	}
+	echo json_encode((object)$result, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), "\n";
+} catch (Throwable $failure) {
+	fwrite(STDERR, ($failure instanceof RuntimeException || $failure instanceof InvalidArgumentException ? $failure->getMessage()
+		: 'The alias lists could not be processed.') . "\n");
+	syslog(LOG_ERR, 'freesense-url-alias ' . $verb . ': ' . $failure->getMessage());
+	exit(1);
+}

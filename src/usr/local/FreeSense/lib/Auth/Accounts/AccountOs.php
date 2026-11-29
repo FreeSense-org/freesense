@@ -71,6 +71,67 @@ final readonly class AccountOs {
 		return false;
 	}
 
+	/**
+	 * The accounts and groups of the system that FreeSense owns: UID 0 other than root and toor, the user IDs from 2000
+	 * and the group IDs from 1998, as the pinned local_sync_accounts() limited its removals. Their hashes are not read.
+	 * @return array{0:array<string,OsUser>,1:array<string,OsGroup>} users by name, groups by gid
+	 */
+	public function inventory(): array {
+		$users = [];
+		foreach ($this->records('/etc/passwd', 7) as $field) {
+			[$name, , $uid] = $field;
+			if (!($uid === '0' ? !in_array($name, ['root', 'toor'], true) : self::managedUid($uid)) || preg_match(self::NAME, $name) !== 1) {
+				continue;
+			}
+			$home = $field[count($field) - 2];
+			$history = $uid !== '0' && $home === '/home/' . $name && is_file($this->root . $home . '/.tcshrc') && !is_link($this->root . $home . '/.tcshrc')
+				&& str_contains((string)file_get_contents($this->root . $home . '/.tcshrc'), self::HISTORY_BEGIN);
+			$users[$name] = new OsUser($name, $uid, '', $field[count($field) - 1], $home, false, '', '', $history);
+		}
+		$groups = [];
+		foreach ($this->records('/etc/group', 3) as $field) {
+			[$name, , $gid] = $field;
+			if (self::managedGid($gid) && preg_match(self::NAME, $name) === 1) {
+				$groups[$gid] = new OsGroup($name, $gid, false, []);
+			}
+		}
+		return [$users, $groups];
+	}
+
+	public static function managedUid(string $uid): bool {
+		return ctype_digit($uid) && (int)$uid >= 2000 && (int)$uid < 65000;
+	}
+
+	public static function managedGid(string $gid): bool {
+		return ctype_digit($gid) && (int)$gid >= 1998 && (int)$gid < 65000;
+	}
+
+	/** Whether the name belongs to a system or service account or group, which a configuration may never rewrite. */
+	public function foreign(string $name, bool $group = false): bool {
+		foreach ($this->records($group ? '/etc/group' : '/etc/passwd', 3) as $field) {
+			if ($field[0] === $name) {
+				return $group ? !self::managedGid($field[2]) : $name === 'toor' || !($field[2] === '0' || self::managedUid($field[2]));
+			}
+		}
+		return false;
+	}
+
+	/** @return list<list<string>> */
+	private function records(string $file, int $fields): array {
+		$content = @file_get_contents($this->root . $file);
+		if ($content === false) {
+			throw new RuntimeException("Cannot read {$file}.");
+		}
+		$records = [];
+		foreach (explode("\n", $content) as $line) {
+			$record = explode(':', $line);
+			if ($line !== '' && $line[0] !== '#' && count($record) >= $fields) {
+				$records[] = $record;
+			}
+		}
+		return $records;
+	}
+
 	public static function homeFor(string $name, string $uid): string {
 		return $uid === '0' ? '/root' : '/home/' . $name;
 	}
@@ -126,6 +187,13 @@ final readonly class AccountOs {
 		try {
 			foreach ($plan->deletedUsers as $user) {
 				$this->removeUser($user, $undo);
+			}
+			// Another ID under the same name is another account: all of those go first, so that accounts can swap IDs.
+			foreach ($plan->changedUsers as $change) {
+				['before' => $before, 'after' => $after] = $change;
+				if ($before !== null && $after->uid !== '0' && $before->name === $after->name && $before->uid !== $after->uid) {
+					$this->removeUser($after, $undo);
+				}
 			}
 			foreach ($plan->changedUsers as $change) {
 				$this->writeUser($change['before'], $change['after'], $undo);
@@ -283,6 +351,13 @@ final readonly class AccountOs {
 			'-c', $after->comment, '-H', '0');
 		$this->pw($args, $after->hash, "Could not " . ($exists ? 'change' : 'create') . " the account {$after->name}.");
 		$this->ensureHome($after, $group);
+		// A replaced configuration may give the same name another ID: its files follow, or sshd refuses its keys.
+		if (!$root && $before !== null && $before->uid !== $after->uid && $createdHome === null) {
+			$owned = ($this->run)(['/usr/sbin/chown', '-R', '-P', $name . ':' . $group, $this->root . $after->home], null);
+			if ($owned === null || $owned->exitCode !== 0) {
+				throw new RuntimeException("Could not set the owner of the home directory of {$after->name}.");
+			}
+		}
 		if ($createdHome !== null && !chmod($this->root . $after->home, 0700)) {
 			throw new RuntimeException("Could not protect the home directory of {$after->name}.");
 		}

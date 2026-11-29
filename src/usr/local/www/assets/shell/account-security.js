@@ -3,6 +3,7 @@ import {style, el, errorOutput, labeled} from '../shared/ui.js';
 import {registerForm,RequestError} from '../shared/commands.js';
 import {icon as fontIcon} from '../shared/icons.js';
 import {message} from '../shared/language.js';
+import {twoFactorSection} from './account-two-factor.js';
 
 const states = {active:'Active', expired:'Expired', revoked:'Revoked', unavailable:'Unavailable'};
 
@@ -45,6 +46,8 @@ export async function securityPage(content,api,signal,revoked,permissions = {own
 	const [inventory,registry] = await Promise.all([permissions.ownApiKeys ? api.request('/api/v1/me/api-keys',{signal}) : null,api.request('/api/v1/forms',{signal})]);
 	if (signal.aborted) return;
 	if (permissions.ownPassword && registry.operations.changeOwnPassword) passwordSection(content,api,signal,registry.operations.changeOwnPassword);
+	if (permissions.twoFactor) await twoFactorSection(content,api,signal,registry.operations);
+	if (signal.aborted) return;
 	if (inventory === null) return;
 	const section = el('section');
 	section.className = 'account-form';

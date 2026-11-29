@@ -17,7 +17,12 @@ use FreeSense\System\Ssh\SshGuardService;
  * operator out. If a step fails, the steps already applied are put back, and the caller does not save the configuration.
  */
 final readonly class AdminAccessApplier {
-	public function __construct(private SshdService $sshd, private SshGuardService $guard, private SerialConsoleService $serial) {}
+	/**
+	 * @param ?\Closure():void $resolver rewrite and reload a running DNS Resolver from the saved configuration
+	 * @param ?\Closure():void $listener restart the HTTPS listener once the current request has been answered
+	 */
+	public function __construct(private SshdService $sshd, private SshGuardService $guard, private SerialConsoleService $serial,
+		private ?\Closure $resolver = null, private ?\Closure $listener = null) {}
 
 	public static function standard(): self {
 		$command = (new GuardedCommand())(...);
@@ -43,7 +48,40 @@ final readonly class AdminAccessApplier {
 			}
 			return true;
 		};
-		return new self(new SshdService($command, $answers, $free), new SshGuardService($command), new SerialConsoleService());
+		$resolver = static function (): void {
+			\FreeSense\Dns\ResolverReload::standard();
+		};
+		// daemon(8) detaches, so the restart outlives the web server that is answering this request.
+		$listener = static function () use ($command): void {
+			if ($command(\FreeSense\System\SupervisedDaemon::isolatedArguments(['/usr/sbin/daemon', '-f', '/bin/sh', '-c',
+				'sleep 3; exec /usr/local/sbin/freesense-management-service start']))->exitCode !== 0) {
+				throw new \RuntimeException('The HTTPS server restart could not be scheduled.');
+			}
+		};
+		return new self(new SshdService($command, $answers, $free), new SshGuardService($command), new SerialConsoleService(),
+			$resolver, $listener);
+	}
+
+	/**
+	 * Settings read from the saved configuration by their owners, so applied after the commit. A failure keeps the save and
+	 * is reported as a step.
+	 * @return list<ApplyStep>
+	 */
+	public function applySaved(array $before, array $after): array {
+		$steps = [];
+		foreach ([['nodnsrebindcheck', 'resolver', $this->resolver, 'The DNS Resolver uses the saved DNS rebinding setting.',
+				'The DNS Resolver could not be reloaded. Apply its changes on Services > DNS Resolver.'],
+			['webgui-hsts', 'https', $this->listener, 'The HTTPS server restarts in a few seconds.',
+				'The HTTPS server restart could not be scheduled. The setting applies when it next starts.']] as [$field, $step, $run, $done, $failed]) {
+			if (($before[$field] ?? null) === ($after[$field] ?? null) || $run === null) continue;
+			try {
+				$run();
+				$steps[] = new ApplyStep($step, true, $done);
+			} catch (\Throwable) {
+				$steps[] = new ApplyStep($step, false, $failed);
+			}
+		}
+		return $steps;
 	}
 
 	/**

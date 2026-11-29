@@ -183,10 +183,6 @@ final readonly class FirstBootSettings {
 		$ui = $root->appendChild($doc->createElement('lan_webui'));
 		$ui->appendChild($doc->createElement('mode', $this->webui['mode']));
 		$ui->appendChild($doc->createElement('port', (string)$this->webui['port']));
-		if ($this->webui['mode'] === 'enabled') {
-			// The WebUI is a client of the management API; without this switch every sign-in answers "disabled".
-			$root->appendChild($doc->createElement('restapi'))->appendChild($doc->createElement('enable'));
-		}
 		return $doc->saveXML();
 	}
 

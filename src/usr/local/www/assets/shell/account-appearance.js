@@ -82,7 +82,7 @@ function accountTabs(security) {
 }
 
 export async function accountPage(content, api, signal, permissions, saved, revoked) {
-	const security = Boolean(permissions.ownApiKeys || permissions.ownPassword);
+	const security = Boolean(permissions.ownApiKeys || permissions.ownPassword || permissions.twoFactor);
 	const tabs = accountTabs(security);
 	const identity = api.request('/api/v1/me/profile',{signal});
 	if (location.pathname === '/account/security') {

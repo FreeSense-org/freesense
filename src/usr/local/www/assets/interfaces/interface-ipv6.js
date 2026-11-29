@@ -102,11 +102,9 @@ function group(form, label, names) {
 		if (control.type === 'checkbox') {
 			// An inline check (box, then its label) inside the group row; not a field row of its own, so the grid stays one row.
 			const holder = el('div');
-			holder.className = 'form-check form-check-inline me-0';
+			holder.className = 'd-inline-flex align-items-center gap-3';
 			const text = el('label', caption);
-			text.className = 'form-check-label';
 			text.htmlFor = control.id;
-			control.classList.add('form-check-input');
 			holder.append(control, text);
 			controls.push(holder);
 		} else {

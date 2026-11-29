@@ -2,12 +2,14 @@
 import {registerForm} from './commands.js';
 import {message as translated} from './language.js';
 import {buildField, fieldType} from './field-types.js';
-import {button, cardFooter, certificatePicker, choices, control, el, errorOutput, fieldset, fieldHelp, helpNote, hint, iconButton, inputGroup,
+import {asIconButton, button, formCancel, modal, rowActions, toolbar, toolbarFill, cardFooter, certificatePicker, choices, control, el, errorOutput, fieldset, fieldHelp, helpNote, hint, iconButton, inputGroup,
 	labeled, multiselect, panel, repeater, repeatRow, style, tab, tabs} from './ui.js';
 
 // Optional Packages build their pages from this module (AGENTS.md: packages reuse System modules). The form primitives live in
 // ui.js, which owns the look; they stay importable from here so a package page never depends on how the System splits its files.
 export {button, choices, el, errorOutput, labeled};
+export {actionLink, card, cardFooter, emptyState, formActions, hint, iconButton, linkTabs, modal, multiselect, panel, pillTabs, repeater,
+	repeatRow, rowActions, style} from './ui.js';
 
 /**
  * Field editors for settingsForm({fieldEditors: {byName: {...}}}). A list field shown as the shared multiselect: `labels` maps each
@@ -164,10 +166,22 @@ function capacity(bytes) {
 	return bytes + (bytes === 1 ? ' byte' : ' bytes');
 }
 
+// The descriptor's words in the account's language; names, values and rules stay as the server sent them.
+const words = labels => labels && Object.fromEntries(Object.entries(labels).map(([key, value]) => [key,
+	typeof value === 'string' ? translated(value) : words(value)]));
+
+function localized(spec) {
+	const copy = {...spec};
+	for (const key of ['label', 'help']) if (typeof copy[key] === 'string') copy[key] = translated(copy[key]);
+	if (copy.items) copy.items = localized(copy.items);
+	if (copy.fields) copy.fields = Object.fromEntries(Object.entries(copy.fields).map(([key, member]) => [key, localized(member)]));
+	return copy;
+}
+
 // Core and Optional operations share field collection, transport, error display and authorization descriptors.
 // `textareas`: names of string fields edited as multi-line text (keys, custom options).
 export function settingsForm(target, {operation, descriptor, values, title, submit, api, signal, saved, advanced, fieldEditors, sections = [],
-	alwaysSubmit = [], accordion, textareas = []}) {
+	alwaysSubmit = [], accordion, textareas = [], danger = false, collapse = false}) {
 	const section = el('section');
 	section.append(el('h2', title));
 	const form = el('form');
@@ -179,9 +193,16 @@ export function settingsForm(target, {operation, descriptor, values, title, subm
 	const refreshers = [];
 	const controls = new Map();
 	const fieldGroups = new Map();
-	for (const spec of sections) {
+	// `collapse` asks for the page-design default: every section collapsible, the first one open.
+	const automatic = collapse === true && Boolean(accordion);
+	const panelsMade = [];
+	for (const [position, described] of sections.entries()) {
+		// With `accordion` a section that does not say otherwise is collapsible, the first one open (page design: more than
+		// three panels, or more than two screens).
+		const spec = automatic ? {...described, disclosure: true, open: described.open ?? position === 0} : described;
 		const container = panel(spec.title, spec.disclosure, {icon: spec.icon, description: spec.description, help: spec.help});
 		container.dataset.settingsSection = '';
+		panelsMade.push(container);
 		if (spec.disclosure) container.open = spec.open === true;
 		if (spec.disclosure && accordion) {
 			// Remembered open state per page (the page-design accordion rule); an error still forces the panel open (showErrors).
@@ -199,6 +220,16 @@ export function settingsForm(target, {operation, descriptor, values, title, subm
 		for (const name of spec.fields) {
 			fieldGroups.set(name, {container, content: spec.alwaysVisible?.includes(name) ? container : conditional});
 		}
+	}
+	const collapsible = panelsMade.filter(item => item instanceof HTMLDetailsElement);
+	if (automatic && collapsible.length >= 4) {
+		const tools = el('div');
+		tools.dataset.accordionTools = '';
+		tools.className = 'd-flex justify-content-end gap-3 mb-3';
+		for (const [name, label, state] of [['expand-all', 'Expand all', true], ['collapse-all', 'Collapse all', false]]) {
+			tools.append(iconButton(name, translated(label), () => { collapsible.forEach(item => { item.open = state; }); }));
+		}
+		form.append(tools);
 	}
 	const details = advanced && panel(advanced.label, true);
 	let group = details;
@@ -218,7 +249,9 @@ export function settingsForm(target, {operation, descriptor, values, title, subm
 			replace.addEventListener('change', () => { group.disabled = !replace.checked; });
 		}
 	}
-	for (const [name, spec] of Object.entries(descriptor.fields)) {
+	const choiceLabels = words(descriptor.choiceLabels);
+	for (const [name, described] of Object.entries(descriptor.fields)) {
+		const spec = localized(described);
 		if (replace && name === advanced.replace) continue;
 		const errorId = operation + '-' + name + '-error';
 		const grouped = details && advanced.fields.includes(name);
@@ -260,7 +293,7 @@ export function settingsForm(target, {operation, descriptor, values, title, subm
 		const customEditor = fieldEditors?.byName?.[name] ?? fieldEditors?.[spec.type];
 		const addon = customEditor || spec.type === 'list' || spec.type === 'record' ? undefined : fieldType(spec);
 		const built = addon && buildField(addon, spec, values[name], {
-			name, errorId, options: descriptor.suggestions?.[name] ?? descriptor.choiceLabels?.[name],
+			name, errorId, options: descriptor.suggestions?.[name] ?? choiceLabels?.[name],
 			report(message) { const output = document.getElementById(errorId); if (output) output.textContent = message; }
 		});
 		if (built?.composite) {
@@ -276,9 +309,9 @@ export function settingsForm(target, {operation, descriptor, values, title, subm
 			content.append(wrapper);
 			if (spec.required !== false) wrapper.dataset.required = '';
 		} else if (customEditor || spec.type === 'list' || spec.type === 'record') {
-			const widget = customEditor ? customEditor(values[name] ?? (spec.type === 'string' ? '' : []), spec, name, descriptor)
-				: spec.type === 'record' ? recordEditor(name, spec, values[name] ?? {}, descriptor.choiceLabels?.[name])
-				: listEditor(name, spec, values[name] ?? [], values.availableRoles, values.roleDevices, values.roleLabels, descriptor.choiceLabels?.[name]);
+			const widget = customEditor ? customEditor(values[name] ?? (spec.type === 'string' ? '' : []), spec, name, {...descriptor, choiceLabels})
+				: spec.type === 'record' ? recordEditor(name, spec, values[name] ?? {}, choiceLabels?.[name])
+				: listEditor(name, spec, values[name] ?? [], values.availableRoles, values.roleDevices, values.roleLabels, choiceLabels?.[name]);
 			widget.group.setAttribute('aria-describedby', errorId);
 			computed[name] = widget.read;
 			content.append(widget.group);
@@ -289,7 +322,7 @@ export function settingsForm(target, {operation, descriptor, values, title, subm
 		} else {
 			let input;
 			if (built) input = built.inputs[0];
-			else if (spec.type === 'enum') input = choices(spec, values[name], descriptor.choiceLabels?.[name]);
+			else if (spec.type === 'enum') input = choices(spec, values[name], choiceLabels?.[name]);
 			else if (spec.type === 'string' && textareas.includes(name)) {
 				input = el('textarea');
 				input.rows = 6;
@@ -357,7 +390,9 @@ export function settingsForm(target, {operation, descriptor, values, title, subm
 	bar.dataset.formActions = '';
 	const submitter = style(el('button', submit), 'button');
 	submitter.type = 'submit'; submitter.disabled = true;
+	if (danger) submitter.className = '', style(submitter, 'button.danger');
 	bar.append(submitter, errorOutput());
+	if (!form.querySelector('input:not([type="hidden"]), select, textarea, [data-field], [data-repeat], [data-form-panel]')) bar.dataset.bare = '';
 	form.append(bar);
 	section.append(form);
 	target.append(section);
@@ -369,4 +404,47 @@ export function settingsForm(target, {operation, descriptor, values, title, subm
 		const receipt = await api.request(descriptor.path, {method: descriptor.method, command: operation, body, signal});
 		if (!signal.aborted) await saved(receipt);
 	}});
+}
+
+// ---- Lists with one editor per record (page design "Lists") -------------------------------------------------------------
+
+/** A command that needs no input, as an icon button of a table row: `values` are sent as they are. */
+export function rowCommand({icon, label, command, descriptor, values, confirmation = '', api, signal, done, danger = false, disabled = false}) {
+	const form = el('form');
+	const submit = el('button', label);
+	submit.type = 'submit';
+	asIconButton(submit, icon, danger ? 'danger' : 'secondary');
+	form.append(submit);
+	for (const name of Object.keys(values)) if (name !== 'revision' && descriptor.fields?.[name]) {
+		const output = errorOutput(name);
+		output.classList.add('visually-hidden');
+		form.append(output);
+	}
+	form.append(errorOutput());
+	registerForm(form, {descriptor, signal, computed: Object.fromEntries(Object.keys(values).map(key => [key, () => values[key]])),
+		confirmation: () => confirmation, async execute(body) {
+			const receipt = await api.request(descriptor.path, {method: descriptor.method, command, body, signal});
+			if (!signal.aborted) await done(receipt);
+		}});
+	if (disabled) submit.disabled = true;
+	return form;
+}
+
+/** The editor of one record in a wide dialog; `build(body)` puts its settingsForm there. Cancel joins the form's button row. */
+export function editorDialog({host, signal}, build) {
+	const dialog = modal({host, signal, className: 'is-wide'});
+	const body = el('div');
+	dialog.dialog.append(body);
+	build(body);
+	const form = body.querySelector('form');
+	if (form) formCancel(form, () => dialog.close());
+	const heading = body.querySelector('h2');
+	if (heading) dialog.labelBy(heading);
+	dialog.open();
+	return dialog;
+}
+
+/** The buttons above a record list (Add and friends), right-aligned. */
+export function listToolbar(...buttons) {
+	return toolbar(toolbarFill(), ...buttons);
 }

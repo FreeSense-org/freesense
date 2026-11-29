@@ -57,7 +57,7 @@ $other = doc(LAN . ADMIN . '<system2/>');
 $bytes = $other->saveXML();
 WebUiSettings::setMode($other, 'enabled');
 $active = WebUiSettings::resolve($other);
-ok($active->active() && $active->permit() === ['device' => 'em1', 'address' => '192.0.2.1', 'prefix' => 24, 'client' => '192.0.2.0/24', 'port' => 443],
+ok($active->active() && $active->permit() === ['device' => 'em1', 'address' => '192.0.2.1', 'prefix' => 24, 'client' => '0.0.0.0/0', 'port' => 443, 'lockout' => [443]],
 	'Enabled state and permit tuple');
 ok(str_contains($other->saveXML(), '<lan_webui><mode>enabled</mode></lan_webui>'), 'Enabled section not written');
 WebUiSettings::setMode($other, 'enabled', 8443);
@@ -74,15 +74,24 @@ throws(static fn () => WebUiSettings::setMode($other, 'enabled', 70000), 'Invali
 ok(WebUiSettings::resolve(doc(LAN . str_replace('<name>admin</name><uid>0</uid>', '<name>ops</name><uid>2001</uid>', ADMIN) . ''))
 	->state === WebUiState::NoPassword, 'Non-member counts as administrator');
 
-// The firewall permit follows the WebUI: the whole LAN may reach the listener; a pairing is overridden on port clashes.
+// The firewall permit follows the WebUI: as in 1.2 an anti-lockout pass on the LAN, and the rules decide everywhere else.
 $permit = ManagementPermit::fromDocument($other);
 ok($permit === null, 'Disabled WebUI produced a permit');
 WebUiSettings::setMode($other, 'enabled', 443);
 $permit = ManagementPermit::fromDocument($other);
-ok($permit?->input['client'] === '192.0.2.0/24' && $permit->input['port'] === 443, 'Permit client or port');
+ok($permit?->input['client'] === '0.0.0.0/0' && $permit->input['port'] === 443 && $permit->input['lockout'] === [443], 'Permit client or port');
 $rule = $permit->render();
-ok(str_contains($rule, 'pass in quick on em1 inet proto tcp from 192.0.2.0/24 to 192.0.2.1 port 443 keep state (if-bound)')
-	&& str_contains($rule, 'block drop in quick inet proto tcp from any to 192.0.2.1 port 443'), 'Anti-lockout rule text: ' . $rule);
+ok($rule === "pass in quick on em1 inet proto tcp from any to 192.0.2.1 port 443 keep state (if-bound)\n", 'Anti-lockout rule text: ' . $rule);
+ok(ManagementPermit::fromInput($permit->input)->input === $permit->input, 'The permit survives the journal.');
+// Secure Shell joins the anti-lockout rule; disabling the rule leaves no automatic line at all.
+$ssh = doc(LAN . ADMIN . '<lan_webui><mode>enabled</mode></lan_webui>');
+$system = (new DOMXPath($ssh))->query('/freesense/system')->item(0);
+$system->appendChild($ssh->createElement('ssh'))->appendChild($ssh->createElement('enable', 'enabled'));
+ok(ManagementPermit::fromDocument($ssh)?->input['lockout'] === [443, 22], 'Secure Shell is part of the anti-lockout rule');
+$webgui = (new DOMXPath($ssh))->query('/freesense/system/webgui')->item(0) ?? $system->appendChild($ssh->createElement('webgui'));
+$webgui->appendChild($ssh->createElement('noantilockout'));
+$off = ManagementPermit::fromDocument($ssh);
+ok($off !== null && $off->input['lockout'] === [] && $off->render() === '', 'The disabled anti-lockout rule adds nothing');
 ok(ManagementPermit::fromDocument(doc(LAN . ADMIN)) === null, 'Pending WebUI must not change the firewall by itself');
 
 // Transport: proxy configuration for the WebUI; the status-only CGI root for a pairing.
@@ -103,6 +112,13 @@ $rootStart = strpos($text, "        location / {");
 ok(!str_contains(substr($text, $rootStart, strpos($text, "location = /api/v1/status") - $rootStart), 'fastcgi'), 'WebUI root still reaches FastCGI');
 $custom = HttpsConfiguration::render(new ListenerEndpoint('192.0.2.1', 8443, '192.0.2.0/24', str_repeat('a', 64)), $cert, '/var/run/freesense-management');
 ok(str_contains($custom, '"https://192.0.2.1:8443" "http://127.0.0.1:') && !str_contains($custom, '"https://192.0.2.1" '), 'Non-443 origin map');
+// HSTS: sent by the WebUI listener unless System > Advanced > Admin Access disables it, as the pinned release.
+$header = "\n        add_header Strict-Transport-Security \"max-age=31536000\";\n";
+$served = static fn (string $system): string => HttpsConfiguration::render(WebUiSettings::resolve(doc(LAN . str_replace('<system>', "<system>$system", ADMIN)
+	. '<lan_webui><mode>enabled</mode></lan_webui>'))->endpoint(str_repeat('a', 64)), $cert, '/var/run/freesense-management');
+ok(substr_count($served(''), $header) === 1, 'The WebUI listener does not send HSTS');
+ok(!str_contains($served('<webgui><disablehsts/></webgui>'), 'Strict-Transport-Security'), 'Disable HSTS is not honoured');
+
 $doc = doc(LAN);
 $pair = LanManagement::propose($doc, '192.0.2.9', 443, 'abcdef123456', str_repeat('a', 64), time() + 600);
 $status = HttpsConfiguration::render($pair, $cert, '/var/run/freesense-management');

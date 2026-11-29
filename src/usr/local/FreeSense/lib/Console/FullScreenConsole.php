@@ -38,7 +38,7 @@ final class FullScreenConsole {
 	 * @param array<string, mixed> $snapshot from ConsoleOverview::snapshot()
 	 * @param array<int, bool> $available action number => usable on this appliance
 	 * @param Closure(): array<string, mixed> $refresh gives a fresh snapshot; called when the operator presses R and every few seconds
-	 * @return string an action number as text ("0" to "18"), or n, b
+	 * @return string an action number as text ("0" to "18"), or n, b, t, u
 	 */
 	public function menu(array $snapshot, array $available, Closure $refresh, string $notice = ''): string {
 		$atKey = '1';
@@ -108,7 +108,7 @@ final class FullScreenConsole {
 				$at = $target === false ? $at : $target;
 			} elseif (strtolower($key) === 'r') {
 				$snapshot = $refresh();
-			} elseif (in_array(strtolower($key), ['n', 'b'], true) || (strtolower($key) === 'u' && isset($items['u']))) {
+			} elseif (in_array(strtolower($key), ['n', 'b'], true) || (in_array(strtolower($key), ['t', 'u'], true) && isset($items[strtolower($key)]))) {
 				return strtolower($key);
 			}
 			$atKey = $keys[$at] ?? $atKey;
@@ -126,6 +126,7 @@ final class FullScreenConsole {
 		foreach (ConsoleDashboard::OPTIONS as $number => $label) {
 			$items[(string)$number] = $label . (($available[$number] ?? true) ? '' : ' *');
 		}
+		if ($snapshot['twoFactor'] ?? false) $items['t'] = 'Two-factor: turn off for a user';
 		$items['n'] = 'Network details';
 		$items['b'] = 'Boot history';
 		return $items;

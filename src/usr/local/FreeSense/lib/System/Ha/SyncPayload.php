@@ -45,6 +45,12 @@ final readonly class SyncPayload {
 					if ($section->flag === 'synchronizeusers' && $tag === 'user' && !$adminSync && self::isAdministrator($node)) {
 						continue;
 					}
+					if ($section->flag === 'synchronizevirtualip') {
+						if (!self::isShared($node)) {
+							continue;
+						}
+						$node = self::asSecondary($node);
+					}
 					$xml .= $source->saveXML($node);
 				}
 				$texts[] = $xml;
@@ -131,6 +137,14 @@ final readonly class SyncPayload {
 						}
 					}
 				}
+				if ($flag === 'synchronizevirtualip') {
+					// The receiver keeps the addresses that are its own (1.2 restore_config_section).
+					foreach (self::children($holder, $tag) as $own) {
+						if (!self::isShared($own)) {
+							$kept[] = $own->cloneNode(true);
+						}
+					}
+				}
 				$anchor = self::replaceChildren($holder, $tag);
 				foreach ([...$kept, ...array_map(static fn(DOMElement $element): DOMNode => $target->importNode($element, true), $elements)] as $node) {
 					$anchor === null ? $holder->appendChild($node) : $holder->insertBefore($node, $anchor);
@@ -145,6 +159,31 @@ final readonly class SyncPayload {
 			}
 		}
 		return $applied;
+	}
+
+	private static function text(DOMNode $node, string $name): string {
+		foreach ($node->childNodes as $child) {
+			if ($child instanceof DOMElement && $child->tagName === $name) {
+				return trim($child->textContent);
+			}
+		}
+		return '';
+	}
+
+	/** Virtual IPs a cluster shares: CARP addresses and IP Aliases on a CARP address (1.2 backup_vip_config_section()). */
+	private static function isShared(DOMNode $vip): bool {
+		return self::text($vip, 'mode') === 'carp' || str_starts_with(self::text($vip, 'interface'), '_vip');
+	}
+
+	/** The other node advertises with a higher skew, so this one stays the master. */
+	private static function asSecondary(DOMNode $vip): DOMNode {
+		$copy = $vip->cloneNode(true);
+		foreach ($copy->childNodes as $child) {
+			if ($child instanceof DOMElement && $child->tagName === 'advskew' && trim($child->textContent) !== '') {
+				$child->textContent = (string)min(254, (int)$child->textContent + 100);
+			}
+		}
+		return $copy;
 	}
 
 	private static function isAdministrator(DOMNode $user): bool {

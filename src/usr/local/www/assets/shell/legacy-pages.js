@@ -7,7 +7,8 @@ import {applyChanges} from '../shared/apply-changes.js';
 import {style, labeled, fieldHelp} from '../shared/ui.js';
 import {ipv6Bytes} from '../shared/formats.js';
 import {RequestError} from '../shared/commands.js';
-import {settingsForm} from '../shared/settings-form.js';
+import {editorDialog, listToolbar, settingsForm} from '../shared/settings-form.js';
+import {button, iconButton, rowActions} from '../shared/ui.js';
 import {message as translated} from '../shared/language.js';
 import {dhcpReturnStatus, editableRule, firewallForms, ruleInterfaceLabel, ruleOwner} from '../firewall/rules.js';
 import {portForwardPage} from '../firewall/port-forwards.js';
@@ -62,9 +63,10 @@ function interfaces(ctx, data, overview) {
 function firewall(ctx, data, editable = false) {
 	const {content, table, facts, node} = scope(ctx);
 	if (!data || !Array.isArray(data.rules) || typeof data.revision !== 'string') throw new Error('Invalid firewall policy.');
-	const values = [['Saved rules', data.rules.length]];
+	// The editable list counts its own rules; the read-only view states the totals.
+	const values = editable ? [] : [['Saved rules', data.rules.length]];
 	if (data.outbound_nat != null) values.push(['Outbound NAT', {disabled: 'Disabled', automatic: 'Automatic', hybrid: 'Hybrid', manual: 'Manual'}[data.outbound_nat] ?? 'Unknown']);
-	content.append(facts(values));
+	if (values.length) content.append(facts(values));
 	if (data.dhcp_return) content.append(dhcpReturnStatus(data.dhcp_return, facts));
 	const section = node('section');
 	const listed = data.rules.map((rule, index) => ({rule, order: index + 1}))
@@ -128,6 +130,12 @@ function firewall(ctx, data, editable = false) {
 
 async function addressAliases(ctx, edit, selected = '', proposed = null) {
 	const {content, api, signal, permissions, table, facts, node, showPage} = scope(ctx);
+	if (location.pathname === '/firewall/aliases/urls') {
+		const {urlAliasPage} = await import('../firewall/url-aliases.js');
+		if (signal.aborted) return;
+		return urlAliasPage({signal, edit, selected, listingAllowed: permissions.aliases, api, content, node, table,
+			refresh: (message, selection) => showPage(false, message, selection)});
+	}
 	const {aliasPage} = await import('../firewall/aliases.js');
 	if (signal.aborted) return;
 	return aliasPage({signal, edit, selected, proposed, ports: location.pathname === '/firewall/aliases/ports',
@@ -277,47 +285,35 @@ function packageCollection(ctx, slug, values, available) {
 	const columns = Object.entries(collection.columns);
 	const canEdit = Object.hasOwn(available, op('edit'));
 	const canRemove = Object.hasOwn(available, op('remove'));
-	const editor = node('div');
+	// The editor opens in a dialog, so the list keeps its place and the page stays short.
 	function edit(row, duplicate = false) {
-		editor.replaceChildren();
-		const fields = {...values, ...(row ?? collection.defaults), ...(duplicate ? collection.copyReset : {})};
-		form(editor, 'edit', fields, collection.editTitle);
-		const id = editor.querySelector('[data-computed="id"]');
-		if (id) id.readOnly = true;
-		if (row && !duplicate && canRemove) {
-			form(editor, 'remove', {id: row.id, revision: values.revision}, 'Remove ' + item);
-			const selected = editor.querySelector('section:last-child [data-computed="id"]');
-			if (selected) selected.readOnly = true;
-		}
-		editor.querySelector('input:not([type="hidden"]):not([readonly])')?.focus();
+		editorDialog({host: content, signal}, editor => {
+			const fields = {...values, ...(row ?? collection.defaults), ...(duplicate ? collection.copyReset : {})};
+			form(editor, 'edit', fields, collection.editTitle);
+			const id = editor.querySelector('[data-computed="id"]');
+			if (id) id.readOnly = true;
+			if (row && !duplicate && canRemove) {
+				form(editor, 'remove', {id: row.id, revision: values.revision}, 'Remove ' + item);
+				const selected = editor.querySelector('section:last-child [data-computed="id"]');
+				if (selected) selected.readOnly = true;
+			}
+		});
 	}
 	if (rows.length) {
 		const grid = table([...columns.map(([, label]) => label), ...(canEdit || canRemove ? ['Actions'] : [])],
 			rows.map(row => columns.map(([key]) => draw(row[key]))));
 		if (canEdit || canRemove) {
 			[...grid.querySelector('tbody').rows].forEach((tr, i) => {
-				const button = node('button', 'Edit'); button.type = 'button'; style(button, 'button.secondary');
-				button.setAttribute('aria-label', 'Edit ' + item + ' ' + rows[i].id);
-				button.addEventListener('click', () => edit(rows[i]));
-				const actions = tr.insertCell();
-				actions.append(button);
-				if (canEdit && collection.copyReset) {
-					const copy = node('button', 'Duplicate'); copy.type = 'button'; style(copy, 'button.secondary');
-					copy.setAttribute('aria-label', 'Duplicate ' + item + ' ' + rows[i].id);
-					copy.addEventListener('click', () => edit(rows[i], true));
-					actions.append(copy);
-				}
+				const actions = rowActions(iconButton('edit', 'Edit ' + item + ' ' + rows[i].id, () => edit(rows[i])));
+				if (canEdit && collection.copyReset) actions.append(iconButton('copy', 'Duplicate ' + item + ' ' + rows[i].id, () => edit(rows[i], true)));
+				tr.insertCell().append(actions);
 			});
 		}
 		content.append(grid);
 	} else {
 		content.append(node('p', 'No ' + item + 's configured.', 'quiet'));
 	}
-	if (canEdit) {
-		const add = node('button', collection.createLabel); add.type = 'button';
-		add.addEventListener('click', () => edit(null)); content.append(add);
-	}
-	content.append(editor);
+	if (canEdit) content.append(listToolbar(button(collection.createLabel, () => edit(null), '')));
 	form(content, 'apply', values, 'Apply changes');
 }
 
@@ -395,8 +391,9 @@ const views = new Map([
 	['/system/routing/gateways/edit', 'Edit gateway'], ['/system/routing/groups', 'Gateway Groups'],
 		['/system/routing/groups/edit', 'Edit Gateway Group'], ['/system/routing/routes', 'Static Routes'],
 	['/system/routing/routes/edit', 'Edit static route'], ['/interfaces/groups', 'Interface Groups'], ['/interfaces/groups/edit', 'Edit interface group'],
-	['/firewall/aliases', 'Address aliases'], ['/firewall/aliases/ports', 'Port aliases'],
+	['/firewall/aliases', 'Address aliases'], ['/firewall/aliases/ports', 'Port aliases'], ['/firewall/aliases/urls', 'URL aliases'],
 		['/diagnostics/configuration-history', 'Configuration History'], ['/diagnostics/states', 'States'],
+	['/diagnostics/backup/import', 'Import 1.2 configuration'],
 	['/status/dhcp-leases', 'DHCP Leases'], ['/diagnostics/routes', 'Routes'], ['/diagnostics/system-activity', 'System Activity'], ['/diagnostics/smart', 'S.M.A.R.T. Status'],
 	['/diagnostics/tables', 'Tables'], ['/diagnostics/arp', 'ARP Table'], ['/diagnostics/ndp', 'NDP Table'], ['/diagnostics/sockets', 'Sockets'],
 	['/diagnostics/pf-info', 'pfInfo'], ['/diagnostics/pf-top', 'pfTop'], ['/diagnostics/states-summary', 'States Summary'], ['/diagnostics/states/sources', 'Source Tracking'],
@@ -473,7 +470,7 @@ register(['All Keys', 'My API Keys'], async (ctx) => {
 	await apiKeysPage(content,api,signal,name === 'All Keys',permissions.allApiKeys,() => {
 		history.replaceState(null,'','/');
 		signOut('Your API key was revoked. Sign in with a different key.');
-	});
+	},permissions);
 });
 
 register(['Remote Logging'], async (ctx) => {
@@ -550,6 +547,13 @@ register(['Configuration History'], async (ctx) => {
 	if (!permissions.configurationHistory) throw new RequestError(403);
 	const {configurationHistoryPage} = await import('../diagnostics/configuration-history.js');
 	await configurationHistoryPage(content, api, signal, table, message => showPage(false, message));
+});
+
+register(['Import 1.2 configuration'], async (ctx) => {
+	const {content, api, signal, permissions} = scope(ctx);
+	if (!permissions.configurationImport) throw new RequestError(403);
+	const {configurationImportPage} = await import('../diagnostics/configuration-import.js');
+	await configurationImportPage(content, api, signal);
 });
 
 register(['Services status'], async (ctx) => {
@@ -727,14 +731,16 @@ register(['Firewall'], async (ctx) => {
 		permissions.nat ? api.request('/api/v1/firewall/nat/outbound-mode', {signal}) : null
 	]);
 	if (!signal.aborted) {
-		if (policy) firewall(ctx, policy, Boolean(forms.operations.saveRules));
-		else if (nat) content.append(facts([['Outbound NAT', nat.mode]]));
+		const editable = Boolean(forms.operations.saveRules);
+		if (policy && !editable) firewall(ctx, policy);
+		else if (!policy && nat) content.append(facts([['Outbound NAT', nat.mode]]));
 		firewallForms(content, forms.operations, policy, nat, api, signal, () => showPage(false, 'Draft saved.'), ruleSelection);
+		if (policy && editable) firewall(ctx, policy, true);
 		await applyChanges(content, {operations: forms.operations, operation: policy ? 'applyFirewallRules' : 'applyNat', api, signal});
 	}
 });
 
-register(['Address aliases', 'Port aliases'], async (ctx) => {
+register(['Address aliases', 'Port aliases', 'URL aliases'], async (ctx) => {
 	const {permissions, selected, aliasDraft} = scope(ctx);
 	if (!permissions.aliases && !permissions.aliasEditor) throw new RequestError(403);
 	await addressAliases(ctx, true, selected, aliasDraft);
@@ -960,7 +966,15 @@ register(['Overview'], async (ctx) => {
 	if (first) return pages.get(first[1])(ctx);
 	const landing = overviewThen.find(([allowed]) => allowed(permissions));
 	if (landing) return landing[1](ctx);
-	throw new RequestError(403);
+	// As in 1.2: signing in without the Dashboard goes to the first page the account's privileges give it. Only at the home
+	// address; opening /overview itself keeps answering that the page is not available.
+	if (location.pathname !== '/') throw new RequestError(403);
+	const target = [...document.querySelectorAll('nav a[data-page]:not([hidden])')].find(link => !['/', '/overview', '/account'].includes(link.pathname));
+	if (target) return ctx.navigate(target.pathname);
+	const note = document.createElement('p');
+	note.dataset.noPage = '';
+	note.textContent = translated('No page assigned to this user! Use Logout to sign out.');
+	ctx.target.append(note);
 });
 register(['Interfaces'], async (ctx) => {
 	if (!ctx.permissions.interfaces) throw new RequestError(403);

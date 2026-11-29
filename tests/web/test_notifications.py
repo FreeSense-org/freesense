@@ -4,6 +4,7 @@ import unittest
 
 from playwright.sync_api import expect
 import ui_helpers  # noqa: F401  (installs the form-grid sweep; see ui_helpers.py)
+from ui_helpers import OPEN_PANELS
 
 from advanced_fixture import AdvancedBrowserCase, AdvancedFixture
 
@@ -60,6 +61,7 @@ class NotificationsBrowserTests(AdvancedBrowserCase):
     def setUp(self):
         self.server.state = fresh_state()
         super().setUp()
+        self.page.add_init_script(OPEN_PANELS)
 
     def open(self):
         self.sign_in(PAGE)
@@ -68,7 +70,7 @@ class NotificationsBrowserTests(AdvancedBrowserCase):
     def test_sections_labels_and_write_only_secrets(self):
         self.open()
         expect(self.page.get_by_text("System / Advanced / Notifications")).to_be_visible()
-        expect(self.page.locator("legend")).to_have_text(["General Settings", "E-Mail", "Sounds", "Telegram", "Webhook"])
+        expect(self.page.locator("[data-panel-title]")).to_have_text(["General Settings", "E-Mail", "Sounds", "Telegram", "Webhook"])
         for label in ["Enable daily notifications of expired and soon-to-expire certificates", "Ignore notifications for revoked certificates",
                       "Certificate Expiration Threshold", "Disable SMTP Notifications", "E-Mail server", "SMTP Port of E-Mail server",
                       "Connection timeout to E-Mail server", "Secure SMTP Connection", "Validate the SSL/TLS certificate presented by the server",
@@ -87,8 +89,8 @@ class NotificationsBrowserTests(AdvancedBrowserCase):
         include = self.page.get_by_label("Include Notification E-Mail auth password", exact=True)
         expect(include).not_to_be_checked()
         self.assertNotIn(PASSWORD, self.page.content())
-        self.assertEqual(self.page.locator("fieldset[data-settings-section] input[type=password]").count(), 3)
-        expect(self.page.locator("fieldset[data-settings-section] input[type=password]").first).to_be_disabled()
+        self.assertEqual(self.page.locator("[data-settings-section] input[type=password]").count(), 3)
+        expect(self.page.locator("[data-settings-section] input[type=password]").first).to_be_disabled()
         self.shot("form")
 
     def test_security_choice_follows_the_default_port(self):

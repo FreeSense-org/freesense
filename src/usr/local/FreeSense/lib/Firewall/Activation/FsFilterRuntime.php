@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace FreeSense\Firewall\Activation;
 
 use FreeSense\Firewall\Aliases\AddressAliases;
+use FreeSense\Firewall\Aliases\UrlTables;
 use FreeSense\Firewall\Automatic\BogonTables;
 use FreeSense\Firewall\Automatic\LoginProtection;
 use FreeSense\Firewall\Diagnostics\PfTables;
@@ -119,7 +120,7 @@ final class FsFilterRuntime implements FsFirewallBackend {
 		$tables = [];
 		foreach ($listing as $row) {
 			$name = $row['name'] ?? null;
-			if (is_string($name) && ($row['anchor'] ?? '') === '' && in_array($name, self::EXTERNAL_TABLES, true)) continue;
+			if (is_string($name) && ($row['anchor'] ?? '') === '' && (in_array($name, self::EXTERNAL_TABLES, true) || UrlTables::ownTable($name))) continue;
 			if (!is_string($name) || ($row['anchor'] ?? '') !== '' || !FsFilterFingerprint::nativeName($name) || isset($tables[$name])) {
 				throw new DomainException('Cannot own PF while external anchors, tables or unrecognized table records exist.');
 			}
@@ -175,6 +176,9 @@ final class FsFilterRuntime implements FsFirewallBackend {
 						FilterLogService::requireTap();
 					}
 				}
+				if ($candidate->urlTables() !== []) {
+					$this->preloadUrlTables($candidate);
+				}
 				$loaded = $this->load($path, $wanted, $expectedBefore, $enable, $predecessor);
 				if ($candidate->loginProtection !== null) {
 					try {
@@ -191,6 +195,14 @@ final class FsFilterRuntime implements FsFirewallBackend {
 						syslog(LOG_ERR, 'FreeSense firewall: bogon networks are not enforced: ' . $error->getMessage());
 					}
 				}
+				// URL alias tables likewise: fill them from the last good lists.
+				foreach ($candidate->urlTables() as $alias) {
+					try {
+						(new UrlTables())->load($alias);
+					} catch (\RuntimeException $error) {
+						syslog(LOG_ERR, 'FreeSense firewall: ' . $error->getMessage());
+					}
+				}
 				return $loaded;
 			};
 			try {
@@ -199,6 +211,23 @@ final class FsFilterRuntime implements FsFirewallBackend {
 				$open = false;
 			}
 		});
+	}
+
+	/** The URL alias tables are filled before the rules that use them; the table entry limit has to be in force for that. */
+	private function preloadUrlTables(SavedCandidate $candidate): void {
+		if (preg_match('/^set limit table-entries [0-9]+$/m', $candidate->text, $limit) === 1) {
+			try {
+				$this->syntax->staged($limit[0] . "\n", fn(string $file): string => $this->run(['-m', '-O', '-f', $file]));
+			} catch (RuntimeException $error) {
+				syslog(LOG_ERR, 'FreeSense firewall: the table entry limit was not applied: ' . $error->getMessage());
+			}
+		}
+		try {
+			(new UrlTables())->preload($candidate->urlTables(), $candidate->openInversions());
+		} catch (RuntimeException $error) {
+			syslog(LOG_ERR, 'FreeSense firewall: ' . $error->getMessage());
+			throw new DomainException($error->getMessage());
+		}
 	}
 
 	private function load(string $path, array $wanted, array $expectedBefore, bool $enable, ?array $predecessor): array {

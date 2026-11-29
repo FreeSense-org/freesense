@@ -7,6 +7,7 @@ use Closure;
 use DOMDocument;
 use DomainException;
 use FreeSense\Config\ConfigurationStore;
+use FreeSense\Network\Gateways\DynamicGateway;
 use FreeSense\Network\Gateways\GatewayMonitor;
 use FreeSense\Network\Gateways\GatewaySource;
 use FreeSense\Network\IpLiteral;
@@ -25,8 +26,8 @@ final readonly class IndividualGatewayRoutes {
 	public static function choices(ConfigurationStore $store,DOMDocument $doc): array {
 		$choices = [];
 		foreach ((new GatewayMonitor($store))->targets($doc) as $id=>$target) {
-			$link = $target['historyBinding'];
-			if ($link !== null) $choices[$id] = ['name'=>$target['name'],'family'=>$target['family'] === 4 ? 'inet' : 'inet6','address'=>$link['gateway']];
+			$link = $target['historyBinding'] ?? $target['unresolved'];
+			if ($link !== null) $choices[$id] = ['name'=>$target['name'],'family'=>$target['family'] === 4 ? 'inet' : 'inet6','address'=>DynamicGateway::resolved($link) ? $link['gateway'] : 'dynamic'];
 		}
 		return $choices;
 	}
@@ -36,36 +37,47 @@ final readonly class IndividualGatewayRoutes {
 		$monitor ??= new GatewayMonitor($store);
 		$targets = $monitor->targets($doc);
 		$restoring = false;
-		if (array_diff($ids,['wan4','wan6'])) {
+		if (array_filter($ids, static fn(string $id): bool => !DynamicGateway::builtinId($id))) {
 			$record = (new StaticRouteReceipt($store->directory))->read();
 			$restoring = $record['boot'] !== $boot();
 			if (!$restoring && $record['pending'] !== null) throw new DomainException('Finish recovery of the pending static route operation first.');
 		}
 		$devices = $collector->collect()->devices;
-		$samples = $monitor->groupInputs($doc,$now,true);
+		$samples = $monitor->groupInputs($doc,$now,true,awaiting: true);
 		$bindings = $readings = [];
 		foreach ($ids as $id) {
 			$target = $targets[$id] ?? null;
 			$link = $target['historyBinding'] ?? null;
-			if ($link === null) throw new DomainException('Review the original gateway and its confirmed interface first.');
+			if ($link === null) {
+				// A dynamic gateway whose interface has no lease or link yet (1.2: a gateway without an address).
+				$link = $target['unresolved'] ?? throw new DomainException('Review the original gateway and its confirmed interface first.');
+				$bindings[$id] = ['link'=>$link,'monitor_disabled'=>$target['disabled']];
+				$readings[$id] = ['state'=>'unavailable','source'=>null];
+				continue;
+			}
 			$unmonitored = $target['disabled'];
 			$bindings[$id] = ['link'=>$link,'monitor_disabled'=>$unmonitored];
-			if ($restoring && !$target['default']) {
-				$readings[$id] = ['state'=>'unavailable','source'=>null];
-				continue;
-			}
-			try {
-				$live = $source->resolve($link,$target['verify_default'],$devices);
-			} catch (DomainException|InvalidArgumentException|RuntimeException) {
-				// FreeBSD may return no on-link FIB entry after an address or peer disappears.
-				$readings[$id] = ['state'=>'unavailable','source'=>null];
-				continue;
-			}
 			$sample = $samples[$id] ?? [];
-			$ready = ($sample['binding'] ?? null) === $live['key'] && ($unmonitored
+			// 1.2 routes to an unmonitored gateway and to one it takes no action on. A gateway the monitor has not reported
+			// on is not known to be down either: its rules must not leave by the default route meanwhile.
+			$regardless = !($target['force_down'] ?? false) && ($unmonitored || ($target['action_disable'] ?? false) || ($sample['health'] ?? '') === 'pending');
+			$live = null;
+			if (!$restoring || $target['default']) {
+				try {
+					$live = $source->resolve($link,$target['verify_default'],$devices);
+				} catch (DomainException|InvalidArgumentException|RuntimeException) {
+					// FreeBSD may return no on-link FIB entry after an address or peer disappears.
+				}
+			}
+			if ($live === null) {
+				$readings[$id] = $regardless && isset($devices[$link['device']]) && GatewaySource::acceptsSource($link,$link['primary'])
+					? ['state'=>'ready','source'=>$link['primary']] : ['state'=>'unavailable','source'=>null];
+				continue;
+			}
+			$ready = $regardless || (($sample['binding'] ?? null) === $live['key'] && ($unmonitored
 				? ($sample['health'] ?? '') === 'unmonitored'
-				: (($sample['source'] ?? null) === $live['source'] && in_array($sample['health'] ?? '', ['healthy','warning'],true)));
-			$readings[$id] = ['state'=>$ready ? 'ready' : 'down','source'=>$live['source']];
+				: (($sample['source'] ?? null) === $live['source'] && in_array($sample['health'] ?? '', ['healthy','warning'],true))));
+			$readings[$id] = $ready || !$unmonitored ? ['state'=>$ready ? 'ready' : 'down','source'=>$live['source']] : ['state'=>'unavailable','source'=>null];
 		}
 		return self::fromInput(['bindings'=>$bindings,'readings'=>$readings]);
 	}
@@ -100,7 +112,7 @@ final readonly class IndividualGatewayRoutes {
 			if ($wan4Only && ($link['role'] !== 'wan' || IpLiteral::parse($link['gateway'])->version() !== 4)) continue;
 			$links ??= RoutingLinks::fromDocument($doc);
 			$row = $links->defaults[$id] ?? ['address'=>$link['gateway'],'role'=>$link['role']];
-			if ((in_array($id,['wan4','wan6'],true) && !isset($links->defaults[$id])) || $links->gateway($row) !== $link) {
+			if ((DynamicGateway::builtinId($id) && !isset($links->defaults[$id])) || !DynamicGateway::same($links->gateway($row),$link)) {
 				throw new DomainException('The interface assignment or System default of an approved individual gateway changed.');
 			}
 		}
@@ -112,8 +124,7 @@ final readonly class IndividualGatewayRoutes {
 			'Select an individual gateway from the rule family.');
 		return match ($this->readings[$id]['state']) {
 			'ready'=>' route-to ('.$link['device'].' '.GatewaySource::destination($link).')',
-			'unavailable'=>$whenUnavailable === 'skip' ? null : '',
-			default=>'',
+			default=>$whenUnavailable === 'skip' ? null : '',
 		};
 	}
 }

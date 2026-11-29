@@ -186,12 +186,11 @@ class InterfacesBrowserTests(AdvancedBrowserCase):
         expect(self.row("Guest").get_by_role("button", name="Delete Guest")).to_be_disabled()
         expect(self.row("OPT1").get_by_role("button", name="Delete OPT1")).to_be_enabled()
         tabs = self.page.locator("nav[data-tabs] a")
-        # PPPs is a ported page tab (D4); this fixture identity holds no `page-interfaces-ppps`, so the tab is left out for it.
-        expect(tabs).to_have_text(["Interface Assignments", "NIC Settings", "Interface Groups", "VLANs", "Bridges", "LAGGs", "Wireless", "QinQs",
-                                   "GREs", "GIFs", "VXLANs"])
+        # The other tabs are ported pages; this fixture identity holds none of their grants, so the tabs are left out for it.
+        expect(tabs).to_have_text(["Interface Assignments", "NIC Settings", "Interface Groups", "Wireless"])
         expect(self.page.get_by_role("link", name="NIC Settings", exact=True)).to_have_attribute("href", "/interfaces/nic-settings")
-        expect(self.page.get_by_text("VLANs", exact=True)).to_have_attribute("aria-disabled", "true")
-        expect(self.page.get_by_text("VLANs", exact=True)).to_have_attribute("title", "Not ported yet")
+        expect(self.page.get_by_text("Wireless", exact=True)).to_have_attribute("aria-disabled", "true")
+        expect(self.page.get_by_text("Wireless", exact=True)).to_have_attribute("title", "Not ported yet")
         self.shot("table")
 
     def test_change_ports_swap_and_duplicate_error(self):

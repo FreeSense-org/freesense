@@ -20,9 +20,7 @@
 .nic-custom { margin-inline-start: .35rem; padding: 0 .35rem; border-radius: .25rem; background: color-mix(in srgb, var(--accent) 14%, var(--surface)); color: var(--accent); font-size: .78rem; font-weight: 600; }
 .nic-legend { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; align-items: center; font-size: .86rem; }
 .nic-legend .nic-chip { min-width: 0; margin-inline-end: .2rem; }
-.nic-dialog { width: min(46rem, calc(100% - 2rem)); max-height: min(88dvh, 52rem); padding: 1.35rem; border: 1px solid var(--line); border-radius: .55rem; background: var(--surface); color: var(--ink); overflow-y: auto; }
-.nic-dialog::backdrop { background: rgb(18 27 47 / .44); }
-.nic-dialog h2 { margin-bottom: .75rem; }
+.nic-dialog { width: min(46rem, calc(100% - 2rem)); }
 .nic-form { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: .65rem 1rem; align-items: start; }
 .nic-form > label { margin: .45rem 0 0; font-weight: 600; }
 .nic-form :is(select, .fs-select), .nic-form input { max-width: 28rem; width: 100%; }
@@ -51,7 +49,8 @@
 .nic-check p { grid-column: 2; }
 form[aria-label="NIC profile"] > section { margin-top: 1.6rem; }
 form[aria-label="NIC profile"] > .nic-actions { max-width: 58rem; }
-@media (max-width: 36rem) {
+/* Under 720 px the labels sit above their controls. */
+@media (max-width: 45rem) {
 	.nic-form, .nic-facts { grid-template-columns: 1fr; gap: .25rem; }
 	.nic-form > label { margin-top: .6rem; }
 }

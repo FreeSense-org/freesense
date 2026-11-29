@@ -32,7 +32,13 @@ final class ResolverOptions {
 		'infra_host_ttl' => ['Infrastructure host cache lifetime (seconds)', '900', ['60','120','300','600','900']],
 		'infra_cache_numhosts' => ['Infrastructure hosts to cache', '10000', ['1000','5000','10000','20000','50000','100000','200000']],
 		'unwanted_reply_threshold' => ['Unwanted reply threshold', 'disabled', ['disabled','5000000','10000000','20000000','40000000','50000000']],
+		'log_verbosity' => ['Log Level', '1', ['0','1','2','3','4','5']],
 	];
+
+	/** The pinned choices of Log Level. */
+	public const array LOG_LEVELS = ['0' => 'Level 0: No logging', '1' => 'Level 1: Basic operational information',
+		'2' => 'Level 2: Detailed operational information', '3' => 'Level 3: Query level information',
+		'4' => 'Level 4: Algorithm level information', '5' => 'Level 5: Client identification for cache misses'];
 
 	public static function parse(string $key, string $text): bool|string|int {
 		if (($key === self::MANUAL_ACCESS || isset((self::DIRECTIVES + self::DNSSEC)[$key])) && $text === '') {
@@ -65,6 +71,8 @@ final class ResolverOptions {
 			if ($key === 'msgcachesize') {
 				$lines[] = "  msg-cache-size: {$value}m";
 				$lines[] = '  rrset-cache-size: ' . (2 * (int)$value) . 'm';
+			} elseif ($key === 'log_verbosity') {
+				$lines[] = "  verbosity: $value";
 			} else {
 				$lines[] = '  ' . str_replace('_', '-', $key) . ': ' . ($value === 'disabled' ? '0' : $value);
 			}

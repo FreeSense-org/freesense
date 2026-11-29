@@ -8,6 +8,8 @@ use InvalidArgumentException;
 /** Closed, literal memberships for the tables referenced by one immutable PF generation. */
 final readonly class AliasTables {
 	public array $native;
+	/** @var array<string,true> aliases whose table members follow a downloaded list */
+	public array $external;
 
 	/** @param list<array> $records validated rule records for this generation */
 	public function __construct(public array $members, array $records, public array $portSets = []) {
@@ -16,11 +18,15 @@ final readonly class AliasTables {
 		if (count($members) > AddressAliases::MAX_ALIASES || array_diff_key($used, $members) || array_diff_key($members, $used)) {
 			throw new InvalidArgumentException('The candidate must include exactly the static aliases referenced by its rules.');
 		}
-		$native = [];
+		$native = $external = [];
 		$total = 0;
 		foreach ($members as $name => $rows) {
 			if (!is_string($name) || !AddressAliases::validName($name) || !is_array($rows) || !array_is_list($rows) || $rows === []) {
 				throw new InvalidArgumentException('Invalid static alias name or membership in the firewall candidate.');
+			}
+			if ($rows === [UrlTables::EXTERNAL]) {
+				$external[$name] = true;
+				continue;
 			}
 			$total += count($rows);
 			if ($total > AddressAliases::MAX_RESOLVED_MEMBERS) {
@@ -41,6 +47,7 @@ final readonly class AliasTables {
 		}
 		ksort($native, SORT_STRING);
 		$this->native = $native;
+		$this->external = $external;
 	}
 
 	public static function nativeName(string $name): string {
@@ -55,7 +62,7 @@ final readonly class AliasTables {
 		if (!isset($this->members[$name])) {
 			throw new InvalidArgumentException('The selected address alias has no resolved membership.');
 		}
-		return '<' . self::nativeName($name) . '>';
+		return '<' . (isset($this->external[$name]) ? UrlTables::tableName($name) : self::nativeName($name)) . '>';
 	}
 
 	/** The same address alias may be used by filtering and translation. */

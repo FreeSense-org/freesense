@@ -1,0 +1,11 @@
+[
+	["Alias \"web_ports\" is not imported: the type \"mac\" is not supported.", "Alias „web_ports“ wird nicht importiert: der Typ „mac“ wird nicht unterstützt."],
+	["Firewall rule 3 (LAN, block, \"no smtp\") is not imported: it has a schedule (it is never imported as an always active rule); it limits its states. It is a BLOCK rule: without it, later rules would allow what it stops. In 1.2, rewrite or disable it.", "Firewall-Regel 3 (LAN, block, „no smtp“) wird nicht importiert: Sie hat einen Zeitplan (sie wird nie als dauerhaft aktive Regel importiert); sie begrenzt ihre States. Es ist eine BLOCK-Regel: Ohne sie würden spätere Regeln erlauben, was sie stoppt. Schreiben Sie sie in 1.2 um oder deaktivieren Sie sie."],
+	["Disabled: Port forward 2 \"web\" is not imported: IPv6 port forwards are not supported.", "Deaktiviert: Portweiterleitung 2 „web“ wird nicht importiert: IPv6-Portweiterleitungen werden nicht unterstützt."],
+	["Virtual IP \"vip one\" is not applied by 2.0.", "Virtuelle IP „vip one“ wird von 2.0 nicht angewendet."],
+	["Dynamic DNS client entry 2 is not applied by 2.0.", "Dynamic-DNS-Client, Eintrag 2, wird von 2.0 nicht angewendet."],
+	["Gateway \"WAN2\": the setting \"foo\" is not applied.", "Gateway „WAN2“: Die Einstellung „foo“ wird nicht angewendet."],
+	["GIF gif0 is not created: The device name gif0 cannot be used.", "GIF gif0 wird nicht angelegt: Der Gerätename gif0 kann nicht verwendet werden."],
+	["DHCP server on the LAN: the option \"staticarp\" is not applied. In 1.2, switch it off.", "DHCP-Server im LAN: Die Option „staticarp“ wird nicht angewendet. Schalten Sie sie in 1.2 aus."],
+	["A shell command is configured; 2.0 does not run it.", "Konfiguriert: Shell-Befehl. 2.0 führt ihn nicht aus."]
+]

@@ -19,9 +19,13 @@ freesense_config_start()
 {
 	if /usr/local/sbin/freesense-config init; then
 		echo 'FreeSense configuration ready.'
-		/usr/local/sbin/freesense-config apply-lan || { echo 'WARNING: FreeSense LAN startup failed.' >&2; return 1; }
+		# Virtual devices (VLANs and the like) exist before an assignment on them gets its address.
 		failed=0
+		/usr/local/sbin/freesense-devices boot || { echo 'WARNING: FreeSense virtual device startup failed.' >&2; failed=1; }
+		/usr/local/sbin/freesense-config apply-lan || { echo 'WARNING: FreeSense LAN startup failed.' >&2; return 1; }
 		/usr/local/sbin/freesense-config apply-wan || { echo 'WARNING: FreeSense WAN startup failed.' >&2; failed=1; }
+		# Tunnels need the addresses of their parent interfaces.
+		/usr/local/sbin/freesense-devices boot || { echo 'WARNING: FreeSense tunnel startup failed.' >&2; failed=1; }
 		/usr/local/sbin/freesense-config apply-opt || { echo 'WARNING: FreeSense optional interface startup failed.' >&2; failed=1; }
 		return "$failed"
 	else

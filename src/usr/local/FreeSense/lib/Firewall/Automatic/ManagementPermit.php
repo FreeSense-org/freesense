@@ -6,10 +6,20 @@ namespace FreeSense\Firewall\Automatic;
 use DOMDocument;
 use DomainException;
 use FreeSense\Auth\LanManagement;
+use FreeSense\Firewall\Aliases\PortRange;
+use FreeSense\Management\WebUiResolution;
+use FreeSense\Network\Interfaces\LanAddress;
 use FreeSense\Network\Interfaces\InterfaceBinding;
 use InvalidArgumentException;
 
-/** The public LAN tuple confirmed in the firewall journal. Credential rotation keeps its rules identical. */
+/**
+ * The public LAN tuple confirmed in the firewall journal. Credential rotation keeps its rules identical.
+ *
+ * Two listeners use it. The WebUI (`lockout` present) follows 1.2: an anti-lockout pass from the LAN interface for those
+ * ports unless disabled, and no block, so the operator's rules decide for every other network while the default deny still
+ * closes what no rule passes. The console-paired status listener (no `lockout`) passes its one approved client and blocks
+ * the port for everyone else.
+ */
 final readonly class ManagementPermit {
 	private function __construct(public array $input) {}
 
@@ -19,14 +29,24 @@ final readonly class ManagementPermit {
 	}
 
 	public static function fromInput(mixed $input): self {
-		if (!is_array($input) || count($input) !== 5 || !is_string($input['device'] ?? null)
+		$webui = is_array($input) && array_key_exists('lockout', $input);
+		if (!is_array($input) || count($input) !== ($webui ? 6 : 5) || !is_string($input['device'] ?? null)
 			|| !is_string($input['address'] ?? null) || !is_int($input['prefix'] ?? null)
 			|| !is_string($input['client'] ?? null) || !is_int($input['port'] ?? null)) {
 			throw new InvalidArgumentException('Invalid confirmed LAN management binding.');
 		}
 		['device' => $device, 'address' => $address, 'prefix' => $prefix, 'client' => $client, 'port' => $port] = $input;
-		LanManagement::validateNetwork($device, $address, $prefix, $client, $port);
-		return new self(compact('device', 'address', 'prefix', 'client', 'port'));
+		if (!$webui) {
+			LanManagement::validateNetwork($device, $address, $prefix, $client, $port);
+			return new self(compact('device', 'address', 'prefix', 'client', 'port'));
+		}
+		$lockout = $input['lockout'];
+		if ($client !== WebUiResolution::ANY_CLIENT || !is_array($lockout) || !array_is_list($lockout) || count($lockout) > 4
+			|| array_any($lockout, static fn(mixed $p): bool => !is_int($p) || !PortRange::validPort($p))) {
+			throw new InvalidArgumentException('Invalid confirmed WebUI binding.');
+		}
+		LanManagement::validateNetwork($device, $address, $prefix, LanAddress::network("$address/$prefix"), $port);
+		return new self(compact('device', 'address', 'prefix', 'client', 'port', 'lockout'));
 	}
 
 	public static function fromDocument(DOMDocument $doc): ?self {
@@ -64,6 +84,13 @@ final readonly class ManagementPermit {
 	public function render(DefaultRuleLogging $logging = new DefaultRuleLogging()): string {
 		$log = $logging->passModifier();
 		['device' => $lan, 'address' => $address, 'client' => $client, 'port' => $port] = $this->input;
+		if (isset($this->input['lockout'])) {
+			$text = '';
+			foreach ($this->input['lockout'] as $open) {
+				$text .= "pass in$log quick on $lan inet proto tcp from any to $address port $open keep state (if-bound)\n";
+			}
+			return $text;
+		}
 		// Check the specific listener before ordinary LAN transit rules. Return traffic uses this LAN-bound state.
 		return "pass in$log quick on $lan inet proto tcp from $client to $address port $port keep state (if-bound)\n"
 			. "block drop in quick inet proto tcp from any to $address port $port\n";

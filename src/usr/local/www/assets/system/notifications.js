@@ -68,9 +68,9 @@ async function notificationsPage(content, api, signal, saved) {
 	const shown = {...descriptor, choiceLabels: {...descriptor.choiceLabels, smtpsecurity: securityLabels}};
 	const required = Object.entries(descriptor.fields).filter(([, spec]) => spec.required).map(([name]) => name);
 	settingsForm(content, {operation: 'saveNotifications', descriptor: shown, values: state, title: 'Notifications', submit: 'Save', api, signal,
-		saved: () => saved('Notification settings saved.'), sections, alwaysSubmit: required});
+		saved: () => saved('Notification settings saved.'), sections, accordion: 'system-advanced-notifications', collapse: true, alwaysSubmit: required});
 	const form = content.querySelector('form');
-	const fieldsets = new Map([...form.querySelectorAll('fieldset[data-settings-section]')].map(fieldset => [fieldset.querySelector('legend')?.textContent, fieldset]));
+	const fieldsets = new Map([...form.querySelectorAll('[data-settings-section]')].map(section => [section.querySelector('[data-panel-title]')?.textContent, section]));
 	// The port follows the connection security while it still holds the default of the previous choice.
 	const security = form.querySelector('[name="smtpsecurity"]');
 	const port = form.querySelector('[data-computed="smtpport"]');

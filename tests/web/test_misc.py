@@ -4,6 +4,7 @@ import unittest
 
 from playwright.sync_api import expect
 import ui_helpers  # noqa: F401  (installs the form-grid sweep; see ui_helpers.py)
+from ui_helpers import OPEN_PANELS
 
 from advanced_fixture import AdvancedBrowserCase, AdvancedFixture
 
@@ -63,6 +64,7 @@ class MiscBrowserTests(AdvancedBrowserCase):
     def setUp(self):
         self.server.state = fresh_state()
         super().setUp()
+        self.page.add_init_script(OPEN_PANELS)
 
     def open(self):
         self.sign_in(PAGE)
@@ -71,7 +73,7 @@ class MiscBrowserTests(AdvancedBrowserCase):
     def test_sections_labels_notes_and_held_notice(self):
         self.open()
         expect(self.page.get_by_text("System / Advanced / Miscellaneous")).to_be_visible()
-        expect(self.page.locator("legend")).to_have_text(["Proxy Support", "Load Balancing", "Schedules", "Gateway Monitoring",
+        expect(self.page.locator("[data-panel-title]")).to_have_text(["Proxy Support", "Load Balancing", "Schedules", "Gateway Monitoring",
                                                           "RAM Disk Settings (Reboot to Apply Changes)"])
         expect(self.page.get_by_text("Imported settings kept unchanged and not editable here: the hard disk standby time, the PHP memory limit.")).to_be_visible()
         for label in ["Proxy URL", "Proxy Username", "State Killing on Gateway Recovery", "State Killing on Gateway Failure"]:

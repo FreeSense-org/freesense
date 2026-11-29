@@ -77,7 +77,7 @@ function restrict(form, state) {
 		control.closest('[data-field]').hidden = true;
 		for (const note of form.querySelectorAll('[data-help-for="' + name + '"], [data-error-for="' + name + '"]')) note.hidden = true;
 	}
-	for (const section of form.querySelectorAll('fieldset[data-settings-section]')) {
+	for (const section of form.querySelectorAll('[data-settings-section]')) {
 		const visible = [...section.querySelectorAll('[data-field]')].some(item => !item.hidden);
 		section.hidden = !visible;
 	}
@@ -90,7 +90,7 @@ function nicLink(form) {
 	style(link, 'button.secondary');
 	const group = el('div');
 	group.append(link, hint(message('Offloads and driver tuning (flow control, interrupt moderation, queues) are set per network adapter on Interfaces > NIC Settings.')));
-	const buffers = [...form.querySelectorAll('fieldset[data-settings-section]')].find(item => item.querySelector('legend')?.textContent === 'Network Buffers');
+	const buffers = [...form.querySelectorAll('[data-settings-section]')].find(item => item.querySelector('[data-panel-title]')?.textContent === message('Network Buffers'));
 	buffers?.after(group);
 }
 
@@ -113,7 +113,7 @@ async function performancePage(content, api, signal, saved) {
 		content.append(el('h2', message('Performance')), el('p', message('Your key does not allow changing the performance settings.')));
 		return;
 	}
-	settingsForm(content, {operation, descriptor, values: state, title: message('Performance'), submit: 'Save', api, signal, sections,
+	settingsForm(content, {operation, descriptor, values: state, title: message('Performance'), submit: 'Save', api, signal, sections, accordion: 'system-advanced-performance', collapse: true,
 		saved: receipt => saved(receipt)});
 	const form = content.querySelector('form');
 	annotate(form, state);

@@ -17,6 +17,9 @@ final class HttpsConfiguration {
 			throw new RuntimeException('The saved management certificate fingerprint differs from the local identity.');
 		}
 		$private = $run . '/control';
+		// The pinned header, for the webConfigurator listener. Server level: no location of it adds headers of its own.
+		$hsts = $endpoint instanceof ListenerEndpoint && $endpoint->webui && $endpoint->hsts
+			? "\n        add_header Strict-Transport-Security \"max-age=31536000\";" : '';
 		$path = StatusWebSocket::PATH;
 		$ticket = self::TICKET;
 		$cgi = self::CGI;
@@ -61,7 +64,7 @@ final class HttpsConfiguration {
 		    upstream freesense_live { server unix:$run/live.sock; }
 		    server {
 		        listen $withPort ssl;
-		        server_name {$endpoint->address};
+		        server_name {$endpoint->address};{$hsts}
 		        ssl_protocols TLSv1.2 TLSv1.3;
 		        ssl_certificate {$tls->certificate};
 		        ssl_certificate_key {$tls->key};

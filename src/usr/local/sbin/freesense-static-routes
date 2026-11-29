@@ -7,6 +7,13 @@ use FreeSense\Config\JsonInput;
 use FreeSense\Network\Routing\StaticRouting;
 use FreeSense\Network\Routing\StaticRouteService;
 use FreeSense\System\LocalAdministrator;
+use FreeSense\Config\Import\ImportedConfiguration;
+use FreeSense\Config\Import\ImportedRouting;
+use FreeSense\Firewall\Activation\BootGuard;
+use FreeSense\Firewall\DefaultPolicy;
+use FreeSense\Firewall\Activation\PolicyActivation;
+use FreeSense\Network\Routing\IpForwarding;
+use FreeSense\Network\Routing\Ipv4Router;
 
 require dirname(__DIR__) . '/FreeSense/autoload.php';
 
@@ -39,6 +46,11 @@ try {
 	} else {
 		LocalAdministrator::requireFreeBsd();
 		$service = new StaticRouteService($store);
+		// The first start after a 1.2 import applies the imported routes and gateway groups, then the rules that use them.
+		if ($op === 'start' && ImportedRouting::activate($store) && ImportedConfiguration::rebuildRequested($store->directory)
+			&& BootGuard::forStore($store)->ensure()['state'] === 'rebuilt' && DefaultPolicy::hasWan($store->document())) {
+			(new Ipv4Router(PolicyActivation::forStore($store), new IpForwarding()))->start();
+		}
 		$result = $store->withLockedDocument(function (DOMDocument $doc) use ($op, $argv, $service, $store): array {
 			$result = match ($op) {
 				'apply'=>$service->apply($doc,$argv[2],$argv[3] ?? 'all'),

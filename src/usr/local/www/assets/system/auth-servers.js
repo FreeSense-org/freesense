@@ -6,7 +6,7 @@ import {registerForm} from '../shared/commands.js';
 import {message} from '../shared/language.js';
 import {settingsForm} from '../shared/settings-form.js';
 import {asIconButton, badge, button, countLabel, el, emptyState, errorOutput, fieldHelp, helpNote, hint, iconButton, labeled, modal, pager,
-	rowActions, toolbar, toolbarFill} from '../shared/ui.js';
+	rowActions, toolbar, toolbarFill, formCancel, modalFooter} from '../shared/ui.js';
 import {table} from '../shared/page-parts.js';
 
 const base = '/api/v1/system/user-manager/authservers';
@@ -176,7 +176,7 @@ function containerPicker(form, descriptor, test, api, signal) {
 			picker.close();
 		}, '');
 		save.disabled = true;
-		dialog.append(heading, list, status, button(message('Cancel'), () => picker.close()), save);
+		dialog.append(heading, list, status, modalFooter(button(message('Cancel'), () => picker.close()), save));
 		picker.open();
 		list.append(hint(message('Contacting the server...')));
 		try {
@@ -231,7 +231,7 @@ function openEditor(content, {type, server, duplicate, state, operations}, api, 
 		wire(form, kind, !editing, state);
 		if (editing) field(form, 'name').readOnly = true;
 		if (kind === 'ldap' && testOperation) row(form, 'ldapauthcontainers')?.append(containerPicker(form, descriptor, testOperation, api, signal));
-		form.append(button(message('Cancel'), () => editor.close()));
+		formCancel(form, () => editor.close(), message('Cancel'));
 	};
 	if (!editing) {
 		const select = el('select');

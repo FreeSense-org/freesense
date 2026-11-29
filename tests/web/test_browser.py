@@ -423,45 +423,92 @@ class WebShellTests(unittest.TestCase):
         # The multi-column rule editor is not a settings grid; leave it before the page-grid sweep of ui_helpers.
         self.page.goto("about:blank")
 
+    def test_rule_list_has_the_pinned_columns_and_row_actions(self):
+        self.server.writable = True
+        self.server.rules = [{**RULE, "description": "Web", "protocol": "tcp", "destination_port": 443},
+                             {**RULE, "id": "b" * 32, "action": "block", "description": "Guests", "log": True}]
+        self.page.goto(self.url + "/firewall")
+        self.login("fixture-key")
+        grid = self.page.locator("table[data-rule-list]")
+        expect(grid.locator("tbody tr")).to_have_count(2)
+        self.assertEqual([text.strip().lower() for text in grid.locator("thead th").all_text_contents()],
+                         ["select", "state", "interface", "protocol", "source", "port", "destination", "port", "gateway", "description", "actions"])
+        expect(self.page.locator("dialog[open]")).to_have_count(0)
+        for name in ("Move rule 2 up", "Edit rule 2", "Copy rule 2", "Disable rule 2", "Delete rule 2"):
+            expect(grid.get_by_role("button", name=name, exact=True)).to_be_enabled()
+        expect(grid.get_by_role("button", name="Move rule 1 up", exact=True)).to_be_disabled()
+        self.page.get_by_label("Search rules").fill("guests")
+        expect(grid.locator("tbody tr")).to_have_count(1)
+        self.assertIn("q=guests", self.page.url)
+        self.page.get_by_label("Search rules").fill("")
+        with renders_again(self.page), self.page.expect_response(lambda r: r.request.method == "PUT"):
+            grid.get_by_role("button", name="Disable rule 1", exact=True).click()
+        self.assertEqual([r["enabled"] for r in self.server.puts[-1][-1]["rules"]], [False, True])
+        grid.get_by_role("checkbox", name="Select rule 2").check()
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        with renders_again(self.page), self.page.expect_response(lambda r: r.request.method == "PUT"):
+            self.page.get_by_role("button", name="Delete selected").click()
+        self.assertEqual([r["description"] for r in self.server.puts[-1][-1]["rules"]], ["Web"])
+        grid.get_by_role("button", name="Copy rule 1", exact=True).click()
+        copy = self.page.locator("dialog[open]")
+        expect(copy.get_by_role("group", name="Rule 2", exact=True).get_by_label("Source", exact=True)).to_have_value(RULE["source"])
+        copy.get_by_role("button", name="Cancel").click()
+        # Focus is back on the row button and its tooltip is open; leave it before the window shrinks.
+        self.page.evaluate("document.activeElement.blur()")
+        self.page.mouse.move(0, 0)
+        expect(self.page.get_by_role("tooltip")).to_have_count(0)
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), 390)
+
     def test_json_rules_nat_and_real_file_upload(self):
         self.server.writable = True
         self.page.goto(self.url + "/firewall")
         self.login("fixture-key")
-        editor = self.page.locator("form").filter(has=self.page.get_by_role("button", name="Save rules", exact=True))
+        self.page.get_by_role("button", name="Edit rule 1", exact=True).click()
+        editor = self.page.locator("dialog[open] form")
         source = editor.get_by_label("Source", exact=True)
         source.fill("192.0.2.1/24")
-        editor.get_by_role("button", name="Save rules").click()
+        editor.get_by_role("button", name="Save rule").click()
         expect(editor.get_by_text("Rule 1 · Invalid source IPv4 host or network.")).to_be_visible()
         self.assertFalse(self.server.puts)
         source.fill("192.0.2.0/24")
         editor.evaluate("""form => { const x = document.createElement('input'); x.name = 'unexpected'; form.append(x); }""")
-        editor.get_by_role("button", name="Save rules").click()
+        editor.get_by_role("button", name="Save rule").click()
         expect(editor.get_by_text("Unexpected form field.")).to_be_visible()
         self.assertFalse(self.server.puts)
         editor.locator('[name="unexpected"]').evaluate("field => field.remove()")
         self.server.field_error = "rules"
-        editor.get_by_role("button", name="Save rules").click()
+        editor.get_by_role("button", name="Save rule").click()
         expect(editor.get_by_text("Fixture field error.")).to_be_visible()
         self.server.field_error = None
-        editor.get_by_role("button", name="Add rule").click()
+        editor.get_by_role("button", name="Cancel").click()
+        self.page.get_by_role("button", name="Add rule", exact=True).click()
         added = editor.get_by_role("group", name="Rule 2", exact=True)
         added.get_by_role("combobox", name="Action", exact=True).select_option("block")
         added.get_by_label("Source", exact=True).fill("any")
         added.get_by_label("Destination", exact=True).fill("198.51.100.2")
         added.get_by_label("Enabled", exact=True).check()
-        added.get_by_role("button", name="Move up").click()
-        editor.get_by_role("button", name="Save rules").click()
+        editor.get_by_role("button", name="Save rule").click()
         expect(self.page.get_by_text("Draft saved.")).to_be_visible()
         op, path, origin, csrf, values = self.server.puts[-1]
         self.assertEqual((op, path, origin, csrf), ("saveRules", "/api/v1/firewall/rules", self.url, "fixture-form-token"))
         self.assertEqual(values["revision"], REV)
-        self.assertEqual([r["action"] for r in values["rules"]], ["block", "pass"])
-        self.assertEqual(values["rules"][1]["id"], RULE["id"])
+        self.assertEqual([r["action"] for r in values["rules"]], ["pass", "block"])
+        self.assertEqual(values["rules"][0]["id"], RULE["id"])
+        # Ordering is a row action of the list.
+        self.server.rules = values["rules"]
+        with renders_again(self.page):
+            self.page.get_by_role("button", name="Refresh").click()
+        with renders_again(self.page), self.page.expect_response(lambda r: r.request.method == "PUT"):
+            self.page.get_by_role("button", name="Move rule 2 up", exact=True).click()
+        self.assertEqual([r["action"] for r in self.server.puts[-1][-1]["rules"]], ["block", "pass"])
+        self.page.get_by_role("button", name="Outbound NAT mode", exact=True).click()
         self.page.get_by_role("combobox", name="NAT mode", exact=True).select_option("automatic")
         with renders_again(self.page), self.page.expect_response(
                 lambda r: r.request.method == "PUT" and r.url.endswith("outbound-mode")):
             self.page.get_by_role("button", name="Save NAT mode").click()
         self.assertEqual(self.server.puts[-1][-1], {"mode": "automatic", "revision": REV})
+        self.page.get_by_role("button", name="Import rules", exact=True).click()
         upload = self.page.get_by_label("JSON rules file")
         submit = self.page.get_by_role("button", name="Import JSON")
         upload.set_input_files({"name": "bad.json", "mimeType": "application/json", "buffer": b"{"})
@@ -732,8 +779,11 @@ class WebShellTests(unittest.TestCase):
         self.server.writable = True
         self.page.goto(self.url + "/firewall")
         self.login("fixture-key")
-        save = self.page.get_by_role("button", name="Save rules", exact=True)
-        editor = self.page.locator("form").filter(has=save)
+        def edit():
+            self.page.get_by_role("button", name="Edit rule 1", exact=True).click()
+        edit()
+        editor = self.page.locator("dialog[open] form")
+        save = editor.get_by_role("button", name="Save rule")
         row = editor.get_by_role("group", name="Rule 1", exact=True)
         protocol = row.get_by_role("combobox", name="Protocol", exact=True)
         protocol.select_option("icmp")
@@ -753,7 +803,6 @@ class WebShellTests(unittest.TestCase):
         code(2).fill("0")
         protocol.select_option("tcp")
         expect(types).not_to_be_visible()
-        row.get_by_text("Port range", exact=True).click()
         expect(row.get_by_role("spinbutton", name="Destination port", exact=True)).to_have_value("443")
         protocol.select_option("icmp")
         expect(code(1)).to_have_value("8")
@@ -767,13 +816,16 @@ class WebShellTests(unittest.TestCase):
             self.page.get_by_role("button", name="Refresh").click()
         expect(self.page.get_by_text("icmp · types 8, 0", exact=True)).to_be_visible()
         self.server.writable = True
+        self.server.rules = [expected]
         with renders_again(self.page):
             self.page.get_by_role("button", name="Refresh").click()
+        edit()
         for _ in range(2):
             types.get_by_role("button", name="Remove", exact=True).first.click()
         with renders_again(self.page), self.page.expect_response(lambda r: r.request.method == "PUT"):
             save.click()
         self.assertEqual(self.server.puts[-1][-1]["rules"], [{**RULE, "protocol": "icmp"}])
+        self.page.get_by_role("button", name="Import rules", exact=True).click()
         count = len(self.server.puts)
         upload = self.page.get_by_label("JSON rules file")
         send = self.page.get_by_role("button", name="Import JSON")

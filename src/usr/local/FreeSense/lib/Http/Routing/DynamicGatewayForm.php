@@ -67,7 +67,7 @@ enum DynamicGatewayForm: string implements SystemCommand {
 					throw new InvalidField('description', 'Control characters are not allowed.');
 				}
 				$settings = GatewayMonitorSettings::row(array_diff_key($values, ['revision' => 1, 'name' => 1, 'description' => 1]), $gateway['address']);
-				DynamicGatewaySettings::save($doc, $gateway['name'], $gateway['role'], $settings, $description);
+				DynamicGatewaySettings::save($doc, $gateway['name'], $gateway['role'], $settings, $description, str_contains($gateway['address'], ':') ? 6 : 4);
 				return ['name' => $gateway['name'], 'message' => 'Saved the monitoring of ' . $gateway['name'] . '.'];
 			});
 		} catch (DomainException $error) {

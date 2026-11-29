@@ -9,6 +9,7 @@ use FreeSense\Firewall\GatewayRuleRoutes;
 use DOMDocument;
 use DomainException;
 use FreeSense\Config\ConfigurationStore;
+use FreeSense\Config\Import\ImportedConfiguration;
 use FreeSense\Network\Interfaces\WanLease;
 use FreeSense\Network\Interfaces\WanLeaseObserver;
 use InvalidArgumentException;
@@ -18,7 +19,8 @@ use RuntimeException;
 final readonly class PolicyActivation {
 	public function __construct(private ConfigurationStore $config, private ActivationJournal $journal, private FsFirewallBackend $backend,
 		private \Closure $observe = SavedCandidate::observeLease(...), ?\Closure $selectGroups = null,
-		private \Closure $lookup = \FreeSense\Dns\LocalAddressLookup::query(...), private ?FallbackFirewall $fallback = null) {
+		private \Closure $lookup = \FreeSense\Dns\LocalAddressLookup::query(...), private ?FallbackFirewall $fallback = null,
+		private ?\Closure $vhidLive = null) {
 		$this->selectGroups = $selectGroups ?? GatewayRuleRoutes::observer($config);
 	}
 
@@ -47,7 +49,7 @@ final readonly class PolicyActivation {
 			try {
 				$model = $state['current']['candidate']->hostnames ?? null;
 				$cached = static fn(array $names): array => $model?->observed($names) ?? [];
-				$desired = hash('sha256', SavedCandidate::fromDocument($doc, observe: $this->observe, selectGroups: $this->selectGroups, lookup: $cached)->text);
+				$desired = hash('sha256', SavedCandidate::fromDocument($doc, observe: $this->observe, selectGroups: $this->selectGroups, lookup: $cached, vhidLive: $this->vhidLive)->text);
 			} catch (InvalidArgumentException | DomainException | RuntimeException) {
 				$desired = null;
 			}
@@ -195,7 +197,7 @@ final readonly class PolicyActivation {
 
 	public function apply(string $expected, ?callable $authorizeChange = null): string {
 		return $this->config->withLockedDocument(function (DOMDocument $doc) use ($expected, $authorizeChange): string {
-			$candidate = SavedCandidate::fromDocument($doc, observe: $this->observe, selectGroups: $this->selectGroups, lookup: $this->lookup);
+			$candidate = SavedCandidate::fromDocument($doc, observe: $this->observe, selectGroups: $this->selectGroups, lookup: $this->lookup, vhidLive: $this->vhidLive);
 			$hash = hash('sha256', $candidate->text);
 			if ($hash !== $expected) {
 				throw new DomainException('The saved firewall candidate has changed. Run check again.');
@@ -227,7 +229,7 @@ final readonly class PolicyActivation {
 	/** Replace a confirmed generation that cannot be restored on a cold, empty filter. The caller proves it may replace it. */
 	public function replaceCold(string $expected, callable $mayReplace): string {
 		return $this->config->withLockedDocument(function (DOMDocument $doc) use ($expected, $mayReplace): string {
-			$candidate = SavedCandidate::fromDocument($doc, observe: $this->observe, selectGroups: $this->selectGroups, lookup: $this->lookup);
+			$candidate = SavedCandidate::fromDocument($doc, observe: $this->observe, selectGroups: $this->selectGroups, lookup: $this->lookup, vhidLive: $this->vhidLive);
 			$hash = hash('sha256', $candidate->text);
 			$state = $this->journal->read();
 			$before = $this->backend->inspect();
@@ -241,6 +243,30 @@ final readonly class PolicyActivation {
 				return $this->begin($state, $before, $target, 'apply', $doc, $load);
 			});
 		});
+	}
+
+	/**
+	 * A CARP address may only exist while the loaded policy passes the peer's advertisements; otherwise both nodes become
+	 * master. Adds that pass, and nothing else from the saved draft, to the confirmed generation. A cold filter (boot) takes
+	 * the generation with the pass. Callers hold the configuration writer lock and set no VHID when this refuses.
+	 */
+	public function admitCarp(DOMDocument $doc): void {
+		$state = $this->journal->read();
+		$current = $state['current'];
+		if ($state['pending'] !== null) {
+			throw new ActivationConflict('A firewall operation is pending. Recover it before using a CARP address.');
+		}
+		if ($current === null) {
+			throw new ActivationConflict('Apply the firewall policy before using a CARP address.');
+		}
+		$before = $this->backend->inspect();
+		$cold = !$before['enabled'] && $before['empty'];
+		if (!$cold && !FsFilterFingerprint::same($before, ActivationJournal::effectiveNative($current))) {
+			throw new ActivationConflict('The running firewall differs from the confirmed policy. Apply the firewall policy before using a CARP address.');
+		}
+		if ($current['candidate']->permitsCarp()) return;
+		$target = $this->prepareTarget($current, $current['candidate']->withCarpPermit());
+		$this->begin($state, $before, $target, 'carp', $doc);
 	}
 
 	public function rollback(string $expected, ?string $previous = null): string {
@@ -259,7 +285,12 @@ final readonly class PolicyActivation {
 				throw new DomainException('Active PF rules have changed outside the firewall service.');
 			}
 			$state['previous']['candidate']->requireAssignments($doc);
-			$target = $this->gatewayTarget($doc,$state['previous']);
+			$restore = $state['previous'];
+			// A CARP address may still be live: an older generation keeps the pass the current one has.
+			if ($current['candidate']->permitsCarp() && !$restore['candidate']->permitsCarp()) {
+				$restore = $this->prepareTarget($restore, $restore['candidate']->withCarpPermit());
+			}
+			$target = $this->gatewayTarget($doc,$restore);
 			if ($target['candidate']->leaseTuple !== null) {
 				$target['withdrawn'] = !$this->openReady($doc, $target['candidate']);
 			}
@@ -311,6 +342,10 @@ final readonly class PolicyActivation {
 			}
 			if ($state['current']['candidate']->leaseTuple === null) {
 				$state['current']['candidate']->requireAssignments($doc);
+			}
+			if (!FsFilterFingerprint::same($before, ActivationJournal::effectiveNative($state['current']))
+				&& ImportedConfiguration::rebuildRequested($this->config->directory)) {
+				throw new DomainException('A configuration was imported: the policy confirmed before it is not restored. Apply the firewall policy.');
 			}
 			if (FsFilterFingerprint::same($before, ActivationJournal::effectiveNative($state['current']))) {
 				return $this->updateGatewaySelection($doc,$state,$before);
@@ -506,7 +541,7 @@ final readonly class PolicyActivation {
 		if (($pending['closing'] ?? false) && $target['candidate']->leaseLabel !== $old?->leaseLabel) {
 			$this->backend->retireLeaseStates($target['candidate'], $effective);
 		}
-		if ($state['current'] !== null && !in_array($pending['operation'],['reroute','resolve','restore'],true) && $state['current']['sha256'] !== $target['sha256']) {
+		if ($state['current'] !== null && !in_array($pending['operation'],['reroute','resolve','restore','carp'],true) && $state['current']['sha256'] !== $target['sha256']) {
 			$state['previous'] = $state['current'];
 		}
 		$state['current'] = $target;

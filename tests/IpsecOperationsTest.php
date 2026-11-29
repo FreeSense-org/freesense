@@ -114,9 +114,10 @@ foreach ([['192.0.2.1;flush', '198.51.100.2', 'esp', '0x1'], ['192.0.2.1', '198.
 $vipId = str_repeat('ab', 16);
 $groupId = str_repeat('cd', 16);
 $gwId = str_repeat('ef', 16);
-/* Element names as the 2.0 owners read them: Network/VirtualIp/VirtualIps (virtual_ips/ip_alias), Network/Routing/StaticRouting
+/* Element names as the 2.0 owners read them: Network/VirtualIp/VirtualIps (the 1.2 virtualip/vip), Network/Routing/StaticRouting
  * (static_routing/gateway with enabled 1|0) and Network/Gateways/GatewayGroups (gateway_groups/group with member entries). */
-$doc = $fixture('<virtual_ips><ip_alias><id>' . $vipId . '</id><role>wan</role><address>192.0.2.50</address><description>VPN VIP</description></ip_alias></virtual_ips>'
+$doc = $fixture('<virtualip><vip><mode>ipalias</mode><interface>wan</interface><uniqid>' . $vipId . '</uniqid><descr>VPN VIP</descr><type>single</type>'
+	. '<subnet_bits>32</subnet_bits><subnet>192.0.2.50</subnet></vip></virtualip>'
 	. '<static_routing><gateway><id>' . $gwId . '</id><enabled>1</enabled><name>WAN2GW</name><role>opt1</role><address>203.0.113.254</address></gateway></static_routing>'
 	. '<gateway_groups><group><id>' . $groupId . '</id><name>MultiWAN</name><trigger>down</trigger><member><gateway>' . $gwId . '</gateway><tier>1</tier></member>'
 	. '<member><gateway>wan4</gateway><tier>2</tier></member></group></gateway_groups>');

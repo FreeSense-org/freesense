@@ -3,7 +3,7 @@
 // buttons that submit one registered command, status badges, the package information dialog and the running-job notice.
 import {registerForm} from '../shared/commands.js';
 import {message} from '../shared/language.js';
-import {asIconButton, badge, banner, button, el, errorOutput, hint, modal} from '../shared/ui.js';
+import {asIconButton, badge, banner, button, el, errorOutput, hint, modal, modalFooter} from '../shared/ui.js';
 
 export const base = '/system/packages';
 export const installPath = base + '/install';
@@ -82,7 +82,7 @@ export async function showInformation(content, api, signal, page, name, reposito
 	const text = el('pre');
 	text.dataset.packageInfo = '';
 	text.textContent = message('Loading…');
-	info.dialog.append(heading, text, button(message('Close'), () => info.close()));
+	info.dialog.append(heading, text, modalFooter(button(message('Close'), () => info.close())));
 	info.open();
 	try {
 		const reply = await api.request('/api/v1' + page, {signal, query});

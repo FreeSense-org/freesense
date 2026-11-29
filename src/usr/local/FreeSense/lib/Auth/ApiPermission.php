@@ -54,6 +54,7 @@ enum ApiPermission: string {
 	case EditOwnDashboard = 'dashboard.personal:write';
 	case EditOwnAppearance = 'appearance.personal:write';
 	case EditOwnProfile = 'profile.personal:write';
+	case OwnTwoFactor = 'two-factor.personal:write';
 	case AllApiKeys = 'api-keys.all:read';
 	case RevokeApiKey = 'api-keys.all:write';
 	case OwnApiKeys = 'api-keys.personal:read';
@@ -62,6 +63,8 @@ enum ApiPermission: string {
 	case RevokeOwnApiKeys = 'api-keys.personal:write';
 	case RestApiSettings = 'system.restapi';
 	case EditRestApiSettings = 'system.restapi:write';
+	case RestApiStatus = 'status.restapi';
+	case RestApiExplorer = 'system.restapi.explorer';
 	case GatewayGroups = 'routing.groups';
 	case GatewayGroupEditor = 'routing.groups.edit';
 	case ManageGatewayGroups = 'routing.groups:write';
@@ -218,6 +221,38 @@ enum ApiPermission: string {
 	case L2tpUserEditor = 'vpn.l2tp.users.edit';
 	case EditL2tpUser = 'vpn.l2tp.users.edit:write';
 	case PppLogs = 'status.logs.vpn';
+	case Laggs = 'interfaces.laggs';
+	case ManageLaggs = 'interfaces.laggs:write';
+	case LaggEditor = 'interfaces.laggs.edit';
+	case EditLagg = 'interfaces.laggs.edit:write';
+	case Bridges = 'interfaces.bridges';
+	case ManageBridges = 'interfaces.bridges:write';
+	case BridgeEditor = 'interfaces.bridges.edit';
+	case EditBridge = 'interfaces.bridges.edit:write';
+	case Gifs = 'interfaces.gifs';
+	case ManageGifs = 'interfaces.gifs:write';
+	case GifEditor = 'interfaces.gifs.edit';
+	case EditGif = 'interfaces.gifs.edit:write';
+	case Gres = 'interfaces.gres';
+	case ManageGres = 'interfaces.gres:write';
+	case GreEditor = 'interfaces.gres.edit';
+	case EditGre = 'interfaces.gres.edit:write';
+	case Vxlans = 'interfaces.vxlans';
+	case ManageVxlans = 'interfaces.vxlans:write';
+	case VxlanEditor = 'interfaces.vxlans.edit';
+	case EditVxlan = 'interfaces.vxlans.edit:write';
+	// Status > CARP.
+	case CarpStatus = 'status.carp';
+	case ControlCarp = 'status.carp:write';
+	// Interfaces > VLANs and QinQs.
+	case Vlans = 'interfaces.vlans';
+	case ManageVlans = 'interfaces.vlans:write';
+	case VlanEditor = 'interfaces.vlans.edit';
+	case EditVlan = 'interfaces.vlans.edit:write';
+	case Qinqs = 'interfaces.qinqs';
+	case ManageQinqs = 'interfaces.qinqs:write';
+	case QinqEditor = 'interfaces.qinqs.edit';
+	case EditQinq = 'interfaces.qinqs.edit:write';
 	// D6 IPsec (agent ipsec): VPN > IPsec (Tunnels, phase editors, Mobile Clients, Pre-Shared Keys, Advanced Settings), Status > IPsec.
 	case Ipsec = 'vpn.ipsec';
 	case EditIpsec = 'vpn.ipsec:write';
@@ -249,7 +284,9 @@ enum ApiPermission: string {
 			return in_array('page-diagnostics-logs-settings',$grants,true)
 				&& self::permitsArea($grants,$scopes,'logs','page-diagnostics-logs-settings',$this === self::EditLogDisplay,$readonly);
 		}
-		if ($this === self::OwnApiKeys) return true;
+		// The personal key pages are the "REST API access" privilege itself; a browser session without it has none of them.
+		$keyAccess = in_array('page-system-restapi-keys',$grants,true);
+		if ($this === self::OwnApiKeys) return $keyAccess;
 		if ($this === self::CreateOwnApiKey) {
 			return in_array('page-system-restapi-keys',$grants,true) && !$readonly && !in_array('user-config-readonly',$grants,true)
 				&& ($scopes === [] || in_array('users:write',$scopes,true));
@@ -261,8 +298,18 @@ enum ApiPermission: string {
 				&& (!$write || (!$readonly && !in_array('user-config-readonly',$grants,true)))
 				&& ($scopes === [] || in_array('users:write',$scopes,true) || (!$write && in_array('users:read',$scopes,true)));
 		}
-		if (in_array($this,[self::EditOwnDashboard,self::EditOwnAppearance,self::EditOwnProfile,self::RevokeOwnApiKeys],true)) return !$readonly
-			&& !in_array('user-config-readonly', $grants, true);
+		// Every account may have its own second factor; ApiIdentity::allows keeps it to browser sessions, never keys.
+		if ($this === self::OwnTwoFactor) return true;
+		if (in_array($this,[self::EditOwnDashboard,self::EditOwnAppearance,self::EditOwnProfile,self::RevokeOwnApiKeys],true)) {
+			$own = match ($this) {
+				self::RevokeOwnApiKeys => $keyAccess,
+				self::EditOwnDashboard => $keyAccess || array_intersect(self::DASHBOARD_GRANTS, $grants) !== [],
+				// The profile is written to the user's entry in the configuration; appearance is a private preference file.
+				self::EditOwnProfile => $keyAccess || array_intersect(['page-system-usermanager-passwordmg','page-all'], $grants) !== [],
+				default => true,
+			};
+			return $own && !$readonly && !in_array('user-config-readonly', $grants, true);
+		}
 		if ($this === self::Dashboard) return array_intersect(self::DASHBOARD_GRANTS, $grants) !== [];
 		$pageGrant = match ($this) {
 			self::SystemStatus => self::DASHBOARD_GRANTS,
@@ -274,6 +321,9 @@ enum ApiPermission: string {
 			self::AdvancedPerformance, self::EditAdvancedPerformance => 'page-system-advanced-performance',
 			self::AdminAccess, self::EditAdminAccess => 'page-system-advanced-admin',
 			self::RestApiSettings, self::EditRestApiSettings => 'page-system-restapi',
+			self::RestApiStatus => 'page-status-restapi',
+			// The pinned explorer and guide open with REST API access, with the settings page or with their own privilege.
+			self::RestApiExplorer => ['page-system-restapi-keys', 'page-system-restapi', 'page-system-restapi-explorer'],
 			self::AdvancedNotifications, self::EditAdvancedNotifications => 'page-system-advanced-notifications',
 			self::SystemUpdate, self::EditSystemUpdate => 'page-system-update',
 			self::UpdateSettings, self::EditUpdateSettings => 'page-system-update-settings',
@@ -382,6 +432,21 @@ enum ApiPermission: string {
 			self::L2tpUsers => 'page-vpn-vpnl2tp-users',
 			self::L2tpUserEditor, self::EditL2tpUser => 'page-vpn-vpnl2tp-users-edit',
 			self::PppLogs => 'page-diagnostics-logs-pptpvpn',
+			self::CarpStatus, self::ControlCarp => 'page-status-carp',
+			self::Vxlans, self::ManageVxlans => 'page-interfaces-vxlan',
+			self::VxlanEditor, self::EditVxlan => 'page-interfaces-vxlan-edit',
+			self::Gres, self::ManageGres => 'page-interfaces-gre',
+			self::GreEditor, self::EditGre => 'page-interfaces-gre-edit',
+			self::Gifs, self::ManageGifs => 'page-interfaces-gif',
+			self::GifEditor, self::EditGif => 'page-interfaces-gif-edit',
+			self::Bridges, self::ManageBridges => 'page-interfaces-bridge',
+			self::BridgeEditor, self::EditBridge => 'page-interfaces-bridge-edit',
+			self::Laggs, self::ManageLaggs => 'page-interfaces-lagg',
+			self::LaggEditor, self::EditLagg => 'page-interfaces-lagg-edit',
+			self::Vlans, self::ManageVlans => 'page-interfaces-vlan',
+			self::VlanEditor, self::EditVlan => 'page-interfaces-vlan-edit',
+			self::Qinqs, self::ManageQinqs => 'page-interfaces-qinq',
+			self::QinqEditor, self::EditQinq => 'page-interfaces-qinq-edit',
 			self::Ipsec, self::EditIpsec => 'page-vpn-ipsec',
 			self::IpsecPhase1, self::EditIpsecPhase1 => 'page-vpn-ipsec-editphase1',
 			self::IpsecPhase2, self::EditIpsecPhase2 => 'page-vpn-ipsec-editphase2',
@@ -408,7 +473,7 @@ enum ApiPermission: string {
 				self::EditSystemTunables, self::AdvancedPerformance, self::EditAdvancedPerformance => self::AdminAccess->value,
 			self::GeneralSetup, self::EditGeneralSetup => self::AdminAccess->value,
 			self::AdvancedMisc, self::EditAdvancedMisc => self::AdminAccess->value,
-			self::RestApiSettings, self::EditRestApiSettings => self::AdminAccess->value,
+			self::RestApiSettings, self::EditRestApiSettings, self::RestApiStatus, self::RestApiExplorer => self::AdminAccess->value,
 			self::AdvancedNotifications, self::EditAdvancedNotifications => self::AdminAccess->value,
 			self::SystemUpdate, self::EditSystemUpdate, self::UpdateSettings, self::EditUpdateSettings => self::AdminAccess->value,
 			self::BootEnvironments, self::EditBootEnvironments => self::AdminAccess->value,
@@ -427,6 +492,13 @@ enum ApiPermission: string {
 			self::StaticRoutes, self::ManageStaticRoutes, self::StaticRouteEditor, self::WriteStaticRoute => 'routing',
 			self::VirtualIpEditor, self::EditVirtualIp, self::ManageVirtualIps => self::VirtualIps->value,
 			self::PppEditor, self::EditPpp, self::ManagePpps => self::Ppps->value,
+			self::VlanEditor, self::EditVlan, self::ManageVlans => self::Vlans->value,
+			self::VxlanEditor, self::EditVxlan, self::ManageVxlans => self::Vxlans->value,
+			self::GreEditor, self::EditGre, self::ManageGres => self::Gres->value,
+			self::GifEditor, self::EditGif, self::ManageGifs => self::Gifs->value,
+			self::BridgeEditor, self::EditBridge, self::ManageBridges => self::Bridges->value,
+			self::LaggEditor, self::EditLagg, self::ManageLaggs => self::Laggs->value,
+			self::QinqEditor, self::EditQinq, self::ManageQinqs => self::Qinqs->value,
 			self::PppoeServerEditor, self::EditPppoeServer, self::ManagePppoeServers => self::PppoeServer->value,
 			self::EditL2tp, self::L2tpUsers, self::L2tpUserEditor, self::EditL2tpUser => self::L2tp->value,
 			self::RemoveAlias => self::Aliases->value,

@@ -186,9 +186,12 @@ verify(count(array_unique(array_map('json_encode', $answers))) === 1
 	'Failures are not uniform: ' . json_encode($answers));
 verify(password_verify('x', PasswordSignIn::DUMMY_HASH) === false && password_get_info(PasswordSignIn::DUMMY_HASH)['options']['cost'] === 12,
 	'The dummy hash is not a cost 12 bcrypt hash.');
+// As in 1.2, signing in needs no "REST API access": the session works, and an external key of the account would not.
 $e = environment('ops-noapi');
-verify(refusal(fn() => $e['service']->login('ops', 'fixture-ops-pass', '192.0.2.61', NOW)) === [403, 'forbidden', 'This account cannot use the management interface.']
-	&& $e['xml'] === config($e), 'A user without API access must be refused after the password check and leave no key.');
+$session = $e['service']->login('ops', 'fixture-ops-pass', '192.0.2.61', NOW);
+$identity = ApiIdentity::authenticate($e['store']->document(), 'Bearer ' . $session['token'], NOW);
+verify($identity !== null && $identity->session && $identity->served() && !$identity->mayUseApi() && sessionKeys($e) === 1,
+	'A user without REST API access must get a WebUI session that is not API access.');
 $e = environment('ops-disabled'); // A disabled user's right password must not open a session either.
 verify(refusal(fn() => $e['service']->login('ops', 'fixture-ops-pass', '192.0.2.62', NOW))[0] === 401 && sessionKeys($e) === 0, 'A disabled user got a session.');
 
@@ -350,17 +353,64 @@ for ($i = 0; $i < 4; $i++) verify($call('POST', '/api/v1/auth/login', ['username
 	$command('login'))['status'] === 401, 'A failure answered unexpectedly.');
 $blocked = $call('POST', '/api/v1/auth/login', $login, $command('login'));
 verify($blocked['status'] === 403 && $blocked['body']['error']['code'] === 'login_blocked', 'The route did not block after the threshold.');
-// REST API off: the login answers like every other route.
+// REST API off: the WebUI still signs in and works; external API keys and clients are refused (the pinned session bridge).
+$secret = str_repeat('K', 43);
+$externalKey = '<apitoken><id>aaaaaaaaaaaa</id><username>admin</username><hash>' . hash('sha256', $secret) . '</hash></apitoken>';
+$external = ['HTTP_AUTHORIZATION' => "Bearer fsk_aaaaaaaaaaaa_$secret"];
 $env3 = environment();
-file_put_contents($env3['dir'] . '/config.xml', str_replace('<enable></enable>', '', config($env3)));
+$withKey = str_replace('<restapi>', '<restapi>' . $externalKey, config($env3));
+verify(str_contains($withKey, $externalKey), 'The fixture holds no REST API section to extend.');
+$restOff = str_replace('<enable></enable>', '', $withKey);
+// Allowed networks that exclude the browser and the key: they limit external access only.
+$narrow = static fn(string $xml): string => str_replace('<restapi>', '<restapi><allowednetworks>198.51.100.0/24</allowednetworks>', $xml);
+$peer = ['HTTP_X_FREESENSE_PEER' => '192.0.2.44'];
+foreach (['REST off' => $restOff, 'REST off, narrow list' => $narrow($restOff), 'REST on, narrow list' => $narrow($withKey),
+	'no REST section' => preg_replace('~<restapi>.*?</restapi>~s', '', config($env3))] as $case => $xml) {
+	$env3 = environment();
+	file_put_contents($env3['dir'] . '/config.xml', $xml);
+	$router = new ManagementRouter($prefix, $env3['dir'], '', '', 0);
+	$ok = $call('POST', '/api/v1/auth/login', $login, $command('login') + $peer);
+	verify($ok['status'] === 200, "$case: the WebUI cannot sign in: " . json_encode($ok));
+	$bearer = ['HTTP_AUTHORIZATION' => 'Bearer ' . $ok['body']['data']['token']] + $peer;
+	verify($call('GET', '/api/v1/session', [], $bearer)['status'] === 200, "$case: the session cannot read.");
+	verify($call('GET', '/api/v1/forms', [], $bearer)['status'] === 200, "$case: the session cannot load its forms.");
+	// A write passes the second authorization under the configuration lock (only the revision is stale here).
+	$write = $call('PUT', '/api/v1/system/rest-api/settings', ['revision' => str_repeat('0', 64), 'allowednetworks' => '', 'log_level' => 'off',
+		'log_days' => 1, 'log_mb' => 1], $bearer + $command('saveRestApiSettings'));
+	verify($write['status'] !== 403 && $write['status'] !== 404, "$case: the session cannot write: " . json_encode($write));
+	verify(str_contains($case, 'REST on') || !preg_match('~<restapi>(?:(?!</restapi>).)*<enable[ />]~s', config($env3)), "$case: signing in switched the REST API on.");
+	verify($call('GET', '/api/v1/session', [], $peer)['status'] === ($case === 'REST on, narrow list' ? 403 : 401), "$case: no credential was answered.");
+	// An ended session is told to sign in again, whatever the API settings say.
+	verify($call('GET', '/api/v1/session', [], ['HTTP_AUTHORIZATION' => 'Bearer fsk_cccccccccccc_' . str_repeat('c', 43)] + $peer)['status'] === 401, "$case: an ended session is not answered with 401.");
+	verify($call('GET', '/api/v1/session', [], ['HTTP_AUTHORIZATION' => 'Bearer fsk_bbbbbbbbbbbb_' . $secret] + $peer)['status'] !== 200,
+		"$case: an unknown key was answered.");
+	if ($case !== 'no REST section') {
+		$refused = $call('GET', '/api/v1/session', [], $external + $peer);
+		verify($case === 'REST on, narrow list' ? $refused['status'] === 403 && $refused['body']['error']['code'] === 'network_not_allowed'
+			: $refused['status'] === 404 && $refused['body']['error']['code'] === 'not_enabled', "$case: the API key was not refused: " . json_encode($refused));
+		$write = $call('PUT', '/api/v1/system/rest-api/settings', ['revision' => str_repeat('0', 64), 'allowednetworks' => '', 'log_level' => 'off',
+			'log_days' => 1, 'log_mb' => 1], $external + $peer + $command('saveRestApiSettings'));
+		verify(in_array($write['status'], [403, 404], true), "$case: the API key could write.");
+	}
+	verify($call('POST', '/api/v1/auth/logout', [], $bearer + $command('logout'))['status'] === 200, "$case: the session cannot sign out.");
+}
+// With REST on and no list, the same key is served: the refusals above come from the settings.
+$env3 = environment();
+file_put_contents($env3['dir'] . '/config.xml', $withKey);
 $router = new ManagementRouter($prefix, $env3['dir'], '', '', 0);
-verify($call('POST', '/api/v1/auth/login', $login, $command('login'))['status'] === 404, 'Login works while the management API is off.');
+verify($call('GET', '/api/v1/session', [], $external + $peer)['status'] !== 404 && $call('GET', '/api/v1/session', [], $external + $peer)['status'] !== 401,
+	'The external key is unknown to the fixture.');
+// A pasted API key is external access: the sign-in page offers it only while the REST API is on.
+$keySignIn = static fn(string $enable): bool => \FreeSense\Web\AdminAccessSettings::keySignInEnabled(static fn() => \FreeSense\Config\ConfigurationDocument::parse(
+	'<freesense format="2.0"><system><webgui><apikeysignin/></webgui></system><restapi>' . $enable . '</restapi></freesense>'));
+verify($keySignIn('<enable/>') && !$keySignIn(''), 'API key sign-in is offered while the REST API is off.');
 // The client descriptors and the page script carry the same limits.
 $script = file_get_contents($prefix . '/www/assets/shell/sign-in.js');
 foreach (\FreeSense\Http\SignInRoutes::descriptors()['login']['fields'] as $name => $field) {
 	verify(
 		str_contains(
-		$script, "$name: {type: 'string', required: true, label: '{$field['label']}', minBytes: {$field['minBytes']}, maxBytes: {$field['maxBytes']}"), "The page descriptor for $name differs.");
+		$script, "$name: {type: 'string', required: " . ($field['required'] ? 'true' : 'false') . ", label: '{$field['label']}', "
+		. (isset($field['minBytes']) ? "minBytes: {$field['minBytes']}, " : '') . "maxBytes: {$field['maxBytes']}"), "The page descriptor for $name differs.");
 }
 
 echo "PasswordSignInTest: $checks checks passed\n";

@@ -1,0 +1,73 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+/*
+ * Build the saved virtual interface devices: "boot" creates what is missing before and after the interface addresses, "apply"
+ * brings a running system to the saved devices, "address DEVICE" (devd) does so for the tunnels after an address appeared and
+ * "follow DEVICE..." restores what other owners had on rebuilt devices. A refused build exits 1; waiting for an address does not.
+ */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Network\Devices\DeviceActivation;
+use FreeSense\Network\Devices\DeviceCommand;
+use FreeSense\Network\Devices\DeviceService;
+use FreeSense\Network\Interfaces\InterfaceBinding;
+use FreeSense\Notifications\Notice;
+use FreeSense\Notifications\NoticeInbox;
+use FreeSense\Notifications\Severity;
+use FreeSense\System\LocalAdministrator;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+$verb = $argv[1] ?? '';
+$arguments = array_slice($argv, 2);
+$valid = match ($verb) {
+	'boot', 'apply' => $arguments === [],
+	'address' => count($arguments) === 1,
+	'follow' => $arguments !== [] && count($arguments) <= 4096,
+	default => false,
+};
+if (!$valid || array_any($arguments, static fn(string $device): bool => !InterfaceBinding::validDevice($device))) {
+	fwrite(STDERR, "Usage: freesense-devices boot|apply|address DEVICE|follow DEVICE...\n");
+	exit(64);
+}
+openlog('freesense-devices', LOG_PID, LOG_DAEMON);
+try {
+	LocalAdministrator::requireFreeBsd();
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	if ($verb === 'follow') {
+		$problems = (new DeviceActivation())->follow($store, $arguments);
+		foreach ($problems as $problem) {
+			fwrite(STDERR, "$problem\n");
+			syslog(LOG_WARNING, "After a device rebuild: $problem");
+		}
+		exit($problems === [] ? 0 : 1);
+	}
+	if ($verb === 'address' && !DeviceCommand::follows($store->document(), $arguments[0])) {
+		exit(0);
+	}
+	$result = $store->withLockedDocument(static fn(DOMDocument $doc): array => match ($verb) {
+		'boot' => (new DeviceService())->apply($doc, createOnly: true),
+		default => (new DeviceActivation())->apply($doc, retry: $verb === 'apply'),
+	});
+	foreach ($result['pending'] as $name => $why) {
+		fwrite(STDERR, "$name: $why\n");
+	}
+	echo json_encode($result, JSON_THROW_ON_ERROR), "\n";
+	if ($result['failed'] !== []) {
+		$report = DeviceCommand::report($result);
+		syslog(LOG_ERR, $report);
+		if ($verb === 'boot') {
+			try {
+				NoticeInbox::standard()->add(Notice::create(Severity::Warning, 'Virtual devices not built', $report, time(), 'devices'));
+			} catch (Throwable) {
+				// The system log has it.
+			}
+		}
+		exit(1);
+	}
+} catch (Throwable $error) {
+	$message = $error instanceof DomainException || $error::class === RuntimeException::class
+		? $error->getMessage() : 'Could not read the saved devices or apply them.';
+	fwrite(STDERR, $message . "\n");
+	exit(1);
+}

@@ -44,6 +44,7 @@ final readonly class ResolverOptionsForm implements SystemCommand {
 			$fields[$key] = $field + ['required' => false, 'label' => $label];
 		}
 		$schema = ['method' => 'PUT', 'path' => self::PATH, 'encoding' => 'json', 'fields' => $fields,
+			'choiceLabels' => ['log_verbosity' => ResolverOptions::LOG_LEVELS],
 			'checks' => [['kind' => 'ordered', 'field' => 'cache_max_ttl', 'other' => 'cache_min_ttl']]];
 		$schema['maxRequestBytes'] = FormInput::limits($schema)[0];
 		return $schema;

@@ -45,7 +45,13 @@ final class RelaySettings {
 
 	public static function carpChoices(DOMDocument $doc, int $family): array {
 		$saved = self::read($doc, $family)['carpStatusVip'];
-		return array_values(array_unique(['none', $saved]));
+		$carp = [];
+		foreach (\FreeSense\Network\VirtualIp\VirtualIps::entries($doc) as $row) {
+			if (($row['mode'] ?? '') === 'carp' && str_contains($row['address'], ':') === ($family === 6)) {
+				$carp[] = '_vip' . $row['id'];
+			}
+		}
+		return array_values(array_unique(['none', ...$carp, $saved]));
 	}
 
 	public static function read(DOMDocument $doc, int $family): array {

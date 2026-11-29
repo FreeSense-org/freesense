@@ -1,8 +1,8 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 import {applyChanges} from '../shared/apply-changes.js';
-import {style, labeled} from '../shared/ui.js';
-import {registerForm} from '../shared/commands.js';
-import {settingsForm} from '../shared/settings-form.js';
+import {button, emptyState, hint, iconButton, rowActions} from '../shared/ui.js';
+import {editorDialog, listToolbar, rowCommand, settingsForm} from '../shared/settings-form.js';
+import {message as t} from '../shared/language.js';
 
 function element(tag, text) {
 	const node = document.createElement(tag);
@@ -29,7 +29,7 @@ function targetPorts(row) {
 
 function describe(row) {
 	const source = row.source || row.source_port || row.source_port_alias ? ' from ' + (row.source ?? 'Any') + ':' + sourcePorts(row) : '';
-	return row.protocol.toUpperCase() + source + ' ' + publicPorts(row) + ' ? ' + row.target + ':' +
+	return row.protocol.toUpperCase() + source + ' ' + publicPorts(row) + ' \u2192 ' + row.target + ':' +
 		targetPorts(row) + (row.enabled ? '' : ' (disabled)');
 }
 
@@ -64,66 +64,51 @@ export async function portForwardPage(content, api, signal, permissions, selecte
 	const revision = draft?.revision ?? ops.createPortForward?.currentRevision;
 	if (typeof revision !== 'string' || (readable && !Array.isArray(draft?.forwards))) throw new Error('Port-forward draft unavailable.');
 	const rows = draft?.forwards ?? [];
+	const manage = Boolean(ops.setPortForwardEnabled || ops.movePortForward || ops.removePortForward || ops.editPortForward);
+	const actions = (row, index) => {
+		const box = rowActions();
+		box.dataset.record = row.id;
+		const command = (icon, label, name, fields, message, options = {}) => {
+			if (ops[name]) box.append(rowCommand({icon, label, command: name, descriptor: ops[name], values: {id: row.id, revision, ...fields}, api, signal,
+				done: () => saved(message, row.id), ...options}));
+		};
+		command('arrow-up', t('Move up {name}', {name: describe(row)}), 'movePortForward', {direction: 'up'}, 'Forward order saved.', {disabled: index === 0});
+		command('arrow-down', t('Move down {name}', {name: describe(row)}), 'movePortForward', {direction: 'down'}, 'Forward order saved.', {disabled: index + 1 === rows.length});
+		if (ops.editPortForward) box.append(iconButton('edit', t('Edit forward {name}', {name: describe(row)}), () => open(row.id)));
+		command(row.enabled ? 'stop' : 'play', t(row.enabled ? 'Disable forward {name}' : 'Enable forward {name}', {name: describe(row)}), 'setPortForwardEnabled',
+			{enabled: !row.enabled}, 'Port forward updated.');
+		command('delete', t('Remove forward {name}', {name: describe(row)}), 'removePortForward', {}, 'Port forward removed.',
+			{confirmation: 'Remove ' + describe(row) + '?', danger: true});
+		return box;
+	};
+	const add = [];
+	if (ops.createPortForward) add.push(button(t('Add forward'), () => open(''), ''));
+	if (!readable && ops.editPortForward) add.push(button(t('Edit by ID'), () => open('known')));
+	if (add.length) content.append(listToolbar(...add));
 	if (readable) {
 		content.append(element('h2', 'Saved WAN forwards'));
-		content.append(rows.length ? table(['Protocol', 'Source address', 'Source ports', 'Destination address', 'WAN ports', 'Redirect target', 'Target ports', 'Status', 'Forward ID'],
-			rows.map(row => forwardCells(row, draft.public_vips ?? {}))) : element('p', 'No WAN port forwards are saved.'));
+		content.append(rows.length ? table(['Protocol', 'Source address', 'Source ports', 'Destination address', 'WAN ports', 'Redirect target', 'Target ports', 'Status',
+			'Forward ID', ...(manage ? ['Actions'] : [])], rows.map((row, index) => [...forwardCells(row, draft.public_vips ?? {}), ...(manage ? [actions(row, index)] : [])]))
+			: emptyState(t('No WAN port forwards are saved.')));
 	}
-	if (!ops.createPortForward && (!ops.removePortForward || !rows.length)) return;
-	content.append(element('p', 'Saved changes take effect after Apply Changes.'));
-	const picker = element('div');
-	const select = element('select');
-	if (ops.createPortForward) select.add(new Option('New forward', ''));
-	for (const row of rows) select.add(new Option(describe(row), row.id));
-	if (!readable && ops.editPortForward) select.add(new Option('Edit by ID', 'known'));
-	if (rows.some(row => row.id === selected)) select.value = selected;
-	labeled(picker, 'Select forward', select);
-	const editor = element('div');
-	content.append(picker, editor);
+	if (add.length || manage) content.append(hint('Saved changes take effect after Apply Changes.'));
 
-	function render() {
-		editor.replaceChildren();
-		const index = rows.findIndex(row => row.id === select.value);
-		const row = rows[index];
-		const editing = Boolean(row) || select.value === 'known';
+	function open(value) {
+		const row = rows.find(item => item.id === value);
+		const editing = Boolean(row) || value === 'known';
 		const operation = editing ? 'editPortForward' : 'createPortForward';
-		if (ops[operation]) {
+		editorDialog({host: content, signal}, editor => {
 			const descriptor = {...ops[operation]};
-			editor.append(element('p', 'Use a WAN port range or an alias. For a WAN alias, omit the target port to keep each WAN port, or enter one target port for all of them.'));
-			if (select.value === 'known') descriptor.confirmation = 'Replace the settings of this forward ID?';
+			if (value === 'known') descriptor.confirmation = 'Replace the settings of this forward ID?';
 			settingsForm(editor, {operation, descriptor, values: {revision, enabled: true, protocol: 'tcp',
-				...(select.value === 'known' ? {} : {public_vip:'primary'}), ...(row ?? {public_port: '', target_port: ''})},
+				...(value === 'known' ? {} : {public_vip:'primary'}), ...(row ?? {public_port: '', target_port: ''})},
 				advanced: {label: 'Source', fields: ['source', 'source_port', 'source_port_end', 'source_port_alias'], replace: 'replace_source'},
 				title: editing ? 'Edit port forward' : 'New port forward', submit: editing ? 'Save forward' : 'Create forward',
 				api, signal, saved: receipt => saved(readable ? 'Port forward saved.' : 'Port forward saved. ID ' + receipt.id, receipt.id)});
+			editor.querySelector('h2').after(hint('Use a WAN port range or an alias. For a WAN alias, omit the target port to keep each WAN port, or enter one target port for all of them.'));
 			suggestAliases(editor, 'source', addresses?.aliases?.map(item => '@' + item.name));
 			for (const name of ['source_port_alias', 'public_port_alias']) suggestAliases(editor, name, ports?.aliases?.map(item => item.name));
 			if (row) editor.querySelector('input[name="id"]').readOnly = true;
-		}
-		if (!row || !ops.removePortForward) return;
-		const group = element('div');
-		style(group, 'actions');
-		editor.append(group);
-		function action(command, title, fields, message, confirmation = '') {
-			const descriptor = ops[command];
-			const form = element('form');
-			const button = element('button', title);
-			style(button, 'button.secondary'); button.type = 'submit'; button.disabled = true;
-			const error = element('p'); style(error, 'error'); error.dataset.formError = ''; error.setAttribute('role', 'alert');
-			form.append(button, error);
-			group.append(form);
-			const values = {id: row.id, revision, ...fields};
-			const computed = Object.fromEntries(Object.keys(values).map(key => [key, () => values[key]]));
-			registerForm(form, {descriptor, signal, computed, confirmation: () => confirmation, async execute(body) {
-				await api.request(descriptor.path, {method: descriptor.method, command, body, signal});
-				if (!signal.aborted) await saved(message, row.id);
-			}});
-		}
-		action('setPortForwardEnabled', row.enabled ? 'Disable forward' : 'Enable forward', {enabled: !row.enabled}, 'Port forward updated.');
-		if (index > 0) action('movePortForward', 'Move up', {direction: 'up'}, 'Forward order saved.');
-		if (index + 1 < rows.length) action('movePortForward', 'Move down', {direction: 'down'}, 'Forward order saved.');
-		action('removePortForward', 'Remove forward', {}, 'Port forward removed.', 'Remove ' + describe(row) + '?');
+		});
 	}
-	select.addEventListener('change', render);
-	render();
 }

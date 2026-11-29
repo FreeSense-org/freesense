@@ -84,7 +84,9 @@ final readonly class Relay {
 	/** The argument vector for the saved settings and the live interfaces; null when the relay is disabled. */
 	public function plan(DOMDocument $doc, InterfaceSnapshot $snapshot): ?array {
 		$settings = RelaySettings::read($doc, $this->family);
-		if (!$settings['enabled'] || $settings['interfaces'] === [] || ServerRelayExclusion::serverEnabled($doc, $this->family)) {
+		if (!$settings['enabled'] || $settings['interfaces'] === [] || ServerRelayExclusion::serverEnabled($doc, $this->family)
+			// "CARP Status VIP": the relay runs while this node is the master of that address.
+			|| ($settings['carpStatusVip'] !== 'none' && (new \FreeSense\Network\VirtualIp\CarpStatus())->standby($doc, $settings['carpStatusVip']))) {
 			return null;
 		}
 		$bindings = InterfaceBinding::selectableBindings($doc);

@@ -85,16 +85,27 @@
 			</form>
 			<form id="password-sign-in" hidden>
 			<fieldset disabled data-unlock>
+				<div id="sign-in-first">
 				<label data-i18n for="sign-in-user">User name</label>
 				<input data-i18n id="sign-in-user" placeholder="User name" name="username" type="text" aria-describedby="sign-in-user-error" required autocomplete="username" autocapitalize="none" spellcheck="false">
 				<p id="sign-in-user-error" data-error-for="username" class="error" aria-live="polite"></p>
 				<label data-i18n for="sign-in-password">Password</label>
 				<input data-i18n id="sign-in-password" placeholder="Password" name="password" type="password" aria-describedby="sign-in-password-error" required autocomplete="current-password">
 				<p id="sign-in-password-error" data-error-for="password" class="error" aria-live="polite"></p>
+				</div>
+				<div id="sign-in-second" hidden>
+				<p id="sign-in-code-hint"></p>
+				<div id="sign-in-enrolment"></div>
+				<label data-i18n for="sign-in-code">Verification code</label>
+				<input id="sign-in-code" name="code" type="text" aria-describedby="sign-in-code-hint sign-in-code-error" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="32">
+				<p id="sign-in-code-error" data-error-for="code" class="error" aria-live="polite"></p>
+				</div>
 				<p data-form-error class="error" role="alert"></p>
 				<button data-i18n type="submit" disabled>Sign in</button>
+				<p id="sign-in-back-row"><button data-i18n id="sign-in-back" class="secondary" type="button">Back</button></p>
 			</fieldset>
 			</form>
+			<div id="sign-in-recovery" hidden></div>
 			<p class="sign-in-switch"><button id="sign-in-mode" class="secondary" type="button" hidden>Use an API key</button></p>
 			</div>
 			<p class="sign-in-foot"><span>FreeSense</span> <span data-i18n>Open source firewall</span></p>

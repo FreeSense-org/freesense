@@ -39,7 +39,7 @@ try {
 		if (TextFormat::RoutedHost->accepts($value)!==$valid) throw new RuntimeException('Invalid host format classification.');
 	}
 	$one = VirtualIpForm::editor($store->document(),VirtualIpForm::PATH.'/edit/'.$a['id'])->packet()['body']['data'];
-	if (array_keys($one)!==['revision','row'] || $one['row']['id']!==$a['id']) throw new RuntimeException('Wrong edit projection.');
+	if (array_keys($one)!==['revision','row','defaults'] || $one['row']['id']!==$a['id']) throw new RuntimeException('Wrong edit projection.');
 	$c = VirtualIpForm::Edit->execute($store,['id'=>$a['id'],'revision'=>$b['revision'],'address'=>'192.0.2.4','role'=>'lan','description'=>'Lab & test'],$allow);
 	$d = VirtualIpForm::Remove->execute($store,['id'=>$a['id'],'revision'=>$c['revision']],$allow);
 	$list = VirtualIpForm::listing($store,$store->document())->packet()['body']['data'];

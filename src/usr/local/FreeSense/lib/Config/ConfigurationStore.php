@@ -5,6 +5,7 @@ declare(strict_types=1);
 /* Owns the fresh-install config.xml and its lock in a private configuration directory. */
 namespace FreeSense\Config;
 
+use Closure;
 use DOMDocument;
 use DOMElement;
 use DomainException;
@@ -192,6 +193,20 @@ final readonly class ConfigurationStore
 			ConfigurationDocument::parse($xml);
 			$this->replace($xml);
 		});
+	}
+
+	/**
+	 * Replace the whole configuration under the writer lock (import, restore). The operation gets the current text (empty when
+	 * there is none; it may be invalid, which a restore repairs), the history, and the commit it calls with the new text.
+	 * @param callable(string, ConfigurationHistory, Closure(string): void): mixed $operation
+	 */
+	public function exchange(callable $operation): mixed
+	{
+		return $this->locked(fn () => $operation(file_exists($this->path()) ? $this->contents() : '', $this->history(),
+			function (string $xml): void {
+				ConfigurationDocument::parse($xml);
+				$this->replace($xml);
+			}));
 	}
 
 	/** Reconcile optional native work after the configuration commits while this transaction still owns the lock. */

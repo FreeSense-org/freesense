@@ -440,7 +440,7 @@ class UserManagerBrowserTests(unittest.TestCase):
 
     def test_pinned_users_list_columns_search_filter_and_hostile_names(self):
         self.open()
-        expect(self.page.get_by_role("columnheader")).to_have_text(["", "Username", "Full name", "Status", "Groups", "Actions"])
+        expect(self.page.get_by_role("columnheader")).to_have_text(["", "Username", "Full name", "Status", "Groups", "Two-factor", "Actions"])
         expect(self.page.locator("tbody tr")).to_have_count(4)
         admin, alice, bob, carol = (self.row(n) for n in ("admin", "alice", "bob.old", "carol"))
         expect(admin).to_contain_text("System")
@@ -621,6 +621,16 @@ class UserManagerBrowserTests(unittest.TestCase):
             self.assertEqual(self.put("saveAccountUser"), [])
         finally:
             AUTHORITIES.extend(original)
+
+    def test_dialog_labels_sit_above_the_controls_on_a_phone(self):
+        self.open()
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.page.get_by_role("button", name="Add user").click()
+        username = self.dialog().get_by_label(re.compile(r"^\*?Username$"))
+        label = self.dialog().locator('label[for="' + username.get_attribute("id") + '"]').bounding_box()
+        box = username.bounding_box()
+        self.assertGreater(box["width"], 240)
+        self.assertGreaterEqual(box["y"], label["y"] + label["height"] - 1)
 
     def test_new_user_requires_password_and_checks_it_beside_the_field(self):
         self.open()

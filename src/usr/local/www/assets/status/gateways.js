@@ -101,7 +101,7 @@ const intervals = {'10m':'10 minutes','1h':'1 hour','24h':'24 hours','7d':'7 day
 
 function plot(values, title, unit, width, height) {
 	const canvas = node('canvas');
-	canvas.width = width; canvas.height = height;
+	canvas.width = width; canvas.height = height; canvas.dataset.sparkline = '';
 	const known = values.filter(Number.isFinite);
 	const caption = known.length
 		? title+' ranges from '+measure(Math.min(...known),unit)+' to '+measure(Math.max(...known),unit)+'. '+known.length+' measured intervals out of '+values.length+'.'
@@ -110,7 +110,9 @@ function plot(values, title, unit, width, height) {
 	const ctx=canvas.getContext('2d');
 	const top = Math.max(1,...known);
 	let previous = null;
-	ctx.strokeStyle=ctx.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--focus').trim();
+	// A canvas takes no light-dark() or var(): read the colour the browser resolved for a styled element instead.
+	const ink = node('span'); ink.style.color='var(--accent)'; document.body.append(ink);
+	ctx.strokeStyle=ctx.fillStyle=getComputedStyle(ink).color; ink.remove();
 	ctx.lineWidth=2;
 	for (const [i,value] of values.entries()) {
 		if (!Number.isFinite(value)) { previous=null; continue; }

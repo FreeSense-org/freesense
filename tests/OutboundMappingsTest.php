@@ -74,4 +74,12 @@ $doc->getElementsByTagName('wan')->item(0)->getElementsByTagName('if')->item(0)-
 refused(fn()=>OutboundMappings::save($doc,$full['revision'],'disabled',[]));
 refused(fn()=>$candidate->requireAssignments($doc));
 refused(fn()=>OutboundNat::fromInput(['device'=>'em1','network'=>'192.0.2.0/24','mode'=>'hybrid','mappings'=>[]]));
+// The page read of a WAN without an IPv4 type: there is no automatic rule to show, and the read must still answer.
+$v6only = ConfigurationDocument::parse('<freesense format="2.0"><interfaces><lan><enable/><if>em0</if><ipaddr>192.0.2.1</ipaddr><subnet>24</subnet></lan>'
+	. '<wan><enable/><if>em1</if></wan></interfaces></freesense>');
+foreach (['automatic', 'hybrid'] as $mode) {
+	OutboundMappings::save($v6only, OutboundMappings::draft($v6only)['revision'], $mode, []);
+	$listed = \FreeSense\Http\Firewall\OutboundMappingForm::listing($v6only);
+	demand($listed['mode'] === $mode && $listed['automatic_mapping'] === null, 'A WAN without IPv4 broke the outbound NAT read.');
+}
 echo "Four outbound modes, ordered exemptions, port preservation, shared aliases, stale edits and immutable replay verified.\n";

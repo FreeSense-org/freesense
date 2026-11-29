@@ -5,7 +5,7 @@
 // wins, whatever the versions are.
 import {message} from '../shared/language.js';
 import {settingsForm} from '../shared/settings-form.js';
-import {badge, banner, button, countLabel, el, helpNote, hint, iconButton, iconLink, modal, rowActions, toolbar, toolbarFill} from '../shared/ui.js';
+import {badge, banner, button, countLabel, el, helpNote, hint, iconButton, iconLink, modal, rowActions, toolbar, toolbarFill, formCancel} from '../shared/ui.js';
 import {table} from '../shared/page-parts.js';
 import {actionForm, base, field, runningNotice} from './packages-common.js';
 
@@ -61,7 +61,7 @@ function openEditor(content, {descriptor, values, title}, api, signal, refresh) 
 	};
 	type.addEventListener('change', sync);
 	sync();
-	form.append(button(message('Cancel'), () => editor.close()));
+	formCancel(form, () => editor.close(), message('Cancel'));
 	editor.open(field(form, 'name'));
 }
 

@@ -3,6 +3,7 @@ declare(strict_types=1);
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 namespace FreeSense\Network\Routing;
 
+use FreeSense\Network\Gateways\DynamicGateway;
 use FreeSense\Network\IpLiteral;
 use FreeSense\Validation\InvalidField;
 use FreeSense\Validation\TextFormat;
@@ -24,7 +25,7 @@ final class StaticRoute {
 	}
 
 	public static function validGateway(string $value): bool {
-		return in_array($value, ['wan4','wan6'], true) || TextFormat::Identifier128->accepts($value);
+		return DynamicGateway::builtinId($value) || TextFormat::Identifier128->accepts($value);
 	}
 
 	public static function row(array $input): array {

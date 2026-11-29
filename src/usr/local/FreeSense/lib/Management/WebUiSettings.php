@@ -63,7 +63,22 @@ final class WebUiSettings {
 			return new WebUiResolution($state, $mode, $port);
 		}
 		return new WebUiResolution($mode === 'enabled' ? WebUiState::Active : WebUiState::Pending, $mode, $port,
-			$state->device, $state->address, $state->prefix, $state->client);
+			$state->device, $state->address, $state->prefix, $state->client,
+			!(new DOMXPath($doc))->evaluate('boolean(/freesense/system/webgui/disablehsts)'), self::lockout($doc, $port));
+	}
+
+	/** The 1.2 anti-lockout ports: the WebUI, and Secure Shell when it is configured, unless the rule is disabled. */
+	private static function lockout(DOMDocument $doc, int $port): array {
+		$xpath = new DOMXPath($doc);
+		if ($xpath->evaluate('boolean(/freesense/system/webgui/noantilockout)')) {
+			return [];
+		}
+		$ports = [$port];
+		if (trim($xpath->evaluate('string(/freesense/system/ssh/enable)')) !== '') {
+			$ssh = trim($xpath->evaluate('string(/freesense/system/ssh/port)'));
+			$ports[] = ctype_digit($ssh) && PortRange::validPort((int)$ssh) ? (int)$ssh : 22;
+		}
+		return array_values(array_unique($ports));
 	}
 
 	/** The administrator and LAN conditions, ignoring the saved mode. A resolution (Pending) means they hold. */

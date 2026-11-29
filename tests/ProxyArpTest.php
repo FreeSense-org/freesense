@@ -50,7 +50,7 @@ parpRefused(static fn() => VirtualIp::fromFields(['id' => $id('d'), 'role' => 'w
 parpRefused(static fn() => VirtualIp::fromFields(['id' => $id('d'), 'role' => 'wan', 'address' => '203.0.113.0', 'mode' => 'proxyarp',
 	'type' => 'network', 'subnet_bits' => '33']), 'subnet_bits', '1 to 32');
 parpRefused(static fn() => VirtualIp::fromFields(['id' => $id('d'), 'role' => 'wan', 'address' => 'x', 'mode' => 'other']), 'address', 'valid IP');
-parpRefused(static fn() => VirtualIp::fromFields(['id' => $id('d'), 'role' => 'wan', 'address' => '203.0.113.9', 'mode' => 'carp']), 'mode', 'IP Alias, Proxy ARP or Other');
+parpRefused(static fn() => VirtualIp::fromFields(['id' => $id('d'), 'role' => 'wan', 'address' => '203.0.113.9', 'mode' => 'carp']), 'vhid', 'between 1 and 255');
 $other = VirtualIp::fromFields(['id' => $id('e'), 'role' => 'lan', 'address' => '2001:db8:9::', 'mode' => 'other', 'type' => 'network', 'subnet_bits' => 48]);
 parpCheck($other->cidr() === '2001:db8:9::/48', 'Other accepts an IPv6 network.');
 
@@ -63,7 +63,9 @@ parpCheck(array_keys(VirtualIps::choices($doc)) === [$id('a')], 'Only IP Aliases
 parpCheck(VirtualIps::proxyArp($doc) === ['em0' => ['192.0.2.128/25'], 'em1' => ['203.0.113.7/32', '203.0.113.32/28']],
 	'choparp plan per device: ' . json_encode(VirtualIps::proxyArp($doc)));
 $xml = $doc->saveXML();
-parpCheck(str_contains($xml, '<mode>proxyarp</mode><type>network</type><subnet_bits>28</subnet_bits><noexpand>yes</noexpand>'), 'Stored with the 1.2 field names.');
+parpCheck(str_contains($xml, '<virtualip><vip><mode>ipalias</mode><interface>lan</interface>') && str_contains($xml, '<mode>proxyarp</mode>'
+	. '<interface>wan</interface><noexpand>yes</noexpand><uniqid>' . $id('c') . '</uniqid><type>network</type><subnet_bits>28</subnet_bits>'
+	. '<subnet>203.0.113.32</subnet>'), 'Stored in the 1.2 element shape: ' . $xml);
 
 // ---- choparp owner ---------------------------------------------------------------------------------------------------------
 parpCheck(ProxyArp::argv('em1', ['203.0.113.7/32']) === ['/usr/local/sbin/choparp', '-p', '/var/run/choparp_em1.pid', 'em1', 'auto', '203.0.113.7/32'], 'Pinned argv.');
@@ -120,7 +122,8 @@ rmdir($root);
 
 // ---- Form descriptor ------------------------------------------------------------------------------------------------------
 $schema = VirtualIpForm::Create->schema($doc);
-parpCheck(array_keys($schema['fields']) === ['revision', 'mode', 'role', 'type', 'address', 'subnet_bits', 'noexpand', 'description']
+parpCheck(array_keys($schema['fields']) === ['revision', 'mode', 'role', 'type', 'address', 'subnet_bits', 'noexpand', 'password', 'password_confirm',
+		'vhid', 'advbase', 'advskew', 'description']
 	&& $schema['maxRequestBytes'] === FormInput::limits($schema)[0] && $schema['choiceLabels']['mode']['proxyarp'] === 'Proxy ARP', 'Pinned field order and labels.');
 foreach ($schema['fields'] as $name => $field) parpCheck(is_bool($field['required']), "$name needs an explicit required flag.");
 echo "ProxyArpTest OK\n";

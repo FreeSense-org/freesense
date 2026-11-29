@@ -42,15 +42,16 @@ try {
 	$boot = static fn():string=>'112.0';
 	$monitor = new GatewayMonitor($store,$dir);
 	$cold = IndividualGatewayRoutes::observe($store,$doc,1000,[$id],$monitor,$devices,boot:$boot);
-	verifyActivation($cold->routeTo($id,RuleFamily::Ipv4,'skip') === null,'Old static-route boot authorized a direct path.');
+	verifyActivation($cold->routeTo($id,RuleFamily::Ipv4,'fallback') === ' route-to (em1 198.51.100.3)',
+		'Before the monitor reports, a policy routed rule must keep its gateway instead of using the default route.');
 	$groupId = str_repeat('a',32);
 	$group = GatewayGroupGeneration::fromInput(['groups'=>[['id'=>$groupId,'name'=>'OnlyNamed','trigger'=>'down','members'=>[['gateway'=>$id,'tier'=>1]]]],
 		'gateways'=>[$id=>['link'=>$links[$id],'monitor_disabled'=>false]],'virtual_ips'=>[]]);
 	$groups = new GatewayGroupJournal($dir);
 	$groups->update($groups->read()['revision'],static fn()=>$group);
 	$selection = (new GatewayGroupActivation($store,$dir,$devices,boot:$boot))->ruleSelection($doc,1000,[$groupId],$group->digest);
-	verifyActivation($selection['approval']->digest === $group->digest && $selection['groups'][$groupId]['members'] === [],
-		'Group-only cold boot requires its confirmed member before the route owner starts.');
+	verifyActivation($selection['approval']->digest === $group->digest && $selection['groups'][$groupId]['members'] === [$id],
+		'Before the monitor reports, a group rule keeps its approved member even before the route owner starts.');
 	(new StaticRouteService($store,boot:$boot))->start($doc);
 	verifyActivation($receipt->read()['boot'] === '112.0' && $receipt->read()['active'] === $generation,'Cold boot lost the owner of a named gateway without any static routes.');
 	$choices = GatewayRuleRoutes::individualChoices($store,$doc);
@@ -106,8 +107,8 @@ try {
 	$wrong = $store->document(); $wrong->getElementsByTagName('upstream6')->item(0)->textContent='fe80::3';
 	rejectActivation(fn()=>$candidate->requireAssignments($wrong),DomainException::class);
 	$readings[$id]['state']='down'; $pf->reconcileGateways();
-	verifyActivation(!str_contains($current()->text,'route-to (em1 198.51.100.3)') && str_contains($current()->text,'port 45101')
-		&& str_contains($current()->text,'route-to (em1 fe80::1%em1)'),'Measured individual outage did not fall back independently.');
+	verifyActivation(!str_contains($current()->text,'port 45101')
+		&& str_contains($current()->text,'route-to (em1 fe80::1%em1)'),'A measured outage under "skip" must omit only that rule.');
 	$readings[$id]=['state'=>'unavailable','source'=>null]; $pf->reconcileGateways();
 	verifyActivation(!str_contains($current()->text,'port 45101') && str_contains($current()->text,'port 45103'),'Only the unusable skip row should disappear.');
 	$fallback = $saved; $fallback[0]['gateway_unavailable']='fallback'; $save($fallback);

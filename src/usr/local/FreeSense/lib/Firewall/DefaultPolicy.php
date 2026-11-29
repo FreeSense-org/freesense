@@ -12,6 +12,7 @@ use Closure;
 use DOMDocument;
 use DOMXPath;
 use DomainException;
+use FreeSense\Config\ConfigurationImporter12;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Network\Interfaces\InterfaceBinding;
 use InvalidArgumentException;
@@ -98,6 +99,10 @@ final readonly class DefaultPolicy {
 	private function owned(): bool {
 		return $this->store->withLockedDocument(function (DOMDocument $doc): bool {
 			$current = (new ActivationJournal($this->store->directory))->read()['current']['candidate'] ?? null;
+			// An imported configuration brings its own policy, an empty one included: the defaults would widen it.
+			if ((new DOMXPath($doc))->query('/freesense/system/' . ConfigurationImporter12::MARKER)->length > 0) {
+				return false;
+			}
 			return self::ownsDefaults(StoredPolicy::fromDocument($doc)['rules'], $current);
 		});
 	}

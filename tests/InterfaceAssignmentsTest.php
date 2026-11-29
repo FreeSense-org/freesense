@@ -38,7 +38,7 @@ try {
 		. '<opt1><if>em2</if><disabled/></opt1><opt3><if>em3</if><device>em4</device><enable/></opt3>'
 		. '<opt4><if>em5</if><enable/><descr>Guest</descr></opt4></interfaces>';
 	$rest = '<system><hostname>keep</hostname></system><dhcpd><lan><enable/></lan><opt4><enable/></opt4></dhcpd>'
-		. '<virtual_ips><ip_alias><role>opt3</role><address>198.51.100.5</address></ip_alias></virtual_ips>'
+		. '<virtualip><vip><mode>ipalias</mode><interface>opt3</interface><subnet>198.51.100.5</subnet></vip></virtualip>'
 		. '<interface_groups><group><name>Trusted</name><member>lan</member></group></interface_groups>'
 		. '<firewall><rule id="11111111111111111111111111111111" interface="lan" action="pass"/></firewall>';
 	$store->save('<freesense format="2.0">' . $interfaces . $rest . '</freesense>');
@@ -55,6 +55,9 @@ try {
 		$lines[] = 'em9: flags=8049<UP,LOOPBACK,RUNNING> metric 0 mtu 16384';
 		return implode("\n", $lines);
 	});
+	// The router builds the page without a prefix: it must be the installation root, where package registrations live.
+	$default = (new ReflectionProperty(InterfaceAssignmentsPage::class, 'prefix'))->getValue(new InterfaceAssignmentsPage($collector));
+	expectAssign(realpath($default) === realpath(dirname(__DIR__) . '/src/usr/local'), 'The default prefix misses installed packages: ' . $default);
 	$page = new InterfaceAssignmentsPage($collector, $dir);
 	$read = fn(): array => $page->read($store, $store->document(), InterfaceAssignmentForm::PATH)->packet()['body']['data'];
 	$first = $read();

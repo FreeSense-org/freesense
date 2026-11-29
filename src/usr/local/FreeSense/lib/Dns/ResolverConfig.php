@@ -19,12 +19,20 @@ use InvalidArgumentException;
  * with "Allow IPv6" off the resolver neither listens, answers nor forwards over IPv6 (`do-ip6: no`, the pinned unbound.inc),
  * and the firewall's own name (`system/hostname`.`system/domain`, the pinned local host entry) resolves to its LAN addresses,
  * the IPv6 one only without "IPv6 DNS entry" (`ipv6dontcreatelocaldns`).
+ *
+ * DNS rebinding protection is on unless Admin Access disables it (`system/webgui/nodnsrebindcheck`): private addresses are
+ * removed from upstream answers, except for the domains of domain overrides (the pinned unbound.inc). Local data is unaffected.
+ * Messages go to the system log as `unbound` at the saved Log Level.
  */
 final readonly class ResolverConfig {
+	/** The pinned unbound.inc list: private and link-local ranges, with their IPv4-mapped forms. */
+	private const array PRIVATE_ADDRESSES = ['127.0.0.0/8', '10.0.0.0/8', '::ffff:a00:0/104', '172.16.0.0/12', '::ffff:ac10:0/108',
+		'169.254.0.0/16', '::ffff:a9fe:0/112', '192.168.0.0/16', '::ffff:c0a8:0/112', 'fd00::/8', 'fe80::/10'];
+
 	private function __construct(public ?string $lanAddress, private ?string $network,
 		private bool $loopback6, private ?string $lan6, private array $hosts, private array $forwarders, private array $zones, private bool $tls,
 			private array $options, private array $accessRules, public bool $dnssec, private bool $ipv6 = true, private bool $leases = false,
-			private bool $openvpnClients = false) {}
+			private bool $openvpnClients = false, private bool $rebindingProtection = true) {}
 
 	public static function fromDocument(DOMDocument $doc, InterfaceSnapshot $interfaces): ?self {
 		$settings = ResolverSettings::fromDocument($doc);
@@ -58,7 +66,8 @@ final readonly class ResolverConfig {
 		$own = self::ownHost($doc, $lan, $networking->flag('ipv6dontcreatelocaldns') ? null : $lan6);
 		return new self($lan, $network, $loopback6, $lan6, [...$own, ...DhcpRegistration::records($doc, $settings->hosts)], $settings->forwarders,
 			$settings->zones, $settings->tls, $settings->options, $settings->accessRules, $settings->dnssec, $ipv6,
-			\FreeSense\Dhcp\LeaseRegistration::wanted($doc), \FreeSense\Vpn\OpenVpn\ClientRegistration::wanted($doc));
+			\FreeSense\Dhcp\LeaseRegistration::wanted($doc), \FreeSense\Vpn\OpenVpn\ClientRegistration::wanted($doc),
+			!(new DOMXPath($doc))->evaluate('boolean(/freesense/system/webgui/nodnsrebindcheck)'));
 	}
 
 	/**
@@ -95,7 +104,7 @@ final readonly class ResolverConfig {
 		}
 		$useIpv6 = $this->ipv6 && ($this->loopback6 || $this->lan6 !== null || array_any($upstreams, static fn(string $upstream): bool => str_contains($upstream, ':')));
 		$lines = ['server:', '  interface: 127.0.0.1', '  do-ip6: ' . ($useIpv6 ? 'yes' : 'no'), '  so-reuseport: no', '  chroot: ""',
-			'  directory: "/"', '  username: "unbound"', '  use-syslog: no', '  logfile: "/dev/null"',
+			'  directory: "/"', '  username: "unbound"', '  use-syslog: yes', '  log-identity: "unbound"',
 			'  pidfile: ""', '  module-config: "' . ($this->dnssec ? 'validator iterator' : 'iterator') . '"'];
 		if ($this->dnssec) $lines[] = '  auto-trust-anchor-file: "' . DnssecTrust::file() . '"';
 		array_push($lines, ...ResolverOptions::lines($this->options, $this->dnssec));
@@ -110,7 +119,13 @@ final readonly class ResolverConfig {
 		}
 		ResolverAccessPolicy::append($lines, $this->accessRules, isset($this->options[ResolverOptions::MANUAL_ACCESS]), $this->network,
 			$this->lan6 === null ? null : StaticIpv6::network($this->lan6), $useIpv6, $this->loopback6);
+		if ($this->rebindingProtection) {
+			foreach (self::PRIVATE_ADDRESSES as $range) {
+				$lines[] = '  private-address: ' . $range;
+			}
+		}
 		foreach (array_keys($this->zones) as $zone) {
+			if ($this->rebindingProtection) $lines[] = "  private-domain: \"$zone.\"";
 			if ($this->dnssec) $lines[] = "  domain-insecure: \"$zone.\"";
 			$lines[] = "  local-zone: \"$zone.\" transparent";
 		}

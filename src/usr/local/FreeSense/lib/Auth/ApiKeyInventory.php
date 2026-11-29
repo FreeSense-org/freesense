@@ -14,13 +14,14 @@ use InvalidArgumentException;
 /** Individual credentials on the two System > REST API lists. Managed identities have their own lifecycle. */
 final readonly class ApiKeyInventory {
 	private const string CANDIDATES =
-		'/freesense/restapi/apitoken[not(managed) and count(username)=1 and not(username/@* or username/node()[not(self::text())]) and not(username=/freesense/system/user[managed]/name)]';
+		'/freesense/restapi/apitoken[not(managed) and not(session) and count(username)=1 and not(username/@* or username/node()[not(self::text())]) and not(username=/freesense/system/user[managed]/name)]';
 	public const int MAX_BULK = 50;
 	public const array STATES = ['active','unavailable','revoked','expired'];
 	private DOMXPath $path;
 	private string $selection;
 
-	public function __construct(private DOMDocument $doc, private ApiIdentity $actor, private bool $all) {
+	/** @param array<string,array{time:int,ip:string}> $uses when and from where each key was last used */
+	public function __construct(private DOMDocument $doc, private ApiIdentity $actor, private bool $all, private array $uses = []) {
 		if (!$actor->allows($all ? ApiPermission::AllApiKeys : ApiPermission::OwnApiKeys)) {
 			throw new DomainException('This key inventory is unavailable.');
 		}
@@ -50,11 +51,19 @@ final readonly class ApiKeyInventory {
 		if ($row['state'] === 'active') {
 			try {
 				$local = LocalPrivileges::resolve($this->path,$owner,$now);
-				if (!in_array('page-system-restapi-keys',$local?->grants ?? [],true)) $row['state'] = 'unavailable';
+				if ($local === null) [$row['state'],$row['problem']] = ['unavailable','User missing or disabled'];
+				elseif (!in_array('page-system-restapi-keys',$local->grants,true)) [$row['state'],$row['problem']] = ['unavailable','User has no REST API access'];
 			} catch (InvalidArgumentException) {
 				$row['state'] = 'unavailable';
 			}
+		} elseif ($row['state'] === 'unavailable') {
+			try {
+				if (LocalPrivileges::resolve($this->path,$owner,$now) === null) $row['problem'] = 'User missing or disabled';
+			} catch (InvalidArgumentException) {
+				$row['problem'] = 'User missing or disabled';
+			}
 		}
+		$row['lastUsed'] = $row['id'] === null ? null : ($this->uses[$row['id']] ?? null);
 		if ($this->all) $row['owner'] = preg_match('/\A[A-Za-z0-9_.@-]{1,32}\z/',$owner) ? $owner : null;
 		$row['restricted'] = $this->path->evaluate('boolean(scopes[normalize-space()!=""])',$key);
 		try {
@@ -117,7 +126,13 @@ final readonly class ApiKeyInventory {
 			}
 			$rows[] = $row;
 		}
-		$result = ['page'=>$page,'pageSize'=>$limit,'total'=>$filtered ? $matched : $keys->length,'keys'=>$rows];
+		// The pinned "Select unusable (n)" counts the keys of the whole list that no longer work.
+		$unusable = 0;
+		for ($i = 0; $i < $keys->length; $i++) {
+			if ($this->row($keys->item($i),$now,false)['state'] !== 'active') $unusable++;
+		}
+		$result = ['page'=>$page,'pageSize'=>$limit,'total'=>$filtered ? $matched : $keys->length,'keys'=>$rows,'unusable'=>$unusable,
+			'enabled'=>\FreeSense\System\RestApi\RestApiSettings::read($this->doc)->enabled];
 		if (!$this->all && $this->actor->allows(ApiPermission::CreateOwnApiKey)) {
 			$result['create'] = (new PersonalKeyIssuer($this->doc,$this->actor))->draft();
 		}

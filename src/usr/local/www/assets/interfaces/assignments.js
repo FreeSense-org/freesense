@@ -6,7 +6,7 @@
 import {applyChanges} from '../shared/apply-changes.js';
 import {registerForm} from '../shared/commands.js';
 import {settingsForm} from '../shared/settings-form.js';
-import {button, el, errorOutput, hint, modal, style} from '../shared/ui.js';
+import {button, el, errorOutput, hint, modal, style, formCancel} from '../shared/ui.js';
 import {table} from '../shared/page-parts.js';
 
 const endpoint = '/api/v1/interfaces/assignments';
@@ -59,7 +59,7 @@ function openAdd(target, state, descriptor, api, signal, reload) {
 	heading.id = 'assign-dialog-' + (++serial);
 	editor.labelBy(heading);
 	form.append(hint('The new interface is named ' + state.nextRole.toUpperCase() + ' and starts enabled without an address.'));
-	form.append(button('Cancel', () => editor.close()));
+	formCancel(form, () => editor.close());
 	editor.open();
 }
 

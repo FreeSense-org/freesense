@@ -9,7 +9,7 @@ use RuntimeException;
 final class SignInRefused extends RuntimeException {
 	public const string INVALID = 'invalid_credentials';
 	public const string BLOCKED = 'login_blocked';
-	public const string FORBIDDEN = 'forbidden';
+	public const string SECOND_FACTOR = 'second_factor_required';
 
 	public function __construct(public readonly int $status, public readonly string $reason, string $message) {
 		parent::__construct($message);
@@ -20,11 +20,17 @@ final class SignInRefused extends RuntimeException {
 		return new self(401, self::INVALID, 'The user name or password is incorrect.');
 	}
 
-	public static function blocked(): self {
-		return new self(403, self::BLOCKED, 'Too many failed sign-in attempts. Try again later.');
+	/** The password was right and the account needs its code as well. Only a correct password ever receives this. */
+	public static function secondFactor(): self {
+		return new self(401, self::SECOND_FACTOR, 'Enter the code from your authenticator app or a recovery code.');
 	}
 
-	public static function noAccess(): self {
-		return new self(403, self::FORBIDDEN, 'This account cannot use the management interface.');
+	/** One answer for every refused attempt that carried a code: it does not say which part was wrong. */
+	public static function invalidWithCode(): self {
+		return new self(401, self::INVALID, 'The user name, password or code is incorrect.');
+	}
+
+	public static function blocked(): self {
+		return new self(403, self::BLOCKED, 'Too many failed sign-in attempts. Try again later.');
 	}
 }

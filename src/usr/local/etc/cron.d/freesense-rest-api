@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
+# REST API listeners follow interface address and certificate changes; the request log keeps its age limit.
+* * * * * root /usr/local/sbin/freesense-rest-api listeners >/dev/null 2>&1
+45 3 * * * root /usr/local/sbin/freesense-rest-api prune >/dev/null 2>&1

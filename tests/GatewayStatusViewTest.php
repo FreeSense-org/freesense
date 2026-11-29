@@ -44,3 +44,16 @@ checkHistoryResponse($unavailable['status']===503 && !str_contains(json_encode($
 function checkHistoryResponse(bool $ok): void { if (!$ok) throw new RuntimeException('Wrong gateway history HTTP validation/read contract.'); }
 echo "Gateway history authenticated reader contract, default, range errors and unavailable response passed.\n";
 echo "Gateway status cumulative counts, filtering, validation and unmeasured metrics passed.\n";
+
+// A browser session with the page privilege and no "REST API access" reads the gateway groups (the API is off).
+$directory=sys_get_temp_dir().'/fs-gwsession-'.bin2hex(random_bytes(5));
+mkdir($directory,0700);
+$accounts=new ConfigurationStore($directory);
+$accounts->save('<freesense format="2.0"><system><user><name>viewer</name><uid>2000</uid><priv>page-status-gatewaygroups</priv></user></system></freesense>');
+$session=$accounts->editDocument(static fn(DOMDocument $d): array => (new FreeSense\Auth\SessionKeys($directory))->mint($d,'viewer',time()));
+$answer=GatewayStatusView::groups($accounts,['HTTP_AUTHORIZATION'=>'Bearer '.$session['token'],'REQUEST_URI'=>GatewayStatusView::GROUP_PATH],
+	static fn(): array => ['groups'=>[]])->packet();
+foreach (new FilesystemIterator($directory) as $file) unlink($file->getPathname());
+rmdir($directory);
+if ($answer['status']!==200) throw new RuntimeException('A session without REST API access was refused the gateway groups: '.json_encode($answer));
+echo "Gateway group status serves a browser session without REST API access.\n";

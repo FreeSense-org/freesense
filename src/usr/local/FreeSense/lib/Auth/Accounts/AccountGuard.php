@@ -37,6 +37,34 @@ final readonly class AccountGuard {
 			"Group $name grants privileges the current user does not hold (" . implode(', ', $missing) . '), so the current user cannot change it.');
 	}
 
+	/**
+	 * Whether the caller may change what a group imposes on its members (the two-factor requirement): every one of them,
+	 * everyone for `all`, must be within the caller's reach. Who a remote group applies to is only known at sign-in.
+	 */
+	public function membersRefusal(PrivilegeHolder $caller, string $name): ?Refusal {
+		$group = $this->accounts->group($name);
+		if ($group === null) {
+			return new Refusal(409, "No such group $name.");
+		}
+		if ($caller->superuser()) {
+			return null;
+		}
+		if ($group['scope'] === 'remote') {
+			return new Refusal(403, "Group $name is filled by an authentication server, so only an administrator with all pages may change it.");
+		}
+		return $this->reachRefusal($caller, $name === AccountSnapshot::ALL_GROUP ? array_column($this->accounts->users, 'uid') : $group['members']);
+	}
+
+	/** @param list<string> $uids users the caller must all be able to manage */
+	public function reachRefusal(PrivilegeHolder $caller, array $uids): ?Refusal {
+		foreach ($this->accounts->users as $user) {
+			if (in_array($user['uid'], $uids, true) && ($refusal = $this->manageUserRefusal($caller, $user['name'])) !== null) {
+				return $refusal;
+			}
+		}
+		return null;
+	}
+
 	/** Removing $uid from the admins group must leave at least one member. */
 	public function lastAdminRefusal(string $uid): ?Refusal {
 		$members = $this->accounts->adminMembers();

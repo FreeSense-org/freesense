@@ -15,13 +15,14 @@ use InvalidArgumentException;
 
 /* Validate one ordered firewall rule and preserve its canonical editable fields. */
 final readonly class PolicyRule {
-	private const array ACTIONS = ['pass', 'block'];
-	private const array PROTOCOLS = ['any', 'tcp', 'udp', 'tcp/udp', 'icmp'];
+	private const array ACTIONS = ['pass', 'block', 'reject'];
+	/** Protocols without ports beyond TCP and UDP use their /etc/protocols names, which PF prints back unchanged. */
+	private const array PROTOCOLS = ['any', 'tcp', 'udp', 'tcp/udp', 'icmp', 'esp', 'ah', 'gre', 'igmp', 'ospf'];
 	private const array PORT_FIELDS = ['source_port', 'source_port_end', 'destination_port', 'destination_port_end'];
 	private const array HOST_FIELD = ['type' => 'ipMatch', 'required' => true];
 
 	public static function fieldSchema(): array {
-		static $schema = ['action' => ['type' => 'enum', 'choices' => [...self::ACTIONS, 'reject', 'match'], 'required' => true],
+		static $schema = ['action' => ['type' => 'enum', 'choices' => [...self::ACTIONS, 'match'], 'required' => true],
 			'family' => ['type' => 'enum', 'choices' => array_column(RuleFamily::cases(), 'value'), 'required' => false],
 			'traffic' => ['type' => 'enum', 'choices' => [...LocalMulticastRule::TRAFFIC, ...LocalBroadcastRule::TRAFFIC, 'floating'], 'required' => false],
 			'direction' => ['type' => 'enum', 'choices' => ['in', 'out', 'any'], 'required' => false],
@@ -38,6 +39,7 @@ final readonly class PolicyRule {
 			'description' => RuleDescription::FIELD,
 			'tag' => PacketTag::NAME, 'tagged' => PacketTag::NAME, 'nottagged' => ['type'=>'boolean', 'required'=>false],
 			'source' => self::HOST_FIELD, 'destination' => self::HOST_FIELD,
+			'source_not' => ['type' => 'boolean', 'required' => false], 'destination_not' => ['type' => 'boolean', 'required' => false],
 			'protocol' => ['type' => 'enum', 'choices' => self::PROTOCOLS, 'required' => false], 'icmp_types' => IcmpTypes::schema()]
 			+ array_fill_keys(self::PORT_FIELDS, ['type' => 'integer', 'min' => PortRange::MIN, 'max' => PortRange::MAX, 'required' => false]);
 		return $schema;
@@ -47,7 +49,7 @@ final readonly class PolicyRule {
 		public RuleFamily $family, public string $protocol, public ?PortRange $sourcePort, public ?PortRange $destinationPort,
 		public ?IcmpTypes $icmpTypes, public bool $log, public LocalMulticastRule|LocalBroadcastRule|null $local,
 		public string $interface, public ?FloatingScope $floating, public array $portAliases, public ?PacketTag $tags, public ?RuleDescription $description,
-		public ?string $gatewayGroup, public ?string $gatewayUnavailable, public ?string $gateway) {}
+		public ?string $gatewayGroup, public ?string $gatewayUnavailable, public ?string $gateway, public bool $sourceNot, public bool $destinationNot) {}
 
 	public function routingTarget(): ?string {
 		return $this->gateway === null ? $this->gatewayGroup : 'gateway:'.$this->gateway;
@@ -69,7 +71,7 @@ final readonly class PolicyRule {
 		} elseif (array_intersect(['interfaces', 'direction', 'quick'], array_keys($rule))) {
 			throw new InvalidArgumentException("Rule $number has fields reserved for floating rules.");
 		}
-		if (!in_array($rule['action'] ?? null, $floating === null ? self::ACTIONS : [...self::ACTIONS, 'reject', 'match'], true)) {
+		if (!in_array($rule['action'] ?? null, $floating === null ? self::ACTIONS : [...self::ACTIONS, 'match'], true)) {
 			throw new InvalidArgumentException("Rule $number has an unsupported action for its traffic selection.");
 		}
 		if (array_key_exists('log', $rule) && !is_bool($rule['log'])) {
@@ -114,6 +116,13 @@ final readonly class PolicyRule {
 				}
 			}
 		}
+		$negated = [];
+		foreach (['source', 'destination'] as $side) {
+			$negated[$side] = $rule[$side . '_not'] ?? false;
+			if (!is_bool($negated[$side]) || ($negated[$side] && ($local !== null || ($rule[$side] ?? 'any') === 'any'))) {
+				throw new InvalidArgumentException("Rule $number can invert only a $side address, network or alias of an ordinary or floating rule.");
+			}
+		}
 		if (!in_array($protocol, ['tcp', 'udp', 'tcp/udp'], true) && ($sourcePort !== null || $destinationPort !== null)) {
 			throw new InvalidArgumentException("Rule $number requires TCP or UDP when matching ports.");
 		}
@@ -140,7 +149,8 @@ final readonly class PolicyRule {
 		}
 		return new self($rule['action'], $rule['source'], $rule['destination'], $family, $protocol, $sourcePort, $destinationPort,
 			$types, $rule['log'] ?? false, $local, $rule['interface'] ?? 'lan', $floating, $aliases, PacketTag::fromFields($rule, $local !== null),
-			RuleDescription::fromFields($rule, $id), $gatewayGroup, $unavailable, $gateway);
+			RuleDescription::fromFields($rule, $id), $gatewayGroup, $unavailable, $gateway,
+			$negated['source'], $negated['destination']);
 	}
 
 	public function compiledRecord(): array {
@@ -149,6 +159,8 @@ final readonly class PolicyRule {
 
 	public function record(): array {
 		$fields = ['action' => $this->action, 'source' => $this->source, 'destination' => $this->destination];
+		if ($this->sourceNot) $fields['source_not'] = true;
+		if ($this->destinationNot) $fields['destination_not'] = true;
 		if ($this->gateway !== null) $fields += ['gateway'=>$this->gateway,'gateway_unavailable'=>$this->gatewayUnavailable];
 		if ($this->gatewayGroup !== null) {
 			$fields += ['gateway_group'=>$this->gatewayGroup,'gateway_unavailable'=>$this->gatewayUnavailable];
@@ -191,8 +203,13 @@ final readonly class PolicyRule {
 	/** Expand a combined match in place so neither protocol crosses the next ordered rule. */
 	public function matches(AliasTables $tables): array {
 		$protocols = $this->protocol === 'tcp/udp' ? ['tcp', 'udp'] : [$this->protocol];
-		$source = $tables->operand($this->source);
-		$destination = $tables->operand($this->destination);
+		foreach ([$this->source, $this->destination] as $selector) {
+			if (InterfaceSelectors::stored($selector)) {
+				throw new InvalidArgumentException('An interface network or address must be resolved against the interfaces before it is compiled.');
+			}
+		}
+		$source = ($this->sourceNot ? '! ' : '') . $tables->operand($this->source);
+		$destination = ($this->destinationNot ? '! ' : '') . $tables->operand($this->destination);
 		$result = [];
 		$bytes = 0;
 		foreach ($protocols as $protocol) {

@@ -5,6 +5,7 @@ use FreeSense\Config\ConfigurationDocument;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Firewall\Aliases\AddressAliases;
 use FreeSense\Firewall\Aliases\AliasCatalog;
+use FreeSense\Firewall\Aliases\AliasGraph;
 use FreeSense\Validation\InvalidField;
 
 require dirname(__DIR__) . '/src/usr/local/FreeSense/autoload.php';
@@ -123,15 +124,15 @@ rejectAlias(fn () => AliasCatalog::Addresses->remove($doc, $draft['revision'], '
 $large = $rules = [];
 for ($group = 0; $group < 5; ++$group) {
 	$name = 'BucketLab' . $group;
-	for ($host = 0; $host < 128; ++$host) {
-		$large[$name][] = "10.1.$group.$host";
+	for ($host = 0; $host < AddressAliases::MAX_MEMBERS; ++$host) {
+		$large[$name][] = "10.$group." . intdiv($host, 250) . '.' . ($host % 250 + 1);
 	}
 	$rules[] = ['source' => '@' . $name, 'destination' => 'any'];
 }
 $large['AllBucketsLab'] = array_map(fn (array $rule): string => $rule['source'], $rules);
 $doc = aliasDoc(aliasXml($large));
 $tables = AliasCatalog::Addresses->forRules($doc, array_slice($rules, 0, 4));
-checkAlias(array_sum(array_map(count(...), $tables)) === 512, 'The exact resolved membership limit failed.');
+checkAlias(array_sum(array_map(count(...), $tables)) === AliasGraph::MAX_RESOLVED_MEMBERS, 'The exact resolved membership limit failed.');
 rejectAlias(fn () => AliasCatalog::Addresses->forRules($doc, $rules), 'total resolved');
 rejectAlias(fn () => AliasCatalog::Addresses->forRules($doc, [['source' => 'any', 'destination' => '@AllBucketsLab']]), 'membership limit');
 $rules[4]['enabled'] = false;
@@ -141,7 +142,7 @@ rejectAlias(fn () => AliasCatalog::Addresses->validateRules($doc, $rules), 'tota
 $rules[4] = ['enabled' => false, 'source' => '@MissingLab', 'destination' => 'any'];
 rejectAlias(fn () => AliasCatalog::Addresses->validateRules($doc, $rules), 'missing alias MissingLab');
 $full = [];
-for ($index = 1; $index <= 64; ++$index) {
+for ($index = 1; $index <= AddressAliases::MAX_ALIASES; ++$index) {
 	$full['AddressLab' . $index] = ['198.51.100.1'];
 }
 $doc = aliasDoc(aliasXml($full));

@@ -22,8 +22,19 @@ final class AccountFakeSystem {
 	public function __construct(public string $root) {
 		mkdir($root . '/etc', 0755, true);
 		mkdir($root . '/home', 0755, true);
-		file_put_contents($root . '/etc/passwd',
-			"root:*:0:0:Charlie &:/root:/bin/sh\nnobody:*:65534:65534:Unprivileged user:/nonexistent:/usr/sbin/nologin\ndaemon:*:1:1:Owner of many system processes:/root:/usr/sbin/nologin\n");
+		$this->persist();
+	}
+
+	/** The public account files, as pw keeps them. */
+	public function persist(): void {
+		$passwd = "root:*:0:0:Charlie &:/root:/bin/sh\nnobody:*:65534:65534:Unprivileged user:/nonexistent:/usr/sbin/nologin\ndaemon:*:1:1:Owner of many system processes:/root:/usr/sbin/nologin\n";
+		foreach ($this->users as $name => $user) {
+			if ($name !== 'root') $passwd .= "$name:*:{$user['uid']}:{$user['gid']}:{$user['comment']}:{$user['home']}:{$user['shell']}\n";
+		}
+		$group = "wheel:*:0:root\nnobody:*:65534:\n";
+		foreach ($this->groups as $gid => $record) $group .= "{$record['name']}:*:$gid:{$record['members']}\n";
+		file_put_contents($this->root . '/etc/passwd', $passwd);
+		file_put_contents($this->root . '/etc/group', $group);
 	}
 
 	public function run(): Closure {
@@ -43,11 +54,13 @@ final class AccountFakeSystem {
 		if ($this->failOn !== null && str_contains($line, $this->failOn)) {
 			return new CommandOutput(1, '');
 		}
-		return match ($argv[0]) {
+		$result = match ($argv[0]) {
 			'/usr/sbin/pw' => $this->pw(array_slice($argv, 1), $stdin),
 			'/bin/rm' => $this->rm($argv[count($argv) - 1]),
 			default => new CommandOutput(0, ''),
 		};
+		$this->persist();
+		return $result;
 	}
 
 	private function rm(string $path): CommandOutput {

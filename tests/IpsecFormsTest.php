@@ -143,7 +143,7 @@ try {
 		&& str_contains($text, 'pass in on vtnet0 proto esp from 198.51.100.2 to (self) keep state')
 		&& str_contains($text, 'pass in on vtnet0 proto udp from any to (self) port = 4500')
 		&& str_contains($text, 'pass in on vtnet0 proto ah from any to (self)')
-		&& str_contains($text, 'pass out on enc0 all keep state')
+		&& str_contains($policy->internalPass(), 'pass out on enc0 all keep state') && !str_contains($text, 'enc0')
 		&& !str_contains($text, '198.51.100.77'), 'IPsec permits or the enc0 pass are wrong.');
 	formCheck(str_contains($policy->translation(), 'binat on enc0 from 192.168.10.0/24 to 10.21.0.5/32 -> 172.31.10.0/24')
 		&& str_contains($policy->translation(), 'nat on vtnet0 inet from 10.7.200.0/24 to any -> (vtnet0:0)'), 'IPsec NAT or mobile pool NAT is wrong.');

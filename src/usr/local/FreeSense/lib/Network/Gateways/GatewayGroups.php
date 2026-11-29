@@ -123,7 +123,7 @@ final class GatewayGroups {
 				if (!$vip || $vip['role'] !== $link['role'] || IpLiteral::parse($vip['address'])->version() !== $family) {
 					throw new InvalidField('members','Select a virtual IP on the gateway interface with the same address family.');
 				}
-				$localAddress = VirtualIp::fromFields($vip)->bind($doc)['address'];
+				$localAddress = $vip['address'];
 			}
 			$result[$id] = ['binding'=>GatewayMonitor::identity($link), 'monitor_disabled'=>$row['monitor_disabled'] ?? false,
 				'link'=>$link, 'local_address'=>$localAddress] + (isset($row['weight']) ? ['weight'=>$row['weight']] : []);

@@ -7,6 +7,7 @@ use DOMDocument;
 use DOMElement;
 use DOMXPath;
 use DomainException;
+use FreeSense\Network\Devices\DeviceCatalog;
 use FreeSense\Validation\InvalidField;
 use InvalidArgumentException;
 
@@ -54,12 +55,17 @@ final readonly class InterfaceAssignments {
 		return $ipsec->settings === [] ? [] : \FreeSense\Vpn\Ipsec\VtiPlan::assignable($ipsec, new \FreeSense\Vpn\Ipsec\NativeIpsecHost($doc, InterfaceSnapshot::fromRows([])));
 	}
 
+	/** Devices the configuration provides, assignable before they exist: VLANs and other virtual devices, and IPsec VTI. */
+	public static function planned(DOMDocument $doc): array {
+		return DeviceCatalog::configured($doc) + self::plannedVti($doc);
+	}
+
 	/** The assignment table: one row per interface with its port, state, addresses and what uses it. */
 	public function view(DOMDocument $doc, array $devices, bool $wireguard): array {
 		$allocation = InterfaceBinding::allocation($doc);
 		$path = new DOMXPath($doc);
-		$vti = self::plannedVti($doc);
-		$ports = self::selectablePorts($devices, $wireguard, $vti);
+		$vti = self::planned($doc);
+		$ports = array_values(array_diff(self::selectablePorts($devices, $wireguard, $vti), DeviceCatalog::members($doc)));
 		$rows = [];
 		foreach ($allocation['assignments'] as $assigned) {
 			$role = $assigned['role'];
@@ -94,7 +100,7 @@ final readonly class InterfaceAssignments {
 		foreach ($allocation['assignments'] as $row) {
 			$current[$row['role']] = $row['device'];
 		}
-		$selectable = self::selectablePorts($devices, $wireguard, self::plannedVti($doc));
+		$selectable = array_diff(self::selectablePorts($devices, $wireguard, self::planned($doc)), DeviceCatalog::members($doc));
 		$seen = [];
 		foreach ($desired as $role => $device) {
 			if (!array_key_exists($role, $current)) {

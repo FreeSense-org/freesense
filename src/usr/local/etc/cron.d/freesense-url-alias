@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
+# URL and URL table aliases: download after startup, then whenever a list is due or has failed.
+@reboot root /usr/local/sbin/freesense-url-alias cron >/dev/null
+*/15 * * * * root /usr/local/sbin/freesense-url-alias cron >/dev/null

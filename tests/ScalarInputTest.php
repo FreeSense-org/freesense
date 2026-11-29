@@ -84,7 +84,7 @@ foreach ([
 	['type' => 'enum', 'choices' => [false]], ['type' => 'string', 'maxBytes' => '10'],
 	['type' => 'string', 'maxBytes' => 4, 'minBytes' => 5], ['type' => 'string', 'maxBytes' => 3, 'minChars' => 4],
 	['type' => 'string', 'maxBytes' => 8, 'minChars' => 3, 'maxChars' => 2], ['type' => 'string', 'maxBytes' => 8, 'format' => 'other'],
-	['type' => 'integer', 'min' => 4, 'max' => 3], ['type' => 'list', 'maxItems' => 129, 'items' => $integer],
+	['type' => 'integer', 'min' => 4, 'max' => 3], ['type' => 'list', 'maxItems' => 5001, 'items' => $integer],
 	['type' => 'list', 'maxItems' => 3, 'unique' => 1, 'items' => $integer],
 	['type' => 'list', 'maxItems' => 3, 'items' => ['type' => 'list', 'maxItems' => 2, 'items' => $integer]],
 ] as $invalid) {

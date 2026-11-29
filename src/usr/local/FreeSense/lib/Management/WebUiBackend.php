@@ -82,6 +82,7 @@ final class WebUiBackend {
 		            proxy_set_header Content-Type \$http_content_type;
 		            proxy_set_header X-FreeSense-Command \$http_x_freesense_command;
 		            proxy_set_header X-FreeSense-Peer \$remote_addr;
+		            proxy_set_header User-Agent \$http_user_agent;
 		            proxy_hide_header X-Powered-By;
 		            proxy_redirect off;
 		            proxy_read_timeout 120s;

@@ -11,7 +11,7 @@ use stdClass;
 /* The wire types and bounds shared by System and package management forms. */
 final class ScalarInput {
 	private const int MAX_TEXT_BYTES = 67108864;
-	private const int MAX_LIST_ITEMS = 128;
+	private const int MAX_LIST_ITEMS = 5000;
 
 	/** Validate a registered descriptor once, converting a nested JSON item descriptor to a PHP array. */
 	public static function validateDescriptor(array $field): array {

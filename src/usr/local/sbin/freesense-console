@@ -5,12 +5,14 @@ declare(strict_types=1);
 
 use FreeSense\Auth\Accounts\AccountOs;
 use FreeSense\Auth\Accounts\AccountService;
+use FreeSense\Auth\Accounts\BcryptHasher;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Config\FirstBootProvisioning;
 use FreeSense\Console\AdministratorPasswordScreen;
 use FreeSense\Console\ApplianceConsole;
 use FreeSense\Console\ConsoleActions;
 use FreeSense\Console\ConsoleDashboard;
+use FreeSense\Console\ConsoleLock;
 use FreeSense\Console\ConsoleOverview;
 use FreeSense\Console\FirewallRecovery;
 use FreeSense\Config\UsbKey;
@@ -19,11 +21,13 @@ use FreeSense\Console\FullScreenConsole;
 use FreeSense\Console\UsbSettingsFlow;
 use FreeSense\Console\ManagementPairing;
 use FreeSense\Console\PhysicalTerminal;
+use FreeSense\Console\TwoFactorScreen;
 use FreeSense\Firewall\DefaultPolicy;
 use FreeSense\Firewall\Activation\PolicyActivation;
 use FreeSense\Network\Diagnostics\SnapshotCollector;
 use FreeSense\System\CommandOutput;
 use FreeSense\System\LocalAdministrator;
+use FreeSense\System\Ssh\SerialConsoleSettings;
 use FreeSense\Tui\Console;
 use FreeSense\Tui\Theme;
 
@@ -33,7 +37,9 @@ if (PHP_OS !== 'FreeBSD' || $argc !== 2 || !in_array($argv[1], ['ttyu0', 'ttyv0'
 	exit(64);
 }
 $device = $argv[1] === 'ttyu0' ? '/dev/cuau0' : '/dev/ttyv0';
-$flags = $argv[1] === 'ttyu0' ? ['sane', '115200', 'clocal'] : ['sane'];
+// Serial Speed of Admin Access reaches the loader; keep the speed this start used instead of forcing one.
+$flags = $argv[1] === 'ttyu0' ? ['sane', SerialConsoleSettings::bootSpeed(CommandOutput::read(['/bin/kenv', '-q', 'comconsole_speed'], 64)->stdout), 'clocal']
+	: ['sane'];
 if (CommandOutput::read(['/bin/stty', '-f', $device, ...$flags])->exitCode !== 0 || !($tty = fopen($device, 'r+e'))) {
 	exit(1);
 }
@@ -121,8 +127,25 @@ $tell = static function (string $text, string $title = 'Result') use ($tty, $scr
 		fwrite($tty, "\n" . ConsoleDashboard::plain($text) . "\n");
 	}
 };
+// "Password protect the console menu". init (process 1) starts the console on ttyv0 and ttyu0; a root shell, as in
+// single user mode recovery, already has full access and is not asked.
+$lock = new ConsoleLock($store, new BcryptHasher(), posix_getppid() === 1,
+	static function (string $line): void { syslog(LOG_AUTH | LOG_NOTICE, $line); });
+$unlock = static function () use ($lock, $ask, $askHidden, $terminal, $screen): void {
+	if (!$lock->open($ask, $askHidden)) {
+		// init starts a fresh console, which asks again.
+		if ($screen !== null) {
+			$terminal->leave();
+		}
+		exit(0);
+	}
+};
+$unlock();
 // First boot: an administrator without a password gets the hidden-entry screen before the menu. Option 18 offers it again.
+// Only after the menu lock: a passer-by must not set the UID 0 password of a protected console and unlock with it.
 $adminScreen = new AdministratorPasswordScreen($store, new AccountService($store, new AccountOs()));
+// Never asks for a second factor; key T turns a user's off.
+$twoFactor = new TwoFactorScreen($store);
 try {
 	if ($adminScreen->needsPassword()) {
 		PhysicalTerminal::require($tty, $device);
@@ -133,7 +156,7 @@ try {
 }
 
 /** Runs one menu choice. @return array{0: string, 1: bool} the message to show and whether the session ends */
-$dispatch = static function (string $line) use ($usbKey, $tty, $device, $store, $overview, $dashboard, $console, $actions, $adminScreen,
+$dispatch = static function (string $line) use ($twoFactor, $usbKey, $tty, $device, $store, $overview, $dashboard, $console, $actions, $adminScreen,
 	$defaultPolicy, $ask, $askHidden, $terminal, $screen): array {
 	try {
 		if (in_array(strtolower($line), ['n', 'network'], true)) {
@@ -141,6 +164,10 @@ $dispatch = static function (string $line) use ($usbKey, $tty, $device, $store, 
 		}
 		if (in_array(strtolower($line), ['b', 'boot'], true)) {
 			return [@file_get_contents('/var/run/freesense-boot-summary', false, null, 0, 8192) ?: 'No guided boot history available.', false];
+		}
+		if (strtolower($line) === 't') {
+			PhysicalTerminal::require($tty, $device);
+			return [$twoFactor->run($ask), false];
 		}
 		if (strtolower($line) === 'u') {
 			PhysicalTerminal::require($tty, $device);
@@ -207,9 +234,9 @@ $dispatch = static function (string $line) use ($usbKey, $tty, $device, $store, 
 };
 
 if ($screen !== null) {
-	$snapshotNow = static function () use ($overview, $usbInfo): array {
+	$snapshotNow = static function () use ($overview, $usbInfo, $twoFactor): array {
 		try {
-			return $overview->snapshot() + ['usb' => $usbInfo()];
+			return $overview->snapshot() + ['usb' => $usbInfo(), 'twoFactor' => $twoFactor->users() !== []];
 		} catch (Throwable) {
 			return ['hostname' => '', 'firmware' => '', 'uptime' => '', 'configuration' => 'Unavailable', 'administrator' => 'unknown', 'gateways' => [],
 				'firewall' => null, 'fleet' => null, 'interfaces' => []];
@@ -223,6 +250,8 @@ if ($screen !== null) {
 		} catch (Throwable) {
 			break;
 		}
+		// Protection saved while this console was open applies before the choice runs.
+		$unlock();
 		[$message, $quit] = $dispatch($choice);
 		if ($quit) {
 			$terminal->leave();
@@ -243,7 +272,7 @@ while (true) {
 	if ($home) {
 		try {
 			$available = array_map($actions->available(...), array_keys(ConsoleDashboard::OPTIONS));
-			fwrite($tty, $dashboard->home($overview->snapshot(), $columns ?: 80, $rows ?: 24, $page, $available));
+			fwrite($tty, $dashboard->home($overview->snapshot() + ['twoFactor' => $twoFactor->users() !== []], $columns ?: 80, $rows ?: 24, $page, $available));
 		} catch (Throwable) {
 			fwrite($tty, "\nFreeSense physical console\nOverview unavailable. Enter an option or type status.\nfreesense> ");
 		}
@@ -261,6 +290,7 @@ while (true) {
 		continue;
 	}
 	$home = false;
+	$unlock();
 	[$message, $quit] = $dispatch($line);
 	if ($quit) {
 		fwrite($tty, "\033[2J\033[H" . $message . "\n");

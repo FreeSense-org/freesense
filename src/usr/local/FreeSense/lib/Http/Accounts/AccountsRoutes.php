@@ -32,6 +32,10 @@ final readonly class AccountsRoutes implements FeatureRoutes {
 			AccountsForm::PAGE => ManagementRoute::Shell,
 			AccountsForm::PAGE . '/groups' => ManagementRoute::Shell,
 			AccountsForm::PAGE . '/password' => ManagementRoute::Shell,
+			TwoFactorView::PATH => ManagementRoute::TwoFactorAccount,
+			'/assets/shell/account-two-factor.js' => ManagementRoute::TwoFactorAccountScript,
+			'/assets/shell/two-factor-enrolment.js' => ManagementRoute::TwoFactorEnrolmentScript,
+			'/assets/shared/qr-code.js' => ManagementRoute::QrCodeScript,
 			AccountsView::USERS => ManagementRoute::AccountUsers,
 			AccountsView::USER => ManagementRoute::AccountUser,
 			AccountsView::GROUPS => ManagementRoute::AccountGroups,
@@ -51,6 +55,9 @@ final readonly class AccountsRoutes implements FeatureRoutes {
 	public function assets(): array {
 		return [
 			[ManagementRoute::AccountsScript, 'www/assets/system/user-manager.js', 'text/javascript'],
+			[ManagementRoute::TwoFactorAccountScript, 'www/assets/shell/account-two-factor.js', 'text/javascript'],
+			[ManagementRoute::TwoFactorEnrolmentScript, 'www/assets/shell/two-factor-enrolment.js', 'text/javascript'],
+			[ManagementRoute::QrCodeScript, 'www/assets/shared/qr-code.js', 'text/javascript'],
 			[ManagementRoute::AccountsStyles, 'www/assets/system/user-manager.css', 'text/css'],
 			[ManagementRoute::AppearanceScript, 'www/assets/shell/account-appearance.js', 'text/javascript'],
 			[ManagementRoute::IssueKeyScript, 'www/assets/system/create-api-key.js','text/javascript'],
@@ -66,7 +73,9 @@ final readonly class AccountsRoutes implements FeatureRoutes {
 			[ApiPermission::AllApiKeys, ManagementRoute::AllKeyInventory],
 			[ApiPermission::CreateAdminApiKey, ManagementRoute::KeyRecipients],
 			[null, ManagementRoute::KeyInventoryScript, ManagementRoute::IssueKeyScript, ManagementRoute::PersonalKeysScript, ManagementRoute::Profile,
-				ManagementRoute::AccountsScript, ManagementRoute::AccountsStyles, ManagementRoute::Appearance, ManagementRoute::AppearanceScript],
+				ManagementRoute::AccountsScript, ManagementRoute::AccountsStyles, ManagementRoute::Appearance, ManagementRoute::AppearanceScript,
+				ManagementRoute::TwoFactorAccountScript, ManagementRoute::TwoFactorEnrolmentScript, ManagementRoute::QrCodeScript],
+			[ApiPermission::OwnTwoFactor, ManagementRoute::TwoFactorAccount],
 			[ApiPermission::UserManager, ManagementRoute::AccountUsers, ManagementRoute::AccountUser],
 			[ApiPermission::GroupManager, ManagementRoute::AccountGroups, ManagementRoute::AccountGroup],
 			[ApiPermission::UserPrivileges, ManagementRoute::AccountPrivileges],
@@ -88,7 +97,7 @@ final readonly class AccountsRoutes implements FeatureRoutes {
 			'bulkDeleteMyApiKeys' => new ApiKeyBulkForm(false, ApiKeyBulkForm::DELETE),
 			PersonalApiKeysForm::OPERATION => new PersonalApiKeysForm(),
 		];
-		foreach ([...AccountsForm::cases(), ...AuthServerForm::cases(), ...AuthSettingsForm::cases()] as $form) {
+		foreach ([...AccountsForm::cases(), ...AuthServerForm::cases(), ...AuthSettingsForm::cases(), ...TwoFactorForm::cases()] as $form) {
 			$commands[$form->value] = $form;
 		}
 		return $commands;

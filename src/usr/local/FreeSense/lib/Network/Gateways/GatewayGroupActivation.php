@@ -72,8 +72,11 @@ final readonly class GatewayGroupActivation {
 			$link = $expected['link'];
 			if (!$builtin && ($receipt['active']['gateways'][$id] ?? null) !== $link) continue;
 			try {
-				if ($links->gateway($row) !== $link) continue;
-				$verify = $builtin && $selection[DefaultGatewaySelection::KEYS[IpLiteral::parse($link['gateway'])->version()]] === '';
+				$current = $links->gateway($row);
+				if (!DynamicGateway::same($current,$link)) continue;
+				$link = $current;
+				// Only a static WAN default is expected to be the System default route.
+				$verify = $builtin && !DynamicGateway::isDynamic($link) && $link['role'] === 'wan' && $selection[DefaultGatewaySelection::KEYS[IpLiteral::parse($link['gateway'])->version()]] === '';
 				$found['gateways'][$id] = $live ? $this->source->resolve($link,$verify,$devices) : true;
 			} catch (InvalidArgumentException|DomainException|RuntimeException) {
 				// One stale member cannot substitute another device, or disqualify unrelated groups.
@@ -150,14 +153,14 @@ final readonly class GatewayGroupActivation {
 
 	/** Caller holds the config lock for this one journal read and native observation. */
 	public function ruleSelection(DOMDocument $doc, int $now, array $ids, ?string $expectedApproval = null): array {
-		$approval = $this->journal->read()['approved']->referenced($ids);
+		$approval = $this->rebound($doc,$this->journal->read()['approved']->referenced($ids));
 		if ($expectedApproval !== null && !hash_equals($approval->digest,$expectedApproval)) {
 			throw new DomainException('The referenced approved groups changed. Review the firewall rule again.');
 		}
 		// Boot restores PF before the static-route owner. Its saved binding remains authoritative;
 		// evaluate() still requires this boot and the native source before selecting a named member.
 		$this->requireOwners($doc,$approval,true);
-		$result = $this->evaluate($doc,$now,$approval,false);
+		$result = $this->evaluate($doc,$now,$approval,false,true);
 		return ['approval'=>$approval,'groups'=>$result['groups']];
 	}
 
@@ -172,15 +175,44 @@ final readonly class GatewayGroupActivation {
 		return ['pending'=>$saved?->digest !== $generation->digest] + $this->evaluate($doc,$now,$generation,true);
 	}
 
-	private function evaluate(DOMDocument $doc, int $now, GatewayGroupGeneration $generation, bool $detailed): array {
+	/**
+	 * Members a firewall rule keeps routing to although they cannot be verified live: unmonitored, or not yet reported
+	 * on (1.2 keeps no verification, and a rule must not leave by the default route while the system starts).
+	 */
+	private function unreported(DOMDocument $doc, GatewayGroupGeneration $generation, array $observed, array $missing): array {
+		if (!$missing) return [];
+		$owned = $this->sources($doc,$generation,false,true)['gateways'];
+		$devices = $this->interfaces->collect()->devices;
+		$result = [];
+		foreach ($missing as $id=>$entry) {
+			$link = $entry['link'];
+			if (!isset($owned[$id], $devices[$link['device']]) || !in_array($observed[$id]['health'] ?? '', ['pending','unmonitored'], true)
+				|| !DynamicGateway::resolved($link) || !GatewaySource::acceptsSource($link,$link['primary'])) continue;
+			$result[$id] = ['key'=>GatewayMonitor::identity($link),'source'=>$link['primary'],'destination'=>GatewaySource::destination($link)];
+		}
+		return $result;
+	}
+
+	/** An approval of a dynamic gateway follows the next hop its interface client provides now. */
+	private function rebound(DOMDocument $doc, GatewayGroupGeneration $approval): GatewayGroupGeneration {
+		try {
+			return $approval->rebound(RoutingLinks::fromDocument($doc));
+		} catch (InvalidArgumentException) {
+			return $approval;
+		}
+	}
+
+	private function evaluate(DOMDocument $doc, int $now, GatewayGroupGeneration $generation, bool $detailed, bool $rules = false): array {
 		$report = $detailed ? new GatewayGroupStatus() : null;
 		if (!$generation->groups) return $report?->data() ?? ['approved'=>$generation->digest,'groups'=>[]];
+		$generation = $this->rebound($doc,$generation);
 		$found = $this->sources($doc,$generation,true);
-		$observed = $this->monitor->groupInputs($doc,$now,true,$detailed);
+		$observed = $this->monitor->groupInputs($doc,$now,true,$detailed,$rules);
+		if ($rules) $found['gateways'] += $this->unreported($doc,$generation,$observed,array_diff_key($generation->gateways,$found['gateways']));
 		$reviewed = [];
 		foreach ($found['gateways'] as $id=>$source) {
 			$disabled = $generation->gateways[$id]['monitor_disabled'];
-			if (!$disabled && ($observed[$id]['source'] ?? null) !== $source['source']) continue;
+			if (!$disabled && ($observed[$id]['health'] ?? '') !== 'pending' && ($observed[$id]['source'] ?? null) !== $source['source']) continue;
 			$reviewed[$id] = ['binding'=>$source['key'],'monitor_disabled'=>$disabled];
 		}
 		if ($report !== null) {

@@ -49,10 +49,23 @@ enum AliasCatalog: string {
 			throw new InvalidArgumentException('Expected a single alias catalog.');
 		}
 		$section = $sections->item(0);
-		$definitions = $nodes = $folded = [];
+		$definitions = $nodes = $folded = $urls = [];
 		foreach ($section === null ? [] : XmlFields::elements($section) as $entry) {
-			if (self::tryFrom($entry->tagName) === null || count($folded) >= AddressAliases::MAX_ALIASES) {
+			if ((self::tryFrom($entry->tagName) === null && $entry->tagName !== UrlAliases::ELEMENT) || count($folded) >= AddressAliases::MAX_ALIASES) {
 				throw new InvalidArgumentException('Unexpected or excessive alias entries.');
+			}
+			if ($entry->tagName === UrlAliases::ELEMENT) {
+				$url = UrlAliases::parse($entry);
+				if (isset($folded[strtolower($url->name)])) {
+					throw new InvalidArgumentException('Duplicate alias name.');
+				}
+				$folded[strtolower($url->name)] = true;
+				// Addresses live in a table of their own; a downloaded port list is an ordinary port membership.
+				if ($url->ports() === ($this === self::Ports)) {
+					$definitions[$url->name] = $url->ports() ? $url->members : [UrlTables::EXTERNAL];
+					$urls[$url->name] = true;
+				}
+				continue;
 			}
 			$name = null;
 			$members = [];
@@ -76,7 +89,7 @@ enum AliasCatalog: string {
 			$definitions[$name] = $this->normalize($members);
 			$nodes[$name] = $entry;
 		}
-		return [$section, $definitions, $nodes, $folded];
+		return [$section, $definitions, $nodes, $folded, $urls];
 	}
 
 	private function snapshot(array $definitions): array {
@@ -90,9 +103,16 @@ enum AliasCatalog: string {
 	}
 
 	public function draft(DOMDocument $doc): array {
-		[, $definitions] = $this->read($doc);
+		[, $definitions, , , $urls] = $this->read($doc);
 		new AliasGraph($definitions);
-		return $this->snapshot($definitions);
+		return $this->snapshot(array_diff_key($definitions, $urls));
+	}
+
+	/** Every name a rule can use, downloaded aliases included. */
+	public function names(DOMDocument $doc): array {
+		$names = array_map(strval(...), array_keys($this->read($doc)[1]));
+		sort($names, SORT_STRING);
+		return $names;
 	}
 
 	public function forRules(DOMDocument $doc, array $rules): array {
@@ -119,17 +139,20 @@ enum AliasCatalog: string {
 		if (!preg_match('/\A[a-f0-9]{64}\z/', $revision)) {
 			throw new InvalidArgumentException('Expected an alias revision.');
 		}
-		[$section, $definitions, $nodes, $folded] = $this->read($doc);
+		[$section, $definitions, $nodes, $folded, $urls] = $this->read($doc);
 		new AliasGraph($definitions);
-		if (!hash_equals($this->snapshot($definitions)['revision'], $revision)) {
+		if (!hash_equals($this->snapshot(array_diff_key($definitions, $urls))['revision'], $revision)) {
 			throw new DomainException('Aliases changed. Refresh before saving.');
 		}
-		return [$section, $definitions, $nodes, $folded];
+		return [$section, $definitions, $nodes, $folded, $urls];
 	}
 
 	public function put(DOMDocument $doc, string $revision, string $name, array $members): array {
-		[$section, $definitions, $nodes, $folded] = $this->edit($doc, $revision);
+		[$section, $definitions, $nodes, $folded, $urls] = $this->edit($doc, $revision);
 		AliasGraph::requireName($name);
+		if (isset($urls[$name])) {
+			throw new InvalidField('name', 'A URL alias already uses this name.');
+		}
 		foreach (InterfaceGroups::catalog($doc) as $group) {
 			if (strcasecmp($group->name, $name) === 0) {
 				throw new InvalidField('name', 'An interface group already uses this name.');
@@ -158,11 +181,11 @@ enum AliasCatalog: string {
 				$section->appendChild($entry);
 			}
 		}
-		return $this->snapshot($definitions);
+		return $this->snapshot(array_diff_key($definitions, $urls));
 	}
 
 	public function remove(DOMDocument $doc, string $revision, string $name): array {
-		[$section, $definitions, $nodes, $folded] = $this->edit($doc, $revision);
+		[$section, $definitions, $nodes, , $urls] = $this->edit($doc, $revision);
 		if (!isset($nodes[$name])) {
 			throw new InvalidField('name', 'The selected alias does not exist.');
 		}
@@ -180,6 +203,6 @@ enum AliasCatalog: string {
 		PortForwards::checkCatalog($doc, $this, $updated);
 		OutboundMappings::checkCatalog($doc, $this, $updated);
 		$section->removeChild($nodes[$name]);
-		return $this->snapshot($definitions);
+		return $this->snapshot(array_diff_key($definitions, $urls));
 	}
 }

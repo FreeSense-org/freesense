@@ -13,6 +13,9 @@ final class StatusPages {
 	/** @return list<PageDefinition> */
 	public static function definitions(): array {
 		return [
+			new PageDefinition('status-restapi', \FreeSense\Http\System\RestApiStatusPage::PAGE, 'REST API', 'Status', null,
+				ApiPermission::RestApiStatus, null, '/assets/status/rest-api.js', \FreeSense\Http\System\RestApiLogForm::class,
+				\FreeSense\Http\System\RestApiStatusPage::class, queryFields: \FreeSense\Http\System\RestApiStatusPage::QUERY),
 			new PageDefinition('status-dhcpv6-leases', \FreeSense\Http\Dhcp\Dhcp6LeaseForm::PAGE, 'DHCPv6 Leases', 'Status', null,
 				\FreeSense\Auth\ApiPermission::Dhcp6Leases, null, '/assets/status/dhcpv6-leases.js', \FreeSense\Http\Dhcp\Dhcp6LeaseForm::class,
 				\FreeSense\Http\Dhcp\Dhcp6LeasesPage::class, queryFields: \FreeSense\Http\Dhcp\Dhcp6LeasesPage::QUERY),

@@ -280,4 +280,11 @@ try {
 	checkDispatch(str_contains($error->getMessage(), 'Could not confirm'), 'Unconfirmed change');
 }
 
+// The saved expiry settings take effect through the daily cron job.
+$local = dirname(__DIR__) . '/src/usr/local/';
+if (!str_contains((string)file_get_contents($local . 'etc/cron.d/freesense-notice'), "root /usr/local/sbin/freesense-notice certificates\n")
+	|| !str_contains((string)file_get_contents($local . 'sbin/freesense-notice'), '(new CertificateExpiryNotifier($dispatcher))->run(CertificateExpirySettings::read($document),')) {
+	throw new RuntimeException('The certificate expiry notice is not scheduled.');
+}
+
 echo "Notification dispatch: queue, suppression, retries, spool limits, tester throttle, certificate window and console bell passed.\n";

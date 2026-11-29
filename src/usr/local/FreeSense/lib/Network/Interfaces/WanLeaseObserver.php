@@ -125,6 +125,15 @@ final readonly class WanLeaseObserver {
 			}
 		}
 		if ($before !== $after) {
+			// Static routes through the DHCP gateway follow the lease.
+			try {
+				if ((new \DOMXPath((new ConfigurationStore($directory))->document()))->query('/freesense/static_routing/route[gateway="wan4"]')->length > 0
+					&& CommandOutput::read(['/usr/local/sbin/freesense-static-routes', 'start'])->exitCode !== 0) {
+					$log('The static routes of the DHCP gateway could not be applied.', LOG_WARNING);
+				}
+			} catch (Throwable) {
+				$log('The static routes of the DHCP gateway could not be applied.', LOG_WARNING);
+			}
 			// 6rd/6to4 ride on the WAN IPv4 address (1.2 rc.newwanip reconfigured them): a new or first lease re-applies the
 			// tunnels; StfTunnel leaves an unchanged one alone.
 			try {

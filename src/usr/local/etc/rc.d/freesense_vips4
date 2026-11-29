@@ -8,6 +8,9 @@
 name=freesense_vips4
 # shellcheck disable=SC2034
 rcvar=freesense_config_enable
+# The CARP gate reads and loads PF before freesense_routing starts.
+# shellcheck disable=SC2034
+required_modules=pf
 # shellcheck disable=SC2034
 freesense_vips4_svcj=NO
 # shellcheck disable=SC2034

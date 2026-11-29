@@ -60,7 +60,9 @@ export function facts(values) {
 	const list = node('dl', undefined, 'facts');
 	for (const [label, value] of values) {
 		const pair = node('div');
-		pair.append(node('dt', label), node('dd', value));
+		const detail = node('dd', value);
+		if (detail.textContent.length > 40) detail.dataset.long = '';
+		pair.append(node('dt', label), detail);
 		list.append(pair);
 	}
 	return list;
@@ -93,6 +95,11 @@ function currentIndex(items, path) {
 		else if ((item.related ?? []).includes(here.pathname) && related === -1) related = index;
 	});
 	return exact !== -1 ? exact : plain !== -1 ? plain : related;
+}
+
+/** The feature name of a tab group ("NTP", "OpenVPN"). */
+export function tabGroupLabel(id) {
+	return tabGroups[id]?.label ?? null;
 }
 
 /** The id of the tab group that lists `path`: the most specific (second-level) group first, or null. */

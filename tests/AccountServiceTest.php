@@ -526,4 +526,18 @@ verify(thrown(fn() => $hand['service']->applyDocumentChange(static function (DOM
 	throw new InvalidArgumentException('refused payload');
 })) instanceof InvalidArgumentException && ($hand['config'])() === $before, 'a refused change saves nothing');
 
+/* ---- two-factor: group membership stays within reach, state goes with the account ---- */
+$env = environment();
+$env['store']->editDocument(static function (DOMDocument $doc): void { (new FreeSense\Auth\TwoFactor\TwoFactorAccounts($doc))->mark('group', 'operators', true); });
+// Everything the group grants is within reach; its would-be member is not.
+$delegate = new PrivilegeHolder('ops', '2000', ['page-system-groupmanager', ...holder($env, 'ops')->privileges]);
+$members = ['revision' => $env['service']->groups(holder($env, 'admin'))['revision'], 'existing' => 'operators', 'name' => 'operators', 'scope' => 'local',
+	'description' => '', 'members' => ['ops', 'admin']];
+verify(thrown(fn() => $env['service']->saveGroup($delegate, $members)) instanceof AccountRefused, 'A delegate cannot pull an administrator into a group that requires two-factor.');
+$state = new FreeSense\Auth\TwoFactor\TwoFactorState($env['store']->directory);
+$env['service']->saveUser(holder($env, 'admin'), userInput($env));
+$state->hold('nina', 'GEZDGNBVGY3TQOJQ', 1_800_000_000);
+$env['service']->deleteUsers(holder($env, 'admin'), ['revision' => rev($env), 'names' => ['nina']]);
+verify($state->pending('nina', 1_800_000_001) === null, 'A deleted account leaves no two-factor state to a later one of the same name.');
+
 echo "AccountServiceTest: {$checks} checks passed\n";

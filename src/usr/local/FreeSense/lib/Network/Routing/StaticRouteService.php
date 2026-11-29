@@ -3,6 +3,7 @@ declare(strict_types=1);
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 namespace FreeSense\Network\Routing;
 
+use FreeSense\Network\Gateways\DynamicGateway;
 use FreeSense\Network\Interfaces\InterfaceBinding;
 use Closure;
 use DOMDocument;
@@ -279,7 +280,7 @@ final readonly class StaticRouteService {
 	}
 
 	private static function named(array $bindings): array {
-		return array_diff_key($bindings,['wan4'=>true,'wan6'=>true]);
+		return array_filter($bindings, static fn(string $id): bool => !DynamicGateway::builtinId($id), ARRAY_FILTER_USE_KEY);
 	}
 
 	/** A withdrawn route can be retired even if its now-unused saved gateway is off-line. */
@@ -319,12 +320,23 @@ final readonly class StaticRouteService {
 				$scope = array_column($generation['routes'], 'destination');
 			}
 		}
-		self::requireBindings($doc, $generation);
+		// Routes through a dynamic gateway follow the current lease or link; every other binding must be the confirmed one.
+		$plan = self::usedPlan($doc, $generation['definitions'])['routes'];
+		$references = array_column($generation['definitions']['routes'], 'gateway', 'id');
+		$fixed = static fn(array $routes): array => array_filter($routes,
+			static fn(string $id): bool => !DynamicGateway::builtinId($references[$id] ?? ''), ARRAY_FILTER_USE_KEY);
+		if ($fixed($plan) !== $fixed($generation['routes'])) {
+			throw new DomainException('The configured static route bindings differ from the confirmed network devices or gateways.');
+		}
+		$followed = $plan !== $generation['routes'];
+		$generation['routes'] = $plan;
+		if ($followed) $record['active']['routes'] = array_replace($tunnel, $plan);
 		$previousBoot = $record['boot'];
 		$this->recover($record);
 		$this->reconcile($record, $generation['routes'], $scope);
 		// A named gateway can be approved without any static destinations to replay.
-		if ($record['boot'] !== $previousBoot) $this->receipt->save($record);
+		if ($followed) ksort($record['active']['routes'], SORT_STRING);
+		if ($record['boot'] !== $previousBoot || $followed) $this->receipt->save($record);
 		return self::view($record,'all');
 	}
 }

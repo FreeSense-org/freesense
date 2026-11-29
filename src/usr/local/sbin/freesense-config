@@ -6,7 +6,10 @@ declare(strict_types=1);
 /* Initialize, back up or restore the fresh-install configuration from the console. */
 use FreeSense\Auth\Accounts\AccountOs;
 use FreeSense\Auth\Accounts\AccountService;
+use FreeSense\Auth\Accounts\ConfigurationReplacement;
 use FreeSense\Config\ConfigurationImporter12;
+use FreeSense\Config\Import\ImportedConfiguration;
+use FreeSense\Config\Import\ImportRefused;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Config\FirstBootProvisioning;
 use FreeSense\Network\Interfaces\InterfaceAddresses;
@@ -14,17 +17,21 @@ use FreeSense\Network\Interfaces\InterfaceBinding;
 use FreeSense\Network\Interfaces\LanAddress;
 use FreeSense\Network\Diagnostics\SnapshotCollector;
 use FreeSense\Network\Interfaces\WanAddress;
+use FreeSense\System\CommandOutput;
 use FreeSense\System\Ntp\NtpService;
+use FreeSense\System\Ssh\SshTwoFactorService;
 
 require dirname(__DIR__) . '/FreeSense/autoload.php';
 
 const LINK_EVENTS_READY = '/var/run/freesense-config.ready';
+const WITHOUT = '--without-unsupported';
 
 $action = $argv[1] ?? '';
 if ($action === 'assign-opt' ? $argc !== 4 : ($action === 'linkup' ? $argc !== 3
-	: ($argc !== 2 || !in_array($action, ['init', 'backup', 'restore', 'import', 'apply-lan', 'apply-wan', 'apply-opt'], true)))) {
+	: ($action === 'import' ? $argc !== 2 && ($argc !== 3 || $argv[2] !== WITHOUT)
+	: ($argc !== 2 || !in_array($action, ['init', 'backup', 'restore', 'apply-lan', 'apply-wan', 'apply-opt'], true))))) {
 	fwrite(STDERR,
-		"Usage: freesense-config init|backup|restore|import|apply-lan|apply-wan|apply-opt\n       freesense-config assign-opt optN device\n       freesense-config linkup device\n");
+		"Usage: freesense-config init|backup|restore|apply-lan|apply-wan|apply-opt\n       freesense-config import [--without-unsupported]\n       freesense-config assign-opt optN device\n       freesense-config linkup device\n");
 	exit(64);
 }
 try {
@@ -40,16 +47,22 @@ try {
 		case 'init':
 			$store->initialize();
 			$accounts = new AccountService($store, new AccountOs());
-			(new FirstBootProvisioning($directory, $store, new SnapshotCollector(),
-				static function () use ($accounts): void {
-					$accounts->synchronizeAccounts();
-				}))->consume();
+			// Only the appliance's own configuration may remove accounts it does not name.
+			$synchronize = static function () use ($accounts, $store): void {
+				foreach ($accounts->synchronizeAccounts(ConfigurationReplacement::appliance($store)) as $warning) {
+					fwrite(STDERR, "WARNING: $warning\n");
+				}
+			};
+			(new FirstBootProvisioning($directory, $store, new SnapshotCollector(), $synchronize))->consume();
 			// An installation from a saved configuration has no handoff: its accounts reach the system once, here.
 			$marker = $directory . '/restore-pending';
 			if (is_file($marker) && !is_link($marker) && fileowner($marker) === 0 && (fileperms($marker) & 07777) === 0600) {
-				$accounts->synchronizeAccounts();
+				$synchronize();
 				unlink($marker);
 			}
+			// A restored or imported configuration decides which SSH logins ask for a code.
+			$warning = SshTwoFactorService::standard()?->tryApply($store);
+			if ($warning !== null) fwrite(STDERR, "WARNING: $warning\n");
 			break;
 		case 'assign-opt':
 			$store->editDocument(static fn(DOMDocument $doc) => InterfaceBinding::assignOpt($doc, $argv[2], $argv[3]));
@@ -82,6 +95,10 @@ try {
 					sleep(1);
 				}
 				(new NtpService())->apply($store->document());
+				// Tunnels sent from this interface waited for its address.
+				if (is_executable('/usr/local/sbin/freesense-devices')) {
+					CommandOutput::read(['/usr/local/sbin/freesense-devices', 'apply']);
+				}
 			}
 			break;
 		case 'backup':
@@ -95,7 +112,9 @@ try {
 			if ($xml === false) {
 				throw new RuntimeException('Cannot read backup from standard input.');
 			}
-			$store->restore($xml);
+			foreach (ConfigurationReplacement::standard($store)->replace(static fn(): string => $xml) as $warning) {
+				fwrite(STDERR, "WARNING: $warning\n");
+			}
 			break;
 		case 'import':
 			// A Development 1.2 config.xml on standard input. The store keeps the replaced configuration in its history.
@@ -103,9 +122,24 @@ try {
 			if ($xml === false) {
 				throw new RuntimeException('Cannot read the 1.2 configuration from standard input.');
 			}
-			$imported = ConfigurationImporter12::import($xml);
-			$store->restore($imported['xml']);
+			try {
+				$imported = ConfigurationImporter12::forAppliance($xml, ($argv[2] ?? '') === WITHOUT);
+			} catch (ImportRefused $refused) {
+				fwrite(STDERR, implode("\n", ImportedConfiguration::lines($refused->report)) . "\n\n" . $refused->getMessage() . " Nothing was changed.\n"
+					. ($refused->report['required'] === [] ? 'To import without the listed settings: freesense-config import ' . WITHOUT . "\n" : ''));
+				exit(2);
+			}
+			// Both before the configuration is replaced: the original is never lost and the next start never restores the old policy.
+			$warnings = ConfigurationReplacement::standard($store)->replace(static fn(): string => $imported['xml'],
+				static function () use ($directory, $xml, $imported): void {
+					ImportedConfiguration::keep($directory, $xml, $imported['report']);
+					ImportedConfiguration::requestRebuild($directory);
+				});
+			foreach ($warnings as $warning) {
+				fwrite(STDERR, "WARNING: $warning\n");
+			}
 			echo json_encode($imported['report'], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT), "\n";
+			fwrite(STDERR, "Imported. Users and passwords changed now; the other settings apply at the next startup. The original file and this report are kept in $directory.\n");
 			break;
 	}
 } catch (Throwable $error) {

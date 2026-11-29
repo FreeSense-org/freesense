@@ -137,7 +137,7 @@ async function advancedNetworkPage(content, api, signal, saved) {
 		content.append(list);
 		return;
 	}
-	settingsForm(content, {operation, descriptor, values: state, title: 'Advanced networking', submit: 'Save', api, signal, sections,
+	settingsForm(content, {operation, descriptor, values: state, title: 'Advanced networking', submit: 'Save', api, signal, sections, accordion: 'system-advanced-network', collapse: true,
 		saved: receipt => saved(receipt)});
 	const form = content.querySelector('form');
 	annotate(form, state);

@@ -40,7 +40,7 @@ checkSettings($xp->evaluate('string(/freesense/dhcpd/lan/range/from)') === '192.
 	&& $xp->evaluate('string(/freesense/dhcpd/lan/range/to)') === '192.168.1.199', 'Default DHCP pool.');
 checkSettings($xp->evaluate('string(/freesense/lan_webui/mode)') === 'enabled' && $xp->evaluate('string(/freesense/lan_webui/port)') === '443', 'WebUI default.');
 checkSettings($xp->evaluate('count(/freesense/system/user[name="admin"])') === 1.0, 'The factory administrator survives.');
-checkSettings($xp->evaluate('boolean(/freesense/restapi/enable)') === true, 'An enabled WebUI switches the management API on.');
+checkSettings($xp->evaluate('boolean(/freesense/restapi/enable)') === false, 'The REST API is off on a fresh install, also with the WebUI.');
 checkSettings($xp->evaluate('boolean(/freesense/unbound/enable)') === true && $xp->evaluate('string(/freesense/unbound/active_interface)') === 'lo0,lan',
 	'The DNS Resolver serves the LAN, as the 1.2 factory configuration did.');
 
@@ -68,7 +68,7 @@ checkSettings(WanAddress::validatedSettings($cdoc) === ['em0', '203.0.113.10', '
 $quiet = FirstBootSettings::fromArray($with(['lan' => ['dhcp' => false], 'webui' => ['mode' => 'disabled']]));
 $qx = new DOMXPath(ConfigurationDocument::parse($quiet->apply(ConfigurationStore::INITIAL_XML)));
 checkSettings($qx->evaluate('count(/freesense/dhcpd)') === 0.0 && $qx->evaluate('string(/freesense/lan_webui/mode)') === 'disabled', 'Quiet LAN.');
-checkSettings($qx->evaluate('boolean(/freesense/restapi)') === false, 'A disabled WebUI leaves the management API off.');
+checkSettings($qx->evaluate('boolean(/freesense/restapi)') === false, 'Nothing but System > REST API switches the API on.');
 
 // JSON round trip and the private-file size limit.
 checkSettings(FirstBootSettings::fromJson($custom->toJson())->toJson() === $custom->toJson(), 'The handoff file round-trips.');

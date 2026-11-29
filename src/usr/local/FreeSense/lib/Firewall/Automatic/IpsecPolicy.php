@@ -157,10 +157,15 @@ final readonly class IpsecPolicy {
 		return $lines === [] ? '' : implode("\n", $lines) . "\n";
 	}
 
-	/** Filter lines, appended after the ordinary rules so a quick operator rule still decides first (as the pinned non-quick rules did). */
+	/** The pinned "IPsec internal host to host" pass. It precedes the user rules, so a floating block on enc0 wins over it. */
+	public function internalPass(DefaultRuleLogging $logging = new DefaultRuleLogging()): string {
+		return "pass out{$logging->passModifier()} on enc0 all keep state label \"IPsec internal host to host\"\n";
+	}
+
+	/** The IKE, ESP and AH permits, appended after the ordinary rules: the pinned order (they follow the user rules there too). */
 	public function filter(DefaultRuleLogging $logging = new DefaultRuleLogging()): string {
 		$log = $logging->passModifier();
-		$lines = ["pass out$log on enc0 all keep state label \"IPsec internal host to host\""];
+		$lines = [];
 		foreach ($this->input['peers'] as $peer) {
 			['device' => $if, 'peer' => $peerAddress] = $peer;
 			$prefix = 'IPsec: ' . $peer['label'] . ' - ';
@@ -182,6 +187,6 @@ final readonly class IpsecPolicy {
 				$lines[] = "pass in$log on $if proto $proto from $peerAddress to (self) keep state label \"{$prefix}inbound $proto proto\"";
 			}
 		}
-		return implode("\n", $lines) . "\n";
+		return $lines === [] ? '' : implode("\n", $lines) . "\n";
 	}
 }

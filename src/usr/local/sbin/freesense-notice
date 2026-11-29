@@ -3,6 +3,9 @@
 declare(strict_types=1);
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 use FreeSense\Config\ConfigurationStore;
+use FreeSense\Http\Certificates\CertificateCommand;
+use FreeSense\Notifications\CertificateExpiryNotifier;
+use FreeSense\Notifications\CertificateExpirySettings;
 use FreeSense\Notifications\Dispatcher;
 use FreeSense\Notifications\Severity;
 use FreeSense\System\LocalAdministrator;
@@ -13,6 +16,7 @@ use FreeSense\System\LocalAdministrator;
  *
  *   freesense-notice send [--local] <info|warning|error|critical> <source> <subject> [body]
  *   freesense-notice flush
+ *   freesense-notice certificates   the daily certificate expiry notices
  */
 require dirname(__DIR__) . '/FreeSense/autoload.php';
 $arguments = array_slice($argv, 1);
@@ -20,18 +24,23 @@ $operation = array_shift($arguments);
 $local = $operation === 'send' && ($arguments[0] ?? '') === '--local';
 if ($local) array_shift($arguments);
 $severity = $operation === 'send' ? Severity::tryFrom($arguments[0] ?? '') : null;
-if (!in_array($operation, ['send', 'flush'], true) || ($operation === 'flush' && $arguments !== [])
+if (!in_array($operation, ['send', 'flush', 'certificates'], true) || ($operation !== 'send' && $arguments !== [])
 	|| ($operation === 'send' && ($severity === null || count($arguments) < 3 || count($arguments) > 4))) {
-	fwrite(STDERR, "Usage: freesense-notice send [--local] info|warning|error|critical SOURCE SUBJECT [BODY]\n       freesense-notice flush\n");
+	fwrite(STDERR, "Usage: freesense-notice send [--local] info|warning|error|critical SOURCE SUBJECT [BODY]\n       freesense-notice flush|certificates\n");
 	exit(64);
 }
 try {
 	LocalAdministrator::requireFreeBsd();
 	if (posix_geteuid() !== 0) throw new RuntimeException('Only root can raise or deliver notices.');
 	umask(0077);
-	$dispatcher = Dispatcher::standard(new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense'));
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	$dispatcher = Dispatcher::standard($store);
 	if ($operation === 'flush') {
 		$dispatcher->flush();
+	} elseif ($operation === 'certificates') {
+		$document = $store->document();
+		(new CertificateExpiryNotifier($dispatcher))->run(CertificateExpirySettings::read($document),
+			CertificateCommand::standard()->certificates->expiries($document), time());
 	} else {
 		$dispatcher->send($severity, $arguments[2], $arguments[3] ?? '', $arguments[1], localOnly: $local);
 	}

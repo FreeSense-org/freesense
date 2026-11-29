@@ -10,7 +10,7 @@ use stdClass;
 
 /* One bounded rule-list format for CLI, uploaded files and JSON requests. */
 final class RuleListJson {
-	public const int MAX_BYTES = 65536;
+	public const int MAX_BYTES = 1048576;
 
 	public static function decode(string $json): array {
 		return self::records(JsonInput::decode($json, self::MAX_BYTES));

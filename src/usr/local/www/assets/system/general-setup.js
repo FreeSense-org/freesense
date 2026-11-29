@@ -195,7 +195,7 @@ async function generalSetupPage(content, api, signal, saved) {
 		return;
 	}
 	for (const warning of state.warnings ?? []) content.append(hint(warning));
-	settingsForm(content, {operation, descriptor: save, values: state, title: 'Settings', submit: 'Save', api, signal, sections,
+	settingsForm(content, {operation, descriptor: save, values: state, title: 'Settings', submit: 'Save', api, signal, sections, accordion: 'system-general', collapse: true,
 		fieldEditors: {byName: {dns_servers: dnsServersEditor(save), timeservers: timeserversEditor(), login_message: messageEditor()}},
 		async saved(receipt) {
 			let result = {steps: []};

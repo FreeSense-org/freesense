@@ -5,6 +5,7 @@ namespace FreeSense\Firewall\Activation;
 
 use Closure;
 use FreeSense\Config\ConfigurationStore;
+use FreeSense\Config\Import\ImportedConfiguration;
 use FreeSense\Notifications\Notice;
 use FreeSense\Notifications\NoticeInbox;
 use FreeSense\Notifications\Severity;
@@ -13,7 +14,8 @@ use Throwable;
 /**
  * Boot never leaves PF off or empty. In order: keep the loaded confirmed generation, restore the last confirmed one, rebuild
  * the rules from the saved configuration (1.2 filter reload; for example after interfaces were reassigned), and only then the
- * fail-closed fallback (FallbackFirewall). A rebuild and the fallback raise a notice.
+ * fail-closed fallback (FallbackFirewall). A rebuild and the fallback raise a notice. After an import only the saved rules or
+ * the fallback may load: the earlier policy belongs to the replaced configuration and may allow more.
  */
 final readonly class BootGuard {
 	/** @param ?Closure(Notice): void $notify */
@@ -27,6 +29,19 @@ final readonly class BootGuard {
 	/** @return array{state: 'active'|'restored'|'rebuilt'|'fallback'|'failed', message: string} */
 	public function ensure(): array {
 		$failures = [];
+		// After an import the previously confirmed policy belongs to the replaced configuration: build from the saved one first.
+		if (ImportedConfiguration::rebuildRequested($this->store->directory)) {
+			try {
+				$status = $this->firewall->status();
+				$configured = $status['configured_sha256'] ?? throw new \RuntimeException('The imported configuration does not compile.');
+				$this->firewall->apply($configured);
+				ImportedConfiguration::rebuilt($this->store->directory);
+				return ['state' => 'rebuilt', 'message' => 'Built the firewall rules from the imported configuration.'];
+			} catch (Throwable $error) {
+				$failures[] = $error->getMessage();
+				return $this->importFailed($failures);
+			}
+		}
 		try {
 			$status = $this->firewall->status();
 			if ($status['active_sha256'] !== null && $status['pending_sha256'] === null) {
@@ -70,6 +85,36 @@ final readonly class BootGuard {
 		$message = 'Neither the last confirmed nor the saved firewall policy could be loaded. Everything is blocked except '
 			. 'management from the LAN until a policy is applied. ' . implode(' ', array_unique($failures));
 		$this->notice(Severity::Critical, 'Firewall fail-closed fallback active', substr($message, 0, 4000));
+		return ['state' => 'fallback', 'message' => $message];
+	}
+
+	/**
+	 * Fail closed. The firewall's own traffic still leaves, so that names in the imported aliases can resolve and the
+	 * administrator can apply the rules; the rebuild stays requested for the next start.
+	 * @param list<string> $failures
+	 */
+	private function importFailed(array $failures): array {
+		try {
+			// An interrupted load of these very rules is finished first.
+			$this->firewall->recover();
+			$status = $this->firewall->status();
+			if ($status['active_sha256'] !== null && $status['active_sha256'] === $status['configured_sha256']) {
+				ImportedConfiguration::rebuilt($this->store->directory);
+				return ['state' => 'rebuilt', 'message' => 'Built the firewall rules from the imported configuration.'];
+			}
+		} catch (Throwable $error) {
+			$failures[] = $error->getMessage();
+		}
+		try {
+			$this->fallback->activate($this->store, ownTraffic: true);
+		} catch (Throwable $error) {
+			$message = 'The imported rules and the fail-closed fallback failed: ' . $error->getMessage();
+			$this->notice(Severity::Critical, 'Firewall not loaded', $message);
+			return ['state' => 'failed', 'message' => $message];
+		}
+		$message = substr('The imported rules could not be loaded. Everything is blocked except management from the LAN and the '
+			. 'firewall\'s own traffic until a policy is applied. ' . implode(' ', array_unique($failures)), 0, 4000);
+		$this->notice(Severity::Critical, 'Imported firewall rules not loaded', $message);
 		return ['state' => 'fallback', 'message' => $message];
 	}
 

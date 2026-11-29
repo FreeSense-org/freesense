@@ -27,7 +27,7 @@ use InvalidArgumentException;
 
 /* Render ordered transit and local multicast permissions on their assigned links. */
 final class PolicyPreview {
-	public const int MAX_RULES = 128;
+	public const int MAX_RULES = 1000;
 	public const string DEFAULT_DENY = 'block drop all';
 	public const string LOOPBACK = 'pass quick on lo0 all';
 
@@ -59,7 +59,7 @@ final class PolicyPreview {
 		?IngressLinks $ingress = null, ?LeaseReturn $lease = null, bool $leaseClosed = false,
 		?RouterAdvertisementPermit $advertisement = null, ?GroupLinks $groups = null, ?PacketTagPolicy $tags = null, ?GatewayRuleRoutes $gateways = null,
 		DefaultRuleLogging $logging = new DefaultRuleLogging(), ?ReservedNetworks $reserved = null, ?Ipv6Blocking $ipv6 = null,
-		?OpenVpnPolicy $vpn = null): string {
+		?OpenVpnPolicy $vpn = null, string $automaticPasses = ''): string {
 		if (!InterfaceBinding::validDevice($device)) {
 			throw new InvalidArgumentException('Invalid LAN device.');
 		}
@@ -71,8 +71,9 @@ final class PolicyPreview {
 			// Allow IPv6 is off: after the loopback pass, every other IPv6 packet is blocked before any permit.
 			$lines[] = $ipv6->render($logging);
 		}
-		if ($management !== null) {
-			$lines[] = rtrim($management->render($logging), "\n");
+		// A WebUI with the anti-lockout rule disabled adds no line of its own.
+		if ($management !== null && ($permit = rtrim($management->render($logging), "\n")) !== '') {
+			$lines[] = $permit;
 		}
 		if ($discovery !== null) {
 			$lines[] = rtrim($discovery->render($logging), "\n");
@@ -189,7 +190,7 @@ final class PolicyPreview {
 					} else {
 						$name = $members === null ? $role : 'g_' . substr($role, 6);
 						$blockLabel = $role === 'lan' ? '' : " label \"fs12_ingress_$name\"";
-						$head = "block drop $match $selector";
+						$head = ($rule->action === 'reject' ? 'block return' : 'block drop') . " $match $selector";
 						$tail = $blockLabel;
 					}
 					// 1.2 negate rule: a policy-routed pass to "any" first passes VPN destinations without the gateway (filter.inc NEGATE_ROUTE).
@@ -216,10 +217,14 @@ final class PolicyPreview {
 				}
 			}
 		}
+		// The automatic non-quick passes (the firewall's own traffic, enc0) precede every user rule, as in 1.2: a later
+		// floating block wins over them.
+		$automatic = $automaticPasses === '' ? [] : explode("\n", rtrim($automaticPasses, "\n"));
 		if ($withFloating) {
 			// Tagged forwarding is a baseline on the outgoing interface. Later floating decisions can override it.
-			array_splice($lines, $fixedLines, 0, array_merge(array_values($egress), $floating));
+			array_splice($lines, $fixedLines, 0, array_merge(array_values($egress), $automatic, $floating));
 		} else {
+			array_splice($lines, $fixedLines, 0, $automatic);
 			array_push($lines, ...array_values($egress));
 		}
 		return ($tags?->guards() ?? '') . implode("\n", $lines) . "\n";

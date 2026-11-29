@@ -62,7 +62,7 @@ final readonly class PackageManager {
 
 	/** optional (a FreeSense Optional Package), custom (from another repository) or system. */
 	public static function kind(string $name, string $repository): string {
-		return str_starts_with($name, PackageGuard::OPTIONAL_PREFIX) ? 'optional' : (self::foreign($repository) ? 'custom' : 'system');
+		return PackageGuard::optional($name) ? 'optional' : (self::foreign($repository) ? 'custom' : 'system');
 	}
 
 	/**
@@ -112,8 +112,10 @@ final readonly class PackageManager {
 			$custom = self::foreign($source);
 		} elseif ($operation === 'remove') {
 			$source = $origin[$name] ?? '';
-			$arguments = ['delete', '-y', $name];
-			$dry = ['delete', '-n', $name];
+			// An Optional Package takes the programs that were installed for it along, and nothing else.
+			$orphans = PackageGuard::optional($name) ? $this->catalog->orphans($name) : [];
+			$arguments = ['delete', '-y', $name, ...$orphans];
+			$dry = ['delete', '-n', $name, ...$orphans];
 			$custom = true;
 		} else {
 			if (!isset($origin[$name])) {
@@ -131,18 +133,19 @@ final readonly class PackageManager {
 		$result = $this->catalog->plan($dry, true);
 		$plan = $result['plan'];
 		if ($operation === 'remove') {
-			$reasons = $this->guard->removalRefusals($name, $plan, $origin, $foreign);
+			$reasons = $this->guard->removalRefusals($name, $plan, $origin, $foreign, $orphans);
 			if ($result['exitCode'] !== 0 && $reasons === []) {
 				$reasons[] = 'pkg could not work out what removing this would do.';
 			}
-		} elseif ($result['exitCode'] !== 0) {
+		} elseif ($result['exitCode'] !== 0 && ($result['exitCode'] !== 1 || ($plan->new === [] && $plan->changed === [] && $plan->removed === []))) {
+			// A dry run exits 1 when there is something to do: only one that lists nothing has failed.
 			$reasons = ['pkg could not work out what this would do. Refresh the repository and try again.'];
 		} elseif ($operation === 'install' && $plan->new === []) {
 			$reasons = ['Nothing would be installed.'];
 		} elseif (self::foreign($source)) {
 			$reasons = $this->guard->installRefusals($plan, $foreign, $this->catalog->systemNames($this->system->names()), [$name]);
 		} else {
-			$reasons = $plan->removed === [] ? [] : ['It would remove installed packages.'];
+			$reasons = [...($plan->removed === [] ? [] : ['It would remove installed packages.']), ...$this->guard->systemChanges($plan, $origin)];
 		}
 		return ['plan' => $plan->toArray(), 'reasons' => $reasons, 'ok' => $reasons === [], 'argv' => $this->catalog->argv($arguments, $custom), 'repository' => $source];
 	}

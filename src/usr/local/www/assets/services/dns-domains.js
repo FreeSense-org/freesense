@@ -1,16 +1,9 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
-import {style, el, errorOutput, labeled, asIconButton, emptyState, iconLink, rowActions} from '../shared/ui.js';
+import {actionLink, el, errorOutput, formActions, hint, labeled, asIconButton, emptyState, iconLink, panel, rowActions} from '../shared/ui.js';
 import {registerForm} from '../shared/commands.js';
 
 const page = '/services/dns/domain-overrides';
 const endpoint = '/api/v1' + page;
-
-function link(label, path) {
-	const anchor = el('a', label);
-	anchor.href = path;
-	anchor.dataset.page = '';
-	return anchor;
-}
 
 function removeForm(row, revision, descriptor, api, signal, navigate) {
 	const form = el('form');
@@ -30,7 +23,8 @@ function removeForm(row, revision, descriptor, api, signal, navigate) {
 }
 
 function listing(content, data, operations, api, signal, permissions, table, navigate) {
-	if (operations.createDnsDomainOverride) content.append(link('Add domain override', page + '/edit'));
+	const add = operations.createDnsDomainOverride ? actionLink('Add domain override', page + '/edit', 'add') : null;
+	if (add) content.append(add);
 	if (!data.rows.length) {
 		content.append(emptyState('No domain overrides yet.'));
 		return;
@@ -49,7 +43,6 @@ function listing(content, data, operations, api, signal, permissions, table, nav
 }
 
 function editor(content, data, operations, api, signal, permissions, navigate) {
-	content.append(el('p', 'A domain override exempts this suffix and its subdomains from DNSSEC validation, including when the upstream uses DNS over TLS.'));
 	const row = data.row;
 	const operation = row ? 'editDnsDomainOverride' : 'createDnsDomainOverride';
 	const descriptor = operations[operation];
@@ -64,6 +57,9 @@ function editor(content, data, operations, api, signal, permissions, navigate) {
 		return;
 	}
 	const form = el('form');
+	const box = panel('Domain Override', false, {icon: 'sliders',
+		help: 'A domain override exempts this suffix and its subdomains from DNSSEC validation, including when the upstream uses DNS over TLS.'});
+	form.append(box);
 	const computed = {revision: () => data.revision};
 	if (row) computed.id = () => row.id;
 	const controls = {};
@@ -78,8 +74,8 @@ function editor(content, data, operations, api, signal, permissions, navigate) {
 		const error = errorOutput(key);
 		error.id = 'domain-override-' + key + '-error';
 		input.setAttribute('aria-describedby', error.id);
-		labeled(form, field.label, input);
-		form.append(error);
+		labeled(box, field.label, input);
+		box.append(error);
 		controls[key] = input;
 		computed[key] = () => {
 			if (field.type === 'boolean') return input.checked;
@@ -93,12 +89,12 @@ function editor(content, data, operations, api, signal, permissions, navigate) {
 	}
 	controls.tls.addEventListener('change', updateTransport, {signal});
 	updateTransport();
-	content.append(el('p', 'Enabling TLS switches all upstreams for the same domain to TLS. Leave the port blank to use 53 for DNS or 853 for TLS.'), form);
+	box.append(hint('Enabling TLS switches all upstreams for the same domain to TLS. Leave the port blank to use 53 for DNS or 853 for TLS.'));
+	content.append(form);
 	const submit = el('button', 'Save domain override');
 	submit.type = 'submit';
 	submit.disabled = true;
-	form.append(submit, errorOutput());
-	if (permissions.resolver) form.append(link('Cancel', page));
+	form.append(formActions(...(permissions.resolver ? [actionLink('Cancel', page, 'close')] : []), submit));
 	registerForm(form, {descriptor, computed, signal, async execute(body) {
 		const receipt = await api.request(descriptor.path, {method: descriptor.method, command: operation, body, signal});
 		if (!signal.aborted) await navigate(permissions.resolver ? page : page + '/edit/' + receipt.id,

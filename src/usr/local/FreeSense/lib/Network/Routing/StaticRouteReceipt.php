@@ -3,6 +3,7 @@ declare(strict_types=1);
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 namespace FreeSense\Network\Routing;
 
+use FreeSense\Network\Gateways\DynamicGateway;
 use FreeSense\Network\Interfaces\InterfaceBinding;
 use FreeSense\Network\Interfaces\LanAddress;
 use FreeSense\Network\Interfaces\StaticIpv6;
@@ -23,13 +24,24 @@ final readonly class StaticRouteReceipt {
 
 	private static function binding(mixed $route): void {
 		if (!is_array($route) || !is_string($route['destination'] ?? null) || StaticRoute::destination($route['destination']) !== $route['destination']
-			|| !is_string($route['gateway'] ?? null) || str_contains($route['destination'], ':') !== str_contains($route['gateway'], ':')) {
+			|| !is_string($route['gateway'] ?? null) || str_contains($route['destination'], ':') !== str_contains($route['gateway'], ':')
+			|| (DynamicGateway::isDynamic($route) && !DynamicGateway::resolved($route))) {
 			throw new RuntimeException('Invalid saved native route destination.');
 		}
 		self::requireLink(array_diff_key($route,['destination'=>true]));
 	}
 
 	public static function requireLink(array $route): void {
+		if (($route['dynamic'] ?? null) === true) {
+			// A lease or link owns the addresses of a dynamic binding; only its interface and shape are checked here.
+			if (array_keys($route) !== ['gateway','role','device','primary','prefix','dynamic'] || !is_string($route['gateway']) || !is_string($route['primary'])
+				|| IpLiteral::parse($route['gateway']) === null || IpLiteral::parse($route['primary']) === null || !is_int($route['prefix'])
+				|| str_contains($route['gateway'], ':') !== str_contains($route['primary'], ':') || !is_string($route['role'])
+				|| !InterfaceBinding::validRole($route['role']) || !is_string($route['device']) || !InterfaceBinding::validDevice($route['device'])) {
+				throw new RuntimeException('Invalid saved native route binding.');
+			}
+			return;
+		}
 		if (array_keys($route) !== ['gateway','role','device','primary','prefix'] || !is_string($route['gateway']) || !RouteGateway::validAddress($route['gateway'])
 			|| !is_string($route['primary']) || !TextFormat::RoutedHost->accepts($route['primary'])
 			|| !is_string($route['role']) || !InterfaceBinding::validRole($route['role'])
@@ -70,8 +82,10 @@ final readonly class StaticRouteReceipt {
 			$devices[$role] = $device;
 			$roles[$device] = $role;
 			$networks[$role][$family] = $network;
-			if (in_array($id,['wan4','wan6'],true) && ($link['role'] !== 'wan' || $id !== 'wan'.IpLiteral::parse($link['gateway'])->version()
-				|| $entry['monitor_disabled'])) throw new RuntimeException('Invalid System WAN group binding.');
+			if (DynamicGateway::builtinId($id) && ($id !== $role.$family
+				|| (!DynamicGateway::isDynamic($link) && ($role !== 'wan' || $entry['monitor_disabled'])))) {
+				throw new RuntimeException('Invalid System WAN group binding.');
+			}
 		}
 		return $hops;
 	}
@@ -94,6 +108,8 @@ final readonly class StaticRouteReceipt {
 		$selected = array_column(array_filter($value['definitions']['routes'], static fn(array $row): bool => $row['enabled']), null,'id');
 		// Older receipts could retain disabled references to a draft gateway. They own no native route.
 		StaticRouting::requireReferences(['gateways'=>$value['definitions']['gateways'], 'routes'=>$selected]);
+		// A route through a dynamic gateway without a next hop owns no native route yet.
+		$selected = array_filter($selected, static fn(array $row): bool => isset($value['routes'][$row['id']]) || !DynamicGateway::builtinId($row['gateway']));
 		ksort($selected,SORT_STRING);
 		if (array_keys($selected) !== array_keys($value['routes'])) throw new RuntimeException('The saved route generation is incomplete.');
 		foreach ($value['routes'] as $id=>$row) {
@@ -101,7 +117,8 @@ final readonly class StaticRouteReceipt {
 			$ref = $selected[$id]['gateway'];
 			$named = $value['gateways'][$ref] ?? null;
 			if ($selected[$id]['destination'] !== $row['destination']
-				|| ($named === null ? $row['role'] !== 'wan' : array_diff_key($row, ['destination'=>true]) !== $named)) {
+				|| ($named === null ? !DynamicGateway::builtinId($ref) || $row['role'] !== DynamicGateway::parts($ref)['role']
+					: array_diff_key($row, ['destination'=>true]) !== $named)) {
 				throw new RuntimeException('Route generation differs from its confirmed destination or gateway binding.');
 			}
 		}

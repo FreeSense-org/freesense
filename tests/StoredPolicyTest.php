@@ -81,7 +81,7 @@ try {
 		[[array_replace($allow, ['enabled' => 1])], 'enabled'], [[array_diff_key($allow, ['enabled' => true])], 'enabled'],
 		[[$one, array_replace($block, ['destination' => '192.0.2.14/24'])], 'Rule 2 destination'],
 		[[array_replace($block, ['source' => '2001:db8::1'])], 'source'], [[null], 'Rule 1'],
-		[[3 => $allow], 'ordered'], [array_fill(0, PolicyPreview::MAX_RULES + 1, $allow), '128'],
+		[[3 => $allow], 'ordered'], [array_fill(0, PolicyPreview::MAX_RULES + 1, $allow), (string)PolicyPreview::MAX_RULES],
 	] as [$invalid, $field]) {
 		rejectStored(fn () => $policy->replace($added['revision'], $invalid), $field);
 	}

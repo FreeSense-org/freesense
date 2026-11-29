@@ -264,6 +264,7 @@ final readonly class PppLink {
 		foreach ($path->query('/freesense/staticroutes/route/gateway') as $gateway) {
 			$routes = $routes || in_array(trim($gateway->textContent), $gateways, true);
 		}
+		$routes = $routes || $path->query('/freesense/static_routing/route[gateway="' . $role . '4"]')->length > 0;
 		return ['gateways' => $gateways !== [], 'routes' => $routes, 'ipv6' => $ipv6];
 	}
 

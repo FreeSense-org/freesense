@@ -15,7 +15,16 @@ final readonly class ApiIdentity
 {
 	private function __construct(private array $grants, private array $scopes, private bool $readonly, private string $binding,
 		public string $preferenceOwner, public string $username, public bool $localAccount, private bool $managed, public ?int $expires,
-		private bool $delegated) {}
+		private bool $delegated, public bool $session = false) {}
+
+	/**
+	 * Whether the credential is served at all. A browser session is the WebUI itself: as in the pinned release it needs neither
+	 * the enable switch of System > REST API nor its allowed networks. Every other key is external API access and needs the switch.
+	 */
+	public function admitted(DOMDocument $document): bool
+	{
+		return $this->session || (new DOMXPath($document))->evaluate('boolean(/freesense/restapi/enable)');
+	}
 
 	public function credentialBinding(): string
 	{
@@ -34,6 +43,11 @@ final readonly class ApiIdentity
 
 	public function isScopeLimited(): bool {
 		return $this->scopes !== [];
+	}
+
+	/** The owner's own credential with nothing taken away: not scope-limited, not delegated, not read-only. */
+	public function unrestricted(): bool {
+		return !$this->delegated && $this->scopes === [] && !$this->readonly && !$this->managed;
 	}
 
 	public function usesKey(string $id): bool
@@ -103,35 +117,61 @@ final readonly class ApiIdentity
 		}
 		$readonly = $path->evaluate('boolean(readonly)', $key);
 		$managed = $path->evaluate('boolean(managed)',$key) || $path->evaluate('boolean(/freesense/system/user[name='.DOMXPath::quote($username).']/managed)');
+		// Only the sign-in service writes this marker, always with an absolute lifetime (SessionKeys).
+		$session = $path->evaluate('boolean(session)', $key) && $expires !== '' && !$managed;
 		$grants = $ceiling === null ? $owner->grants : array_values(array_intersect($owner->grants,$ceiling));
 		$readonly = $readonly || ($ceiling !== null && in_array('user-config-readonly',$owner->grants,true));
 		return new self($grants, $scope === '' ? [] : preg_split('/[\s,]+/', $scope), $readonly, $current,
-			\FreeSense\Web\UserProfiles::owner($username, $owner->uid), $username, $owner->uid !== null, $managed, $expires === '' ? null : (int)$expires, $ceiling !== null);
+			\FreeSense\Web\UserProfiles::owner($username, $owner->uid), $username, $owner->uid !== null, $managed, $expires === '' ? null : (int)$expires, $ceiling !== null, $session);
 	}
 
+	/** "REST API access": the privilege an external client needs. */
 	public function mayUseApi(): bool
 	{
 		return in_array('page-system-restapi-keys', $this->grants, true);
 	}
 
+	/**
+	 * Whether the credential is served at all. As in the pinned release, signing in to the WebUI needs no "REST API access": a browser
+	 * session reaches exactly what its page privileges give. Every other key is external API access and needs the privilege.
+	 */
+	public function served(): bool
+	{
+		return $this->session || $this->mayUseApi();
+	}
+
+	/**
+	 * The grants that decide what this credential reaches. The "REST API - area" privileges give API access without any GUI page
+	 * (1.2 restapi/areas.inc), so a browser session never counts them: it gets the pages of its page privileges only.
+	 * @return list<string>
+	 */
+	private function effective(): array
+	{
+		return $this->session ? array_values(array_filter($this->grants, static fn(string $grant): bool => !str_starts_with($grant, 'api-'))) : $this->grants;
+	}
+
 	public function allows(ApiPermission $permission): bool
 	{
+		// Securing the own sign-in needs no grant, also for a read-only account.
+		if ($permission === ApiPermission::OwnTwoFactor) return $this->session && $this->localAccount && !$this->managed;
 		if (in_array($permission,[ApiPermission::CreateOwnApiKey,ApiPermission::CreateAdminApiKey],true) && (!$this->localAccount || $this->managed)) return false;
 		if ($this->managed && in_array($permission,[ApiPermission::OwnApiKeys,ApiPermission::RevokeOwnApiKeys,ApiPermission::AllApiKeys,ApiPermission::RevokeApiKey],true)) return false;
+		// A key issued for another user is capped by the issuer's grants, so the issuer needs the access the key will need.
+		if ($permission === ApiPermission::CreateAdminApiKey && !$this->mayUseApi()) return false;
 		if ($permission === ApiPermission::FirewallRules || $permission === ApiPermission::EditRules) {
 			return $this->ruleRoles($permission === ApiPermission::EditRules) !== [];
 		}
-		return $this->mayUseApi() && $permission->permits($this->grants, $this->scopes, $this->readonly);
+		return $this->served() && $permission->permits($this->effective(), $this->scopes, $this->readonly);
 	}
 
 	/** Null grants the entire policy. A list grants ordinary transit rows on precisely those roles. */
 	public function ruleRoles(bool $write): ?array
 	{
-		if (!$this->mayUseApi()) {
+		if (!$this->served()) {
 			return [];
 		}
 		$permission = $write ? ApiPermission::EditRules : ApiPermission::FirewallRules;
-		if ($permission->permits($this->grants, $this->scopes, $this->readonly)) {
+		if ($permission->permits($this->effective(), $this->scopes, $this->readonly)) {
 			// A page edit grant can coexist with a role-limited read view. Replacing that view
 			// must preserve rows which the reader could not include in the submitted draft.
 			if ($write) {
@@ -148,7 +188,7 @@ final readonly class ApiIdentity
 			return [];
 		}
 		$roles = [];
-		foreach ($this->grants as $grant) {
+		foreach ($this->effective() as $grant) {
 			if (preg_match('/\Aapi-firewall-rules-([a-z0-9]+)-(read|write)\z/', $grant, $parts)
 				&& (!$write || $parts[2] === 'write') && InterfaceBinding::validRole($parts[1])) {
 				$roles[] = $parts[1];
@@ -166,6 +206,6 @@ final readonly class ApiIdentity
 
 	public function allowsPackage(string $area, string $pageGrant, bool $write): bool
 	{
-		return $this->mayUseApi() && ApiPermission::permitsArea($this->grants, $this->scopes, $area, $pageGrant, $write, $this->readonly);
+		return $this->served() && ApiPermission::permitsArea($this->effective(), $this->scopes, $area, $pageGrant, $write, $this->readonly);
 	}
 }

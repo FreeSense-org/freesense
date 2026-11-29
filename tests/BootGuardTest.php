@@ -85,6 +85,27 @@ try {
 	$digest = $engine->status()['configured_sha256'];
 	$engine->apply($digest);
 	guardCheck($engine->status()['active_sha256'] === $digest && !$fallback->recorded(), 'The fallback could not be replaced.');
+	// After an import the policy confirmed before it never comes back: if the imported one cannot be loaded, fail closed.
+	$policy = new StoredPolicy($store);
+	$policy->replace($policy->read()['revision'], [['enabled' => true, 'action' => 'pass', 'source' => 'any', 'destination' => 'any']]);
+	$engine = $service();
+	$engine->apply($engine->status()['configured_sha256']);
+	$old = $kernel->native;
+	\FreeSense\Config\Import\ImportedConfiguration::requestRebuild($dir);
+	$store->save(str_replace('<if>em0</if>', '<if>em7</if>', $store->read()) . '');
+	$store->save('<freesense format="2.0"><interfaces><lan><enable/><if>em0</if><ipaddr>192.0.2.1</ipaddr><subnet>24</subnet></lan></interfaces>'
+		. '<firewall><rule id="' . str_repeat('c', 32) . '" enabled="true" action="pass" source="@gone" destination="any"/></firewall></freesense>');
+	$kernel->reset();
+	try {
+		$service()->recover();
+		throw new LogicException('The policy from before the import was restored.');
+	} catch (DomainException) {
+	}
+	guardCheck(!$kernel->native['enabled'], 'Nothing was loaded by the refused recovery.');
+	$result = $guard()->ensure();
+	guardCheck($result['state'] === 'fallback' && $kernel->native !== $old && str_starts_with((string)end($loaded), "block drop log all\n")
+		&& str_contains((string)end($loaded), 'pass out quick from (self) to any keep state'), 'A failed import keeps the old policy: ' . json_encode($result));
+	guardCheck(\FreeSense\Config\Import\ImportedConfiguration::rebuildRequested($dir), 'The next start tries the imported rules again.');
 	echo "Boot guard passed: restore, rebuild after reassignment, fail-closed fallback and repair.\n";
 } finally {
 	foreach (glob($dir . '/{,.}*', GLOB_BRACE) ?: [] as $entry) {

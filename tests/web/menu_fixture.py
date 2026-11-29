@@ -136,6 +136,14 @@ CATALOGUE = [
     ("virtual-ips", "/firewall/virtual-ips", "Virtual IPs", "/assets/firewall/virtual-ips.js", ["/edit", "/edit/{id}"], "virtualIps",
      "virtualIpEditor"),
     ("interface-assignments", "/interfaces/assignments", "Interface Assignments", "/assets/interfaces/assignments.js", [], "assignments", None),
+    ("interfaces-vlans", "/interfaces/vlans", "VLANs", "/assets/interfaces/vlans.js", ["/edit", "/edit/{id}"], "vlans", None),
+    ("interfaces-bridges", "/interfaces/bridges", "Bridges", "/assets/interfaces/bridges.js", ["/edit", "/edit/{id}"], "bridges", None),
+    ("interfaces-laggs", "/interfaces/laggs", "LAGGs", "/assets/interfaces/laggs.js", ["/edit", "/edit/{id}"], "laggs", None),
+    ("interfaces-qinqs", "/interfaces/qinqs", "QinQs", "/assets/interfaces/qinqs.js", ["/edit", "/edit/{id}"], "qinqs", None),
+    ("interfaces-ppps", "/interfaces/ppps", "PPPs", "/assets/interfaces/ppps.js", ["/edit", "/edit/{id}"], "ppps", None),
+    ("interfaces-gres", "/interfaces/gres", "GREs", "/assets/interfaces/gres.js", ["/edit", "/edit/{id}"], "gres", None),
+    ("interfaces-gifs", "/interfaces/gifs", "GIFs", "/assets/interfaces/gifs.js", ["/edit", "/edit/{id}"], "gifs", None),
+    ("interfaces-vxlans", "/interfaces/vxlans", "VXLANs", "/assets/interfaces/vxlans.js", ["/edit", "/edit/{id}"], "vxlans", None),
     ("interface-settings", "/interfaces/settings", "Interfaces", "/assets/interfaces/interface.js", [], "wan", None),
     ("dns-host-overrides", "/services/dns/host-overrides", "Host Overrides", "/assets/services/dns-hosts.js", ["/edit", "/edit/{id}"],
      "resolver", "dnsHostEditor"),
@@ -152,7 +160,8 @@ TAB_GROUP_OF = {**{page: "system-advanced" for page in ("system-advanced-network
                 "system-high-availability": "system-high-availability",
                 "system-usermanager-settings": "system-usermanager", "system-authservers": "system-usermanager", **{page: "system-restapi" for page in ("system-restapi-settings", "system-restapi-listeners",
                                                                                     "system-restapi-guide", "system-restapi-explorer")},
-                "interface-assignments": "interfaces", "dns-host-overrides": "services-dnsresolver"}
+                "interface-assignments": "interfaces", "dns-host-overrides": "services-dnsresolver",
+                **{"interfaces-" + name: "interfaces" for name in ("vlans", "bridges", "laggs", "qinqs", "ppps", "gres", "gifs", "vxlans")}}
 
 
 def catalogue_pages(permissions):

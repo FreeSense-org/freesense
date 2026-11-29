@@ -1,5 +1,5 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
-import {enhance} from '../shared/ui.js';
+import {button, enhance} from '../shared/ui.js';
 import {watchSelects} from '../shared/select.js';
 import {watch} from '../shared/diagnostic-filters.js';
 import {ApplianceClient, RequestError, registerForm, runRegisteredForm} from '../shared/commands.js';
@@ -11,7 +11,7 @@ import {ShellNavigation, icon, labelHome} from './navigation.js';
 import {NoticeCenter} from './notices.js';
 import {notify} from '../shared/notify.js';
 import {appearanceAttributes,applyColourMode,rememberAppearance} from './account-appearance.js';
-import {facts, node, pageTabs, setTabGroups, table, tabGroupFor} from '../shared/page-parts.js';
+import {facts, node, pageTabs, setTabGroups, table, tabGroupFor, tabGroupLabel} from '../shared/page-parts.js';
 import {legacyPage, legacyTitle} from './legacy-pages.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -304,7 +304,12 @@ async function showPage(focus, notice = '', selected = '', refresh = false, alia
 	setCrumb(translated(name ?? 'Page unavailable'));
 	if (name === 'Account') $('#account-appearance-link').setAttribute('aria-current', 'page');
 	else $('#account-appearance-link').removeAttribute('aria-current');
+	// A page named like its tab ("Settings", "ACLs") takes the feature's name as its heading; the tab already says which part it is.
+	const feature = ['Settings', 'Overview', 'Servers', 'ACLs', 'PPS', 'GPS'].includes(name) && groupId ? tabGroupLabel(groupId) : null;
+	if (feature) $('#page-title').textContent = translated(feature);
 	if (focus) $('#page-title').focus();
+	delete $('#feedback').dataset.kind;
+	$('#feedback-retry')?.remove();
 	$('#feedback').textContent = translated('Loading…');
 	content.dataset.loading = '';
 	try {
@@ -344,8 +349,12 @@ async function showPage(focus, notice = '', selected = '', refresh = false, alia
 		}
 	} catch (error) {
 		if (!signal.aborted) {
+			// A page that could not be loaded says so as an error, once, with the way to try again beside it.
+			$('#feedback').dataset.kind = 'error';
 			$('#feedback').textContent = translated(error.message);
-			notify(error.message, {kind: 'error'});
+			const retry = button(translated('Try again'), () => showPage(false, '', selected, true));
+			retry.id = 'feedback-retry';
+			$('#feedback').after(retry);
 		}
 	} finally {
 		delete content.dataset.loading;

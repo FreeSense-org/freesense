@@ -29,8 +29,10 @@ final readonly class FallbackFirewall {
 	public function __construct(private string $directory, private ?Closure $load = null, private ?Closure $inspect = null) {}
 
 	/** Pure: the fallback rules for the saved LAN. Without a usable LAN only loopback passes. */
-	public static function rules(?DOMDocument $doc): string {
-		$text = "block drop log all\npass quick on lo0 all\n";
+	public static function rules(?DOMDocument $doc, bool $ownTraffic = false): string {
+		$text = "block drop log all\npass quick on lo0 all\n"
+			// Nothing can be forwarded while everything inbound is blocked.
+			. ($ownTraffic ? "pass out quick from (self) to any keep state label \"fs:fallback-self\"\n" : '');
 		if ($doc === null) {
 			return $text;
 		}
@@ -48,14 +50,14 @@ final readonly class FallbackFirewall {
 		return $text;
 	}
 
-	public function activate(ConfigurationStore $store): void {
+	public function activate(ConfigurationStore $store, bool $ownTraffic = false): void {
 		try {
 			$doc = $store->document();
 		} catch (Throwable) {
 			$doc = null;
 		}
 		$this->forget();
-		($this->load ?? self::native(...))(self::rules($doc));
+		($this->load ?? self::native(...))(self::rules($doc, $ownTraffic));
 		$native = ($this->inspect ?? static fn(): array => (new FsFilterRuntime())->inspect())();
 		PrivateFile::replace($this->directory . '/' . self::MARKER, json_encode(['native' => $native], JSON_THROW_ON_ERROR));
 	}

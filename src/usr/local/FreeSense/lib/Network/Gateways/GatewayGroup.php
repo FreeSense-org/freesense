@@ -77,7 +77,8 @@ final readonly class GatewayGroup {
 			$health = $current['health'] ?? null;
 			if ($unmonitored !== ($health === 'unmonitored')) continue;
 			$eligible = match ($health) {
-				'healthy','warning','unmonitored'=>true,
+				// `pending` occurs only for firewall rules: not reported yet, so not known to be down.
+				'healthy','warning','unmonitored','pending'=>true,
 				'high_loss'=>in_array($this->trigger,['down','downlatency'],true),
 				'high_latency'=>in_array($this->trigger,['down','downloss'],true),
 				default=>false,

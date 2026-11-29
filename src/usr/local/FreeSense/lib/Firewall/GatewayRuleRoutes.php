@@ -4,9 +4,11 @@ declare(strict_types=1);
 namespace FreeSense\Firewall;
 
 use FreeSense\Firewall\Activation\ActivationJournal;
+use FreeSense\Network\Gateways\DynamicGateway;
 use FreeSense\Network\Gateways\GatewayGroupGeneration;
 use FreeSense\Network\Gateways\GatewayLoadBalancing;
 use FreeSense\Network\IpLiteral;
+use FreeSense\System\Misc\MiscSettings;
 use FreeSense\Network\Gateways\GatewaySource;
 use Closure;
 use DOMDocument;
@@ -19,7 +21,8 @@ use InvalidArgumentException;
 /** Routing choices for a single reviewed policy. Native next hops always come from the approved member links. */
 final readonly class GatewayRuleRoutes {
 	public const array UNAVAILABLE = ['fallback','skip'];
-	private function __construct(public GatewayGroupGeneration $approval, private array $selected, public ?IndividualGatewayRoutes $individual = null, public bool $sticky = false) {}
+	private function __construct(public GatewayGroupGeneration $approval, private array $selected, public ?IndividualGatewayRoutes $individual = null, public bool $sticky = false,
+		public bool $skipDown = false) {}
 
 	/** Shared System lock covers these exact active and in-flight gateway dependencies. */
 	private static function owned(ConfigurationStore $store): array {
@@ -41,7 +44,7 @@ final readonly class GatewayRuleRoutes {
 		foreach (self::owned($store) as $routes) {
 			$direct = $routes->individual?->bindings ?? [];
 			foreach ($direct + $routes->approval->gateways as $id=>$bound) {
-				if ($id === 'wan4' || $id === 'wan6') continue;
+				if (DynamicGateway::builtinId($id)) continue;
 				$spec = $specs[$id] ?? [];
 				if (!($spec['enabled'] ?? false) || ($next['gateways'][$id] ?? null) !== $bound['link']
 					|| ($spec['monitor_disabled'] ?? false) !== $bound['monitor_disabled']) {
@@ -57,7 +60,12 @@ final readonly class GatewayRuleRoutes {
 
 	public function withSticky(bool $sticky): self {
 		$sticky = $sticky && (bool)$this->approval->groups;
-		return $this->sticky === $sticky ? $this : new self($this->approval,$this->selected,$this->individual,$sticky);
+		return $this->sticky === $sticky ? $this : new self($this->approval,$this->selected,$this->individual,$sticky,$this->skipDown);
+	}
+
+	/** System > Advanced > Miscellaneous "Skip rules when gateway is down" (1.2 `skip_rules_gw_down`) for every rule. */
+	public function withSkipDown(bool $skip): self {
+		return $this->skipDown === $skip ? $this : new self($this->approval,$this->selected,$this->individual,$this->sticky,$skip);
 	}
 
 	public static function choices(GatewayGroupGeneration $approval): array {
@@ -82,7 +90,7 @@ final readonly class GatewayRuleRoutes {
 
 	public function authorityDigest(): string {
 		return $this->individual === null ? $this->approval->digest : hash('sha256',"freesense-rule-gateways-v2\n".$this->approval->digest
-			.json_encode($this->individual->bindings,JSON_THROW_ON_ERROR));
+			.json_encode(DynamicGateway::stableBindings($this->individual->bindings),JSON_THROW_ON_ERROR));
 	}
 
 	public static function references(array $rules): array {
@@ -145,6 +153,7 @@ final readonly class GatewayRuleRoutes {
 		if ($observe === null) throw new DomainException('Review the referenced gateways through the confirmed routing owner.');
 		$current = $observe($doc,$ids);
 		if (!$current instanceof self || $current->keys() !== $ids) throw new DomainException('The gateway group selection is incomplete.');
+		$current = $current->withSkipDown(MiscSettings::skipRulesWhenDown($doc));
 		return $current->approval->groups ? $current->withSticky(GatewayLoadBalancing::draft($doc)['sticky']) : $current;
 	}
 
@@ -177,6 +186,11 @@ final readonly class GatewayRuleRoutes {
 	}
 
 	public static function fromInput(mixed $input): self {
+		$skip = is_array($input) && array_key_exists('skip_down',$input);
+		if ($skip) {
+			if ($input['skip_down'] !== true || array_key_last($input) !== 'skip_down') throw new InvalidArgumentException('Invalid reviewed gateway down setting.');
+			unset($input['skip_down']);
+		}
 		$sticky = is_array($input) && array_key_exists('sticky',$input);
 		if ($sticky) {
 			if ($input['sticky'] !== true || array_key_last($input) !== 'sticky'
@@ -187,12 +201,13 @@ final readonly class GatewayRuleRoutes {
 			throw new InvalidArgumentException('Invalid reviewed gateway rule inputs.');
 		}
 		return self::checked(GatewayGroupGeneration::fromInput($input['approval']),$input['selected'],
-			array_key_exists('individual',$input) ? IndividualGatewayRoutes::fromInput($input['individual']) : null)->withSticky($sticky);
+			array_key_exists('individual',$input) ? IndividualGatewayRoutes::fromInput($input['individual']) : null)->withSticky($sticky)->withSkipDown($skip);
 	}
 
 	public function input(): array {
 		return ['approval'=>$this->approval->input(),'selected'=>$this->selected]
-			+ ($this->individual === null ? [] : ['individual'=>$this->individual->input()]) + ($this->sticky ? ['sticky'=>true] : []);
+			+ ($this->individual === null ? [] : ['individual'=>$this->individual->input()]) + ($this->sticky ? ['sticky'=>true] : [])
+			+ ($this->skipDown ? ['skip_down'=>true] : []);
 	}
 
 	private static function checked(GatewayGroupGeneration $approval, array $selected, ?IndividualGatewayRoutes $individual): self {
@@ -219,9 +234,10 @@ final readonly class GatewayRuleRoutes {
 		}
 		if ($individual !== null && $approval->gateways) {
 			foreach (array_intersect_key($individual->bindings,$approval->gateways) as $id=>$binding) {
-				if ($binding !== $approval->gateways[$id]) throw new InvalidArgumentException('The same gateway has conflicting approvals.');
+				if (!DynamicGateway::same($binding['link'],$approval->gateways[$id]['link'])
+					|| $binding['monitor_disabled'] !== $approval->gateways[$id]['monitor_disabled']) throw new InvalidArgumentException('The same gateway has conflicting approvals.');
 			}
-			\FreeSense\Network\Routing\StaticRouteReceipt::gatewayLinks($individual->bindings + $approval->gateways);
+			\FreeSense\Network\Routing\StaticRouteReceipt::gatewayLinks($approval->gateways + $individual->bindings);
 		}
 		return new self($approval,$selected,$individual);
 	}
@@ -236,6 +252,7 @@ final readonly class GatewayRuleRoutes {
 	/** Null skips this row entirely. An empty clause retains a pass through the normal FIB, without implicit reply-to. */
 	public function routeTo(string $id, RuleFamily $family, string $whenUnavailable): ?string {
 		if (!in_array($whenUnavailable,self::UNAVAILABLE,true)) throw new InvalidArgumentException('Select a supported unavailable gateway action.');
+		if ($this->skipDown) $whenUnavailable = 'skip';
 		if (str_starts_with($id,'gateway:')) {
 			if ($this->individual === null) throw new InvalidArgumentException('Missing individual gateway approval.');
 			return $this->individual->routeTo(substr($id,8),$family,$whenUnavailable);

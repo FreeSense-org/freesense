@@ -1,5 +1,5 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
-import {message as translated} from './language.js';
+import {message as translated, serverMessage} from './language.js';
 import {fieldError, ipv6Bytes, validFormat} from './formats.js';
 import {endProgress, startProgress} from './progress.js';
 import {markInvalid} from './ui.js';
@@ -13,6 +13,7 @@ export class RequestError extends Error {
 		}[status] ?? 'The appliance could not complete the command.'));
 		this.status = status;
 		this.fields = error?.fields ?? {};
+		this.code = error?.code ?? '';
 	}
 }
 
@@ -160,7 +161,7 @@ function validateRules(rows, spec, field) {
 				if (name === 'destination' && !validFormat(value, row.family === 'inet6' ? 'ipv6LinkMulticast' : 'ipv4LinkMulticast')) {
 					fail('Enter one link-local multicast group in the selected address family.');
 				}
-			} else if (descriptor.type === 'ipMatch' && value !== 'any') {
+			} else if (descriptor.type === 'ipMatch' && value !== 'any' && !/^(self|(network|address):(wan|lan|opt[1-9][0-9]{0,28}))$/.test(value)) {
 				const family = row.family === 'inet6' ? 'ipv6' : 'ipv4';
 				if (typeof value === 'string' && value.startsWith('@')) {
 					if (!validFormat(value.slice(1), 'aliasName') || !spec.aliasNames?.includes(value.slice(1))) {
@@ -193,7 +194,7 @@ function validateRules(rows, spec, field) {
 		const floating = row.traffic === 'floating';
 		if (local && ['tag', 'tagged', 'nottagged'].some(name => Object.hasOwn(row, name))) fail('Packet tags require an ordinary or floating rule.');
 		if (row.nottagged && !row.tagged) fail('Choose a Tagged name before selecting Invert.');
-		if (!floating && (['interfaces', 'direction', 'quick'].some(name => Object.hasOwn(row, name)) || ['match', 'reject'].includes(row.action))) {
+		if (!floating && (['interfaces', 'direction', 'quick'].some(name => Object.hasOwn(row, name)) || row.action === 'match')) {
 			fail('Choose floating rules to use these fields or actions.');
 		}
 		if (floating) {
@@ -414,7 +415,7 @@ export function showErrors(form, error) {
 	for (const output of form.querySelectorAll('[data-error-for]')) {
 		const name = output.dataset.errorFor;
 		const message = Object.hasOwn(error?.fields ?? {}, name) ? error.fields[name] : '';
-		output.textContent = typeof message === 'string' ? translated(message) : '';
+		output.textContent = typeof message === 'string' ? serverMessage(message) : '';
 		const control = form.elements.namedItem(name) ?? form.querySelector('[data-computed="' + CSS.escape(name) + '"]');
 		if (control instanceof HTMLElement) {
 			if (output.textContent) {
@@ -430,7 +431,7 @@ export function showErrors(form, error) {
 		matched ||= Boolean(output.textContent);
 	}
 	const summary = form.querySelector('[data-form-error]');
-	if (summary) summary.textContent = error && !matched ? translated(error.message) : '';
+	if (summary) summary.textContent = error && !matched ? serverMessage(error.message) : '';
 }
 
 // Ungranted, unsupported and unregistered forms stay inert. The server also sends form-action 'none'.
@@ -439,6 +440,20 @@ document.addEventListener('submit', event => {
 	event.stopImmediatePropagation();
 	runRegisteredForm(event.target);
 }, true);
+
+// What the toast says about a refused submission. A form in a table's action column has no room for the reason, so the toast
+// carries it and the line in the cell is left to assistive technology; only a Save says that nothing was saved.
+function failureText(form, button, error) {
+	const count = Object.keys(error?.fields ?? {}).length;
+	if (form.closest('.fs-actions, td')) {
+		const lines = [...form.querySelectorAll('[data-error-for], [data-form-error]')].filter(line => line.textContent);
+		for (const line of lines) line.classList.add('visually-hidden');
+		return lines.map(line => line.textContent).join(' ') || serverMessage(error.message);
+	}
+	if (count) return count === 1 ? translated('1 field needs attention.') : translated('{n} fields need attention.').replace('{n}', String(count));
+	const saves = button.textContent.toLowerCase().includes(translated('Save').toLowerCase());
+	return saves ? translated('Nothing was saved. See the message on the form.') : translated('The action failed. See the message on the form.');
+}
 
 // The error toast of a form's last failed submission; a new submission retracts it, so a later success never shows beside it.
 const failureToasts = new WeakMap();
@@ -456,14 +471,12 @@ export async function runRegisteredForm(form) {
 		const values = await collect(form, definition);
 		if (definition.signal?.aborted || !form.isConnected) return;
 		const message = definition.confirmation?.(values) || definition.descriptor.confirmation;
-		if (message && !window.confirm(message)) return;
+		if (message && !window.confirm(serverMessage(message))) return;
 		await definition.execute(values);
 	} catch (error) {
 		if (form.isConnected && !definition.signal?.aborted) {
 			showErrors(form, error);
-			const count = Object.keys(error?.fields ?? {}).length;
-			const toast = notify(count ? (count === 1 ? translated('1 field needs attention.') : translated('{n} fields need attention.').replace(
-				'{n}', String(count))) : translated('Nothing was saved. See the message on the form.'), {kind: 'error'});
+			const toast = notify(failureText(form, button, error), {kind: 'error'});
 			if (toast) failureToasts.set(form, toast);
 		}
 	} finally {

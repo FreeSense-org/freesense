@@ -12,6 +12,7 @@ use FreeSense\Management\WebUiCertificate;
 use FreeSense\Management\WebUiLifecycle;
 use FreeSense\Management\WebUiSettings;
 use FreeSense\System\LocalAdministrator;
+use FreeSense\System\RestApi\RestApiListenerService;
 
 require dirname(__DIR__) . '/FreeSense/autoload.php';
 
@@ -43,6 +44,7 @@ try {
 	if ($argv[1] === 'stop' || $argv[1] === 'restart') {
 		$service->stop();
 		if ($argv[1] === 'stop') {
+			(new RestApiListenerService())->stop();
 			exit(0);
 		}
 	}
@@ -113,6 +115,16 @@ try {
 			}
 			return $service->start($endpoint, $tls);
 		});
+		// The REST API listeners are separate web servers in front of the same front controller.
+		if (in_array($argv[1], ['boot', 'start', 'restart'], true)) {
+			try {
+				if (!(new RestApiListenerService())->reconcile($store->document())) {
+					echo "A REST API listener could not start. See System > REST API > Listeners.\n";
+				}
+			} catch (Throwable) {
+				echo "The REST API listeners could not be checked.\n";
+			}
+		}
 		echo "Confirmed LAN HTTPS management is ready.\n";
 		echo $live ? "Live interface statistics are ready.\n" : "Interface snapshots are available. Live statistics are stopped.\n";
 	} catch (Throwable $failure) {

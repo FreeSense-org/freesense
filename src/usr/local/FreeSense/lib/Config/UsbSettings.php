@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace FreeSense\Config;
 
+use FreeSense\Auth\Accounts\ConfigurationReplacement;
+use FreeSense\Config\Import\ImportedConfiguration;
+
 use Closure;
 use InvalidArgumentException;
 use Throwable;
@@ -11,7 +14,8 @@ use Throwable;
 /* Export the configuration to a USB key, and import one back, through the same validation and history as every other restore. */
 final class UsbSettings {
 	/** @param Closure(): int $now Unix time, injected so file names are testable */
-	public function __construct(private readonly UsbKey $key, private readonly ?ConfigurationStore $store, private readonly string $host, private readonly Closure $now) {}
+	public function __construct(private readonly UsbKey $key, private readonly ?ConfigurationStore $store, private readonly string $host, private readonly Closure $now,
+		private readonly ?ConfigurationReplacement $replacement = null) {}
 
 	/**
 	 * Writes the current configuration, encrypted, to the key.
@@ -66,7 +70,7 @@ final class UsbSettings {
 	 * Reads one file from the key and turns it into a 2.0 configuration without saving it.
 	 *
 	 * @param array{device: string, filesystem: string} $volume
-	 * @return array{xml: string, report: array<string, mixed>} the report names what was imported and what was left out
+	 * @return array{xml: string, report: array<string, mixed>, original: ?string} the report names what was imported and what was left out
 	 */
 	public function load(array $volume, string $path, ?string $passphrase): array {
 		$directory = $this->key->mount($volume['device'], $volume['filesystem'], false);
@@ -84,20 +88,37 @@ final class UsbSettings {
 		return self::convert($content);
 	}
 
-	/** Saves a loaded configuration. The replaced configuration stays in the history, so the change can be reverted. */
-	public function apply(string $xml): void {
-		($this->store ?? throw new InvalidArgumentException('There is no configuration to replace here.'))->restore($xml);
+	/**
+	 * Saves a loaded configuration. The replaced configuration stays in the history, so the change can be reverted. For a
+	 * converted 1.2 file the original and the report are kept and the firewall is rebuilt from the new rules at startup.
+	 *
+	 * The system accounts follow the loaded configuration in the same step.
+	 *
+	 * @param array{xml: string, report: array<string, mixed>, original?: ?string} $loaded
+	 * @return list<string> warnings
+	 */
+	public function apply(array $loaded): array {
+		$store = $this->store ?? throw new InvalidArgumentException('There is no configuration to replace here.');
+		return ($this->replacement ?? ConfigurationReplacement::standard($store))->replace(
+			static fn(): string => $loaded['xml'],
+			static function () use ($store, $loaded): void {
+				if (($loaded['original'] ?? null) !== null) {
+					ImportedConfiguration::keep($store->directory, $loaded['original'], $loaded['report']);
+					ImportedConfiguration::requestRebuild($store->directory);
+				}
+			});
 	}
 
 	/**
-	 * A native 2.0 configuration is used as it is; a Development 1.2 configuration goes through the importer.
+	 * A native 2.0 configuration is used as it is; a Development 1.2 configuration goes through the importer. The caller must ask
+	 * the operator before using a result whose report lists unsupported settings. `original` is the converted 1.2 file.
 	 *
 	 * @return array{xml: string, report: array<string, mixed>}
 	 */
 	public static function convert(string $xml): array {
 		try {
 			ConfigurationDocument::parse($xml);
-			return ['xml' => $xml, 'report' => ['source' => 'FreeSense 2.0', 'imported' => ['all sections'], 'replaced' => [], 'unsupported' => []]];
+			return ['xml' => $xml, 'report' => ['source' => 'FreeSense 2.0', 'imported' => ['all sections'], 'replaced' => [], 'unsupported' => [], 'notes' => []], 'original' => null];
 		} catch (InvalidArgumentException) {
 			// Not a native 2.0 configuration: a Development 1.2 file is converted by the importer, which refuses anything else.
 		}
@@ -105,8 +126,9 @@ final class UsbSettings {
 		if (!$lineage['usable']) {
 			throw new InvalidArgumentException($lineage['note']);
 		}
-		$imported = ConfigurationImporter12::import($xml);
-		return ['xml' => $imported['xml'], 'report' => ['source' =>
+		$imported = ConfigurationImporter12::analyse($xml);
+		ConfigurationImporter12::requireManagement($imported['xml']);
+		return ['xml' => $imported['xml'], 'original' => $xml, 'report' => ['source' =>
 			trim($lineage['product'] . ($lineage['product'] === ConfigLineage::FREESENSE ? ' 1.2 ' : ' ') . $imported['report']['version'])]
 			+ $imported['report']];
 	}

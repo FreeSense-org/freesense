@@ -4,7 +4,7 @@
 // an explicit Apply, which sets and verifies the kernel values. Every control comes from shared/ui.js roles.
 import {registerForm} from '../shared/commands.js';
 import {settingsForm} from '../shared/settings-form.js';
-import {asIconButton, button, emptyState, el, errorOutput, hint, iconButton, labeled, modal, rowActions, style, toolbar as uiToolbar, toolbarFill} from '../shared/ui.js';
+import {asIconButton, button, emptyState, el, errorOutput, hint, iconButton, labeled, modal, rowActions, style, toolbar as uiToolbar, toolbarFill, formCancel} from '../shared/ui.js';
 import {table} from '../shared/page-parts.js';
 
 const pageSize = 25;
@@ -57,7 +57,7 @@ function openEditor(content, row, state, operation, descriptor, api, signal, ref
 	const message = form.querySelector('[data-error-for="acknowledge"]');
 	acknowledge.hidden = true;
 	new MutationObserver(() => { acknowledge.hidden = message.textContent === ''; }).observe(message, {childList: true, characterData: true, subtree: true});
-	form.append(button('Cancel', () => editor.close()));
+	formCancel(form, () => editor.close());
 	editor.open();
 }
 

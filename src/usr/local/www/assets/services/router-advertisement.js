@@ -59,7 +59,8 @@ export async function routerAdvertisementPage(target, api, signal, facts, refres
 		if (row.interface === role) link.setAttribute('aria-current', 'page');
 		strip.append(link);
 	}
-	target.append(strip);
+	// The page tab strip may already list the interfaces; a second, identical strip is never drawn (no nested tabs).
+	if (!document.querySelector('[data-page-tabs] a[href="/services/router-advertisement/' + role + '"]')) target.append(strip);
 	const label = (current.interfaces ?? []).find(row => row.interface === role)?.label ?? role.toUpperCase();
 	const section = el('section');
 	section.append(el('h2', label));

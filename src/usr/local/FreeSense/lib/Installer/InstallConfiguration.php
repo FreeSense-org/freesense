@@ -15,13 +15,14 @@ use InvalidArgumentException;
 final readonly class InstallConfiguration {
 	public const int MINIMUM_PASSWORD_BYTES = 8;
 	public const int MAXIMUM_PASSWORD_BYTES = 72;
-	private const array KEYS = ['storage', 'settings', 'repository', 'fingerprint', 'packages', 'console', 'admin_password', 'admin_password_hash', 'restore_configuration'];
+	private const array KEYS = ['storage', 'settings', 'repository', 'fingerprint', 'packages', 'console', 'admin_password', 'admin_password_hash', 'restore_configuration', 'restore_original'];
 	private const array STORAGE_KEYS = ['disks', 'firmware', 'filesystem', 'layout', 'swap', 'pool'];
 
 	/** @param list<string> $disks @param list<string> $packages */
 	public function __construct(public array $disks, public string $firmware, public string $filesystem, public string $layout, public int $swap,
 		public string $pool, public ?FirstBootSettings $settings, public string $repository, public array $packages, public string $console,
-		public ?string $adminHash, public ?string $fingerprint = null, public ?string $restoreXml = null) {}
+		public ?string $adminHash, public ?string $fingerprint = null, public ?string $restoreXml = null,
+		public ?string $restoreOriginal = null) {}
 
 	/** The host name and domain of the machine, from the first-boot settings or the restored configuration. */
 	public function fullName(): string {
@@ -49,6 +50,10 @@ final readonly class InstallConfiguration {
 				throw new InvalidArgumentException('A saved configuration brings its own accounts: give no administrator password.');
 			}
 			\FreeSense\Config\ConfigurationDocument::parse($restore);
+		}
+		$original = $input['restore_original'] ?? null;
+		if ($original !== null && ($restore === null || !is_string($original) || $original === '')) {
+			throw new InvalidArgumentException('An original file belongs to a saved configuration.');
 		}
 		$storage = $input['storage'];
 		if (!is_array($storage) || array_diff(array_keys($storage), self::STORAGE_KEYS) !== [] || !isset($storage['disks']) || !is_array($storage['disks'])
@@ -110,7 +115,7 @@ final readonly class InstallConfiguration {
 		new PackageInstaller('/mnt', $input['repository'], $packages, fingerprint: $fingerprint);
 		return new self($storage['disks'], $firmware, (string)($storage['filesystem'] ?? 'ufs'), (string)($storage['layout'] ?? 'stripe'), $swap,
 			(string)($storage['pool'] ?? 'zroot'), $restore === null ? FirstBootSettings::fromArray($settings) : null, $input['repository'],
-				$packages, $console, $hash, $fingerprint, $restore);
+				$packages, $console, $hash, $fingerprint, $restore, $original);
 	}
 
 	public static function fromJson(string $json): self {

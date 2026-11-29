@@ -45,8 +45,8 @@ $stf = '<freesense format="2.0"><interfaces><lan><enable/><if>em0</if><ipaddr>19
 	. '<prefix-6rd-v4plen>8</prefix-6rd-v4plen></wan></interfaces></freesense>';
 $proxyArp = '<freesense format="2.0"><interfaces><wan><enable/><if>em0</if><ipaddr>203.0.113.2</ipaddr><subnet>24</subnet></wan>'
 	. '<lan><enable/><if>em1</if><ipaddr>192.168.1.1</ipaddr><subnet>24</subnet></lan></interfaces>'
-	. '<virtual_ips><ip_alias><id>' . str_repeat('b', 32) . '</id><role>wan</role><address>203.0.113.32</address><mode>proxyarp</mode><type>network</type>'
-	. '<subnet_bits>28</subnet_bits></ip_alias></virtual_ips><nat><outbound><mode>automatic</mode></outbound></nat></freesense>';
+	. '<virtualip><vip><mode>proxyarp</mode><interface>wan</interface><uniqid>' . str_repeat('b', 32) . '</uniqid><type>network</type>'
+	. '<subnet_bits>28</subnet_bits><subnet>203.0.113.32</subnet></vip></virtualip><nat><outbound><mode>automatic</mode></outbound></nat></freesense>';
 
 // 1.2 default rule set extras (HostDefaults): anti-spoofing per interface and the static route bypass.
 $bypass = '<freesense format="2.0"><system/><filter><bypassstaticroutes/></filter><interfaces>'

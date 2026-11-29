@@ -94,6 +94,10 @@
             {
                 "label": "Authentication Servers",
                 "pageId": "system-authservers"
+            },
+            {
+                "label": "Two-Factor",
+                "pageId": "system-two-factor"
             }
         ]
     },
@@ -230,15 +234,15 @@
             },
             {
                 "label": "VLANs",
-                "notPorted": true
+                "pageId": "interfaces-vlans"
             },
             {
                 "label": "Bridges",
-                "notPorted": true
+                "pageId": "interfaces-bridges"
             },
             {
                 "label": "LAGGs",
-                "notPorted": true
+                "pageId": "interfaces-laggs"
             },
             {
                 "label": "Wireless",
@@ -246,7 +250,7 @@
             },
             {
                 "label": "QinQs",
-                "notPorted": true
+                "pageId": "interfaces-qinqs"
             },
             {
                 "label": "PPPs",
@@ -255,15 +259,15 @@
             },
             {
                 "label": "GREs",
-                "notPorted": true
+                "pageId": "interfaces-gres"
             },
             {
                 "label": "GIFs",
-                "notPorted": true
+                "pageId": "interfaces-gifs"
             },
             {
                 "label": "VXLANs",
-                "notPorted": true
+                "pageId": "interfaces-vxlans"
             }
         ]
     },
@@ -283,7 +287,8 @@
             },
             {
                 "label": "URLs",
-                "notPorted": true
+                "path": "/firewall/aliases/urls",
+                "grant": "aliases"
             },
             {
                 "label": "All",
@@ -368,6 +373,11 @@
             {
                 "label": "Remote Backup",
                 "notPorted": true
+            },
+            {
+                "label": "Import 1.2",
+                "path": "/diagnostics/backup/import",
+                "grant": "configurationImport"
             }
         ]
     },

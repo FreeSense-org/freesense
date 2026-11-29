@@ -90,24 +90,51 @@ final readonly class ForwardPolicy {
 		return array_keys($this->gates);
 	}
 
-	public function filterPasses(?PacketTagPolicy $tags = null): string {
-		$lan = $this->input['lan_device'];
+	/**
+	 * The WAN arrival and LAN departure passes of each forward. They follow the interface rules, so a user rule decides first.
+	 * With floating rules the departure passes are left to egressPasses(), which precedes those rules.
+	 */
+	public function filterPasses(?PacketTagPolicy $tags = null, bool $departure = true): string {
 		$wan = $this->input['wan_device'];
 		$passes = '';
 		foreach ($this->gates as $proof => $selectors) {
 			foreach ($selectors as $selector => $_) {
 				if ($tags === null) {
-					$match = "$selector tagged $proof keep state (floating)";
-					$passes .= "pass in quick on $wan $match\npass out quick on $lan $match\n";
+					$passes .= "pass in quick on $wan $selector tagged $proof keep state (floating)\n";
+					if ($departure) $passes .= $this->departure($selector, " tagged $proof", 'floating', true);
 					continue;
 				}
 				foreach ($tags->permissions($proof) as $test) {
 					$passes .= $tags->countLine("pass in quick on $wan $selector{$test['keep']} keep state (if-bound)") . "\n";
-					$passes .= $tags->countLine("pass out quick on $lan $selector{$test['release']} keep state (if-bound)") . "\n";
+					if ($departure) $passes .= $tags->countLine(rtrim($this->departure($selector, $test['release'], 'if-bound', true))) . "\n";
 				}
 			}
 		}
 		return $passes;
+	}
+
+	/**
+	 * The departure passes when floating rules exist: non-quick and ahead of them, so a floating block on the way out still
+	 * decides, as it did against the 1.2 "let out anything" pass.
+	 */
+	public function egressPasses(?PacketTagPolicy $tags = null): string {
+		$passes = '';
+		foreach ($this->gates as $proof => $selectors) {
+			foreach ($selectors as $selector => $_) {
+				if ($tags === null) {
+					$passes .= $this->departure($selector, " tagged $proof", 'floating', false);
+					continue;
+				}
+				foreach ($tags->permissions($proof) as $test) {
+					$passes .= $tags->countLine(rtrim($this->departure($selector, $test['release'], 'if-bound', false))) . "\n";
+				}
+			}
+		}
+		return $passes;
+	}
+
+	private function departure(string $selector, string $release, string $state, bool $quick): string {
+		return 'pass out' . ($quick ? ' quick' : '') . " on {$this->input['lan_device']} $selector$release keep state ($state)\n";
 	}
 
 	public static function fromDocument(DOMDocument $doc): ?self {

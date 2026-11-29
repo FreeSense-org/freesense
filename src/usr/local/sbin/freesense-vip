@@ -11,9 +11,24 @@ use FreeSense\System\LocalAdministrator;
 require dirname(__DIR__) . '/FreeSense/autoload.php';
 
 $command = $argv[1] ?? '';
-if ((['list'=>2, 'replace'=>3, 'apply'=>3, 'rollback'=>3, 'status'=>2, 'start4'=>2, 'start6'=>2][$command] ?? 0) !== $argc) {
-	fwrite(STDERR, "Usage: freesense-vip list | replace REVISION < aliases.json | apply REVISION | status | rollback ACTIVE | start4 | start6\n");
+if ((['list'=>2, 'replace'=>3, 'apply'=>3, 'rollback'=>3, 'status'=>2, 'start4'=>2, 'start6'=>2, 'carp'=>4][$command] ?? 0) !== $argc) {
+	fwrite(STDERR, "Usage: freesense-vip list | replace REVISION < aliases.json | apply REVISION | status | rollback ACTIVE | start4 | start6 | carp VHID@DEVICE STATE\n");
 	exit(64);
+}
+if ($command === 'carp') {
+	// devd: a CARP address changed state. Services bound to it follow (1.2 rc.carpmaster and rc.carpbackup).
+	if (preg_match('/\A[0-9]{1,3}@[a-z][a-z0-9_.]{0,14}\z/', $argv[2]) !== 1 || !in_array($argv[3], ['MASTER', 'BACKUP', 'INIT'], true)) {
+		exit(64);
+	}
+	openlog('freesense-carp', LOG_PID, LOG_DAEMON);
+	syslog(LOG_NOTICE, "HA cluster member ({$argv[2]}) has resumed CARP state \"{$argv[3]}\".");
+	// VXLAN tunnels sent from a CARP address go up or down with it.
+	foreach ([['freesense-devices', 'apply'], ['freesense-openvpn', 'apply'], ['freesense-ipsec', 'apply'], ['freesense-dhcp-relay', 'apply']] as [$service, $action]) {
+		if (is_executable("/usr/local/sbin/$service")) {
+			\FreeSense\System\CommandOutput::read(["/usr/local/sbin/$service", $action]);
+		}
+	}
+	exit(0);
 }
 set_error_handler(static function (): never {
 	throw new RuntimeException('Cannot access the virtual IP configuration.');

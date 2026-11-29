@@ -7,6 +7,7 @@ use FreeSense\Firewall\Activation\PolicyPreview;
 use DOMDocument;
 use FreeSense\System\Admin\AdminAccessConfig;
 use FreeSense\System\ProgramAvailability;
+use FreeSense\System\RestApi\RestApiListeners;
 use InvalidArgumentException;
 
 /**
@@ -33,13 +34,16 @@ final readonly class LoginProtection {
 	public static function fromDocument(DOMDocument $doc, ?ProgramAvailability $programs = null): ?self {
 		if (($programs ?? new ProgramAvailability())->missing(['sshguard', 'sshguard-pf']) !== []) return null;
 		$stored = AdminAccessConfig::stored($doc);
-		return self::fromInput(['ssh' => (int)$stored['sshport'], 'gui' => [AdminAccessConfig::listenerPort($doc)]]);
+		// Enabled REST API listener ports are protected like the WebUI port (1.2).
+		$listeners = array_column(array_filter(RestApiListeners::served($doc), static fn($listener): bool => $listener->enable && $listener->port >= 1
+			&& $listener->port <= 65535), 'port');
+		return self::fromInput(['ssh' => (int)$stored['sshport'], 'gui' => [AdminAccessConfig::listenerPort($doc), ...array_slice($listeners, 0, RestApiListeners::MAX + 1)]]);
 	}
 
 	public static function fromInput(mixed $input): self {
 		$port = static fn(mixed $value): bool => is_int($value) && $value >= 1 && $value <= 65535;
 		if (!is_array($input) || array_keys($input) !== ['ssh', 'gui'] || !$port($input['ssh']) || !is_array($input['gui']) || $input['gui'] === []
-			|| !array_is_list($input['gui']) || count($input['gui']) > 8 || array_filter($input['gui'], static fn(mixed $p): bool => !$port($p)) !== []) {
+			|| !array_is_list($input['gui']) || count($input['gui']) > 2 + RestApiListeners::MAX || array_filter($input['gui'], static fn(mixed $p): bool => !$port($p)) !== []) {
 			throw new InvalidArgumentException('Invalid login protection ports.');
 		}
 		$gui = array_values(array_unique($input['gui']));

@@ -60,7 +60,7 @@ $tabs = $definition->tabs($flags, $facts, $all);
 navCheck(tabLabels($tabs, 'system-advanced') === ['Admin Access', 'Firewall & NAT', 'Networking', 'Performance', 'Miscellaneous', 'System Tunables', 'Notifications'],
 	'System > Advanced shows its seven pages in the old order.');
 navCheck(tabLabels($tabs, 'system-routing') === ['Gateways', 'Static Routes', 'Gateway Groups'], 'Routing tabs.');
-navCheck(tabLabels($tabs, 'system-usermanager') === ['Users', 'Groups', 'Settings', 'Change password', 'Authentication Servers'], 'User Manager tabs keep the old members.');
+navCheck(tabLabels($tabs, 'system-usermanager') === ['Users', 'Groups', 'Settings', 'Change password', 'Authentication Servers', 'Two-Factor'], 'User Manager tabs keep the old members, then Two-Factor.');
 navCheck(tabLabels($tabs, 'interfaces')[0] === 'Interface Assignments' && count($tabs['interfaces']['items']) === 12, 'Interfaces: twelve members.');
 navCheck(tabLabels($tabs, 'firewall-aliases') === ['IP', 'Ports', 'URLs', 'All']
 	&& tabLabels($tabs, 'firewall-nat') === ['Port Forward', '1:1', 'Outbound', 'NPt'], 'Aliases and NAT.');
@@ -69,8 +69,8 @@ navCheck($tabs['status-logs-sub-filter']['parent'] === 'status-logs' && !isset($
 
 // A member that is not ported is greyed (no path), a ported one links to its page.
 $byLabel = array_column($tabs['firewall-aliases']['items'], null, 'label');
-navCheck($byLabel['IP']['ported'] === true && $byLabel['IP']['path'] === '/firewall/aliases' && $byLabel['URLs']['ported'] === false && $byLabel['URLs']['path'] === null
-	&& $byLabel['URLs']['hint'] === MenuCatalog::NOT_PORTED, 'Unported members are greyed with a hint.');
+navCheck($byLabel['IP']['ported'] === true && $byLabel['IP']['path'] === '/firewall/aliases' && $byLabel['All']['ported'] === false && $byLabel['All']['path'] === null
+	&& $byLabel['All']['hint'] === MenuCatalog::NOT_PORTED, 'Unported members are greyed with a hint.');
 navCheck($tabs['system-advanced']['items'][0]['path'] === '/system/advanced/admin', 'A page tab takes the path of its registered page.');
 navCheck($tabs['status-logs']['items'][1]['related'] === ['/status/logs/firewall/live', '/status/logs/firewall/summary'], 'A tab lists the pages it stays active on.');
 

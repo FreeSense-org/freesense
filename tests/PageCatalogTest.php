@@ -164,7 +164,7 @@ $titles = array_map(static fn(string $line): string => explode("\t", $line)[1] ?
 foreach ($audit === [] ? [] : $pages as $page) {
 	$wanted = ($page->menuParent ?? $page->menuSection) . ' > ' . $page->title;
 	if ($titles === [] || array_filter($titles, static fn(string $title): bool => str_contains($title, $wanted)) === []) {
-		fwrite(STDERR, "WARNING: planning/inventory/page-audit.tsv has no row containing \"$wanted\" for page {$page->id}.\n");
+		fwrite(STDERR, "NOTE: planning/inventory/page-audit.tsv has no row containing \"$wanted\" for page {$page->id}.\n");
 	}
 }
 
@@ -279,14 +279,16 @@ try {
 	$session = static fn(string $user): array => $call($router, 'GET', '/api/v1/session', $user)['body']['data'];
 	$byId = static fn(array $data): array => array_column($data['pages'] ?? [], null, 'id');
 	$reader = $byId($session('reader'));
-	checkCatalog(array_keys($reader) === ['virtual-ips', 'dns-host-overrides'] && $reader['virtual-ips']['allowed'] === ['read' => true, 'edit' => false]
+	// Every account of this fixture holds "REST API access", which in 1.2 also opens the API guide and explorer
+	// (system_restapi_explorer.php); RestApiAccessTest checks that an account without it sees neither.
+	checkCatalog(array_keys($reader) === ['system-restapi-guide', 'system-restapi-explorer', 'virtual-ips', 'dns-host-overrides'] && $reader['virtual-ips']['allowed'] === ['read' => true, 'edit' => false]
 		&& $reader['virtual-ips']['path'] === '/firewall/virtual-ips' && $reader['virtual-ips']['menuSection'] === 'Firewall' && $reader['virtual-ips']['menuParent'] === null
 		&& $reader['dns-host-overrides']['menuParent'] === 'DNS Resolver' && $reader['dns-host-overrides']['title'] === 'Host Overrides', 'The reader pages are wrong.');
 	// The browser routes by these records: module and sub-paths travel with each listed page.
 	checkCatalog($reader['virtual-ips']['module'] === '/assets/firewall/virtual-ips.js' && $reader['virtual-ips']['subPaths'] === ['/edit', '/edit/{id}']
 		&& $reader['dns-host-overrides']['module'] === '/assets/services/dns-hosts.js', 'The session pages must carry module and subPaths.');
 	checkCatalog($byId($session('editor'))['virtual-ips']['allowed'] === ['read' => true, 'edit' => true]
-		&& !isset($session('plain')['pages']), 'Editor flags or the empty page list are wrong.');
+		&& array_column($session('plain')['pages'] ?? [], 'id') === ['system-restapi-guide', 'system-restapi-explorer'], 'Editor flags or the page list of an account without page grants are wrong.');
 	$data = $session('editor');
 	checkCatalog(($data['permissions']['virtualIps'] ?? false) === true && ($data['permissions']['virtualIpEditor'] ?? false) === true
 		&& ($data['permissions']['dnsHostEditor'] ?? false) === true && ($data['permissions']['resolver'] ?? false) === true, 'Existing permission flags were dropped.');

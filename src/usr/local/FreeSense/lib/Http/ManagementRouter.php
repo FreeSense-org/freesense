@@ -69,7 +69,8 @@ use FreeSense\Firewall\Nat\PortForwards;
 use FreeSense\Firewall\Activation\PolicyActivation;
 use FreeSense\Firewall\Activation\SavedCandidate;
 use FreeSense\Notifications\NoticeInbox;
-use FreeSense\System\RestApi\{RestApiRequestLog,RestApiSettings};
+use FreeSense\Auth\LoginThrottle;
+use FreeSense\System\RestApi\{RestApiLastUsed,RestApiRequestLog,RestApiRuntime,RestApiSettings};
 use FreeSense\System\SystemStatus;
 use FreeSense\Web\AdminAccessSettings;
 use FreeSense\Live\StatusTickets;
@@ -92,7 +93,8 @@ final readonly class ManagementRouter {
 		private ?array $pfReaders = null,
 		private ?\Closure $nicSettings = null, private ?\Closure $accounts = null,
 		private ?DiagnosticReaders $diagnosticReaders = null,
-		private ?array $neighborReaders = null, private ?NoticeInbox $notices = null, private ?RestApiRequestLog $requestLog = null) {}
+		private ?array $neighborReaders = null, private ?NoticeInbox $notices = null, private ?RestApiRequestLog $requestLog = null,
+		private ?RestApiRuntime $apiRuntime = null) {}
 
 	private static function configurationHistory(ConfigurationStore $store, array $query, bool $canRestore): ManagementResponse {
 		if (!array_key_exists('revision', $query)) {
@@ -144,16 +146,29 @@ final readonly class ManagementRouter {
 
 	private function record(array $server, ManagementResponse $response, int $milliseconds): void {
 		$uri = (string)($server['REQUEST_URI'] ?? '');
-		if (!str_starts_with($uri, PageCatalog::API_PREFIX . '/') || !is_readable($this->configDir . '/config.xml')) {
+		// The sign-in and sign-out of the WebUI are not API traffic.
+		if (!str_starts_with($uri, PageCatalog::API_PREFIX . '/') || str_starts_with($uri, PageCatalog::API_PREFIX . '/auth/')
+			|| !is_readable($this->configDir . '/config.xml')) {
 			return;
 		}
 		try {
-			$settings = RestApiSettings::read((new ConfigurationStore($this->configDir))->document());
-			$status = $response->packet()['status'];
-			if (RestApiRequestLog::records($settings->logLevel, (string)($server['REQUEST_METHOD'] ?? ''), $status)) {
-				($this->requestLog ?? new RestApiRequestLog())->write($settings, time(), SignInRoutes::clientAddress($server),
-					(string)($server['REQUEST_METHOD'] ?? ''), $uri, $status, $milliseconds);
+			$document = (new ConfigurationStore($this->configDir))->document();
+			$identity = ApiIdentity::authenticate($document, $server['HTTP_AUTHORIZATION'] ?? '', time());
+			// The WebUI is itself a client of these paths: only API keys are logged and counted as used.
+			if ($identity?->session === true) {
+				return;
 			}
+			$key = $identity === null ? '' : substr($identity->credentialBinding(), 0, 12);
+			$client = SignInRoutes::clientAddress($server);
+			$packet = $response->packet();
+			if ($identity !== null) {
+				(new RestApiLastUsed($this->configDir))->record($key, $client, time());
+			}
+			($this->requestLog ?? new RestApiRequestLog())->write(RestApiSettings::read($document), ['t' => time(), 'ip' => $client,
+				'm' => (string)($server['REQUEST_METHOD'] ?? ''), 'p' => $uri, 's' => $packet['status'], 'ms' => $milliseconds, 'k' => $key,
+				'u' => $identity?->username ?? '', 'l' => RestApiAccess::listenerId($server),
+				'c' => is_array($packet['body']) ? (string)($packet['body']['error']['code'] ?? '') : '',
+				'ua' => (string)($server['HTTP_USER_AGENT'] ?? '')]);
 		} catch (\Throwable) {
 			// Logging never changes the answer.
 		}
@@ -234,6 +249,10 @@ final readonly class ManagementRouter {
 		if ($route === null && $form === null) {
 			return ManagementResponse::error(404, 'not_found', 'No such resource.');
 		}
+		$plain = RestApiAccess::plainRefusal($server);
+		if ($plain !== null) {
+			return $plain;
+		}
 		$method = $server['REQUEST_METHOD'] ?? '';
 		$write = $form !== null && $method === 'PUT';
 		if (!$write && $method !== $route?->method()) {
@@ -271,28 +290,34 @@ final readonly class ManagementRouter {
 		}
 		$store = new ConfigurationStore($this->configDir);
 		$document = $store->document();
-		if (!(new DOMXPath($document))->evaluate('boolean(/freesense/restapi/enable)')) {
-			return ManagementResponse::error(404, 'not_enabled', 'Management API access is disabled.');
-		}
-		if (!RestApiSettings::read($document)->allows(SignInRoutes::clientAddress($server))) {
-			return ManagementResponse::error(403, 'network_not_allowed', 'This address may not use the API.');
-		}
 		$signIn = new SignInRoutes($store, $this->webOrigin !== '' ? $this->webOrigin : null);
 		if ($route === ManagementRoute::Login) {
+			if (RestApiAccess::listenerId($server) !== '') {
+				return ManagementResponse::error(404, 'not_found', 'No such resource.');
+			}
 			return $signIn->login($server);
 		}
 		$identity = ApiIdentity::authenticate($document, $server['HTTP_AUTHORIZATION'] ?? '', time());
+		// A listener serves only the API of its keys; the sign-in service belongs to the WebUI.
+		$refused = RestApiAccess::refusal($document, $identity, $server, SignInRoutes::clientAddress($server));
+		if ($refused !== null) {
+			return $refused;
+		}
 		if ($identity !== null && !$signIn->active($document, $server)) {
 			return ManagementResponse::error(401, 'session_expired', SignInRoutes::EXPIRED, ['WWW-Authenticate' => 'Bearer']);
 		}
 		if ($identity === null) {
+			// Failed keys on a listener (often reachable from outside) are written for login protection, as on the WebUI sign-in.
+			if (RestApiAccess::listenerId($server) !== '' && ($server['HTTP_AUTHORIZATION'] ?? '') !== '') {
+				syslog(LOG_AUTH | LOG_NOTICE, \FreeSense\Auth\PasswordSignIn::guardLine(LoginThrottle::normalize(SignInRoutes::clientAddress($server))));
+			}
 			return ManagementResponse::error(401, 'unauthorized', 'A valid API key is required.', ['WWW-Authenticate' => 'Bearer']);
 		}
 		if ($route === ManagementRoute::Logout) {
 			return $signIn->logout($server);
 		}
 		$permission = $write ? ($form instanceof SystemCommand ? $form->permission() : null) : ($page?->permission() ?? $route->permission());
-		if (!$identity->mayUseApi() || ($permission !== null && !$identity->allows($permission))
+		if (!$identity->served() || ($permission !== null && !$identity->allows($permission))
 			|| ($package !== null && !$package->allowed($identity, $write))) {
 			return ManagementResponse::error(403, 'forbidden', 'The credential cannot access this resource.');
 		}
@@ -329,9 +354,10 @@ final readonly class ManagementRouter {
 			ManagementRoute::TestPort => new ManagementResponse(200,['data'=>(new TestPortForm())->draft($document)]),
 			ManagementRoute::ResetStates => new ManagementResponse(200,['data'=>(new ResetStatesForm())->draft($document)]),
 			ManagementRoute::Profile => new ManagementResponse(200, ['data'=>(new AccountProfile($document,$identity))->read()]),
+			ManagementRoute::TwoFactorAccount => \FreeSense\Http\Accounts\TwoFactorView::account($document, $identity),
 			ManagementRoute::KeyRecipients => \FreeSense\Http\Accounts\KeyRecipientView::read($document,$identity,$query),
 			ManagementRoute::AllKeyInventory, ManagementRoute::MyKeyInventory => new ManagementResponse(200, ['data'=>
-				(new \FreeSense\Auth\ApiKeyInventory($document,$identity,$route === ManagementRoute::AllKeyInventory))->read((int)($query['page'] ?? 1),time(),$query)]),
+				(new \FreeSense\Auth\ApiKeyInventory($document,$identity,$route === ManagementRoute::AllKeyInventory,(new RestApiLastUsed($store->directory))->read()))->read((int)($query['page'] ?? 1),time(),$query)]),
 			ManagementRoute::PersonalKeys => new ManagementResponse(200, ['data'=>(new \FreeSense\Auth\PersonalApiKeys($document,$identity))->read(time())]),
 			ManagementRoute::SystemInfo => new ManagementResponse(200, [
 				'data'=>($this->systemStatus ?? new SystemStatus())->info($document,time(),filemtime($store->directory . '/config.xml') ?: null)]),
@@ -379,6 +405,7 @@ final readonly class ManagementRouter {
 			ManagementRoute::PackageDetail => $this->packageDetail($package, $identity, $query),
 			ManagementRoute::FirewallRules => $this->rules($store, $document, $identity),
 			ManagementRoute::FirewallPortAliases => new ManagementResponse(200, ['data' => AliasCatalog::Ports->draft($document)]),
+			ManagementRoute::FirewallUrlAliases => \FreeSense\Http\Firewall\UrlAliasForm::listing($document),
 				ManagementRoute::FirewallAliases => new ManagementResponse(200, ['data' => AliasCatalog::Addresses->draft($document)]),
 			ManagementRoute::PortForwards => new ManagementResponse(200, ['data' => PortForwards::draft($document)]),
 			ManagementRoute::OneToOneMappings => new ManagementResponse(200, ['data' => \FreeSense\Firewall\Nat\OneToOneMappings::draft($document)]),
@@ -556,7 +583,7 @@ final readonly class ManagementRouter {
 		$values = FormInput::read($server,$schema);
 		$authorize = static function (DOMDocument $doc) use ($server, $form, $core): ApiIdentity {
 			$user = ApiIdentity::authenticate($doc, $server['HTTP_AUTHORIZATION'] ?? '', time());
-			if (!(new DOMXPath($doc))->evaluate('boolean(/freesense/restapi/enable)') || $user === null
+			if ($user === null || !$user->admitted($doc)
 				|| !($core ? $user->allows($form->permission()) : $form->allowed($user, true))) {
 				throw new FormError(403, 'forbidden', 'Access changed. Sign in again.');
 			}
@@ -568,8 +595,11 @@ final readonly class ManagementRouter {
 				$form instanceof NicSettingsForm => $form->execute($store,$values,$authorize,($this->nicSettings ?? NicSettingsView::service(...))($store)),
 				$form instanceof InterfaceAssignmentForm => $form->execute($store,$values,$authorize,$this->prefix),
 				$form instanceof AccountsForm => $form->execute($store,$values,$authorize,($this->accounts ?? AccountsView::service(...))($store)),
+				$form instanceof \FreeSense\Http\Accounts\TwoFactorForm => $form->execute($store,$values,$authorize,SignInRoutes::clientAddress($server)),
 				$form instanceof NoticeForm => $form->execute($store,$values,$authorize,$this->notices ?? NoticeInbox::standard()),
-				$form instanceof RestApiSettingsForm => $form->execute($store,$values,$authorize,SignInRoutes::clientAddress($server),$this->requestLog),
+				$form instanceof RestApiSettingsForm => $form->execute($store,$values,$authorize,SignInRoutes::clientAddress($server),$this->requestLog,$this->apiRuntime),
+				$form instanceof \FreeSense\Http\System\RestApiLogForm => $form->execute($store,$values,$authorize,$this->requestLog),
+				$form instanceof \FreeSense\Http\System\RestApiListenerForm =>$form->execute($store,$values,$authorize,$this->apiRuntime),
 				default => $form->execute($store,$values,$authorize),
 			};
 		} else {

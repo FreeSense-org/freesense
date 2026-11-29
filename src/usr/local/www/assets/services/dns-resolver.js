@@ -13,7 +13,7 @@ export async function advancedResolver(content, api, signal, permissions, facts,
 	const handling = {
 		incoming_num_tcp: 'Incoming TCP buffers per thread', outgoing_num_tcp: 'Outgoing TCP buffers per thread',
 		num_queries_per_thread: 'Queries per thread', jostle_timeout: 'Jostle timeout (ms)',
-		unwanted_reply_threshold: 'Unwanted reply threshold',
+		unwanted_reply_threshold: 'Unwanted reply threshold', log_verbosity: 'Log Level',
 	};
 	const tuning = {...cache, ...handling};
 	if (descriptor) {

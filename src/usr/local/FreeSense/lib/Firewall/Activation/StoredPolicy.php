@@ -11,6 +11,7 @@ use FreeSense\Firewall\BroadcastLinks;
 use FreeSense\Firewall\GatewayRuleRoutes;
 use FreeSense\Firewall\GroupLinks;
 use FreeSense\Firewall\IngressLinks;
+use FreeSense\Firewall\InterfaceSelectors;
 use FreeSense\Firewall\MulticastLinks;
 use FreeSense\Firewall\PolicyRule;
 use FreeSense\Firewall\RuleDescription;
@@ -51,7 +52,13 @@ final readonly class StoredPolicy {
 		$records = self::readSection(self::section($document), $enabled);
 		[$local, $ingress, $groups] = self::contexts($document);
 		$policy = self::snapshot($records, $local, $ingress, $groups);
-		return [$policy['revision'], self::enabledRules($records), $enabled, $ingress];
+		// Interface networks and addresses become native PF selectors of the device the role is assigned to now.
+		$compiled = self::enabledRules($records);
+		$resolved = InterfaceSelectors::resolve($document, $compiled);
+		if ($resolved !== $compiled) {
+			$enabled = PolicyPreview::parseRules($resolved);
+		}
+		return [$policy['revision'], $resolved, $enabled, $ingress];
 	}
 
 	/** Retain a rule by ID, omit it to delete it, or omit its ID to create a new rule. */
@@ -102,7 +109,7 @@ final readonly class StoredPolicy {
 				$node = $document->createElement('rule');
 				foreach ($record as $name => $value) {
 					$text = match ($name) {
-						'enabled', 'log', 'quick', 'nottagged' => $value ? 'true' : 'false',
+						'enabled', 'log', 'quick', 'nottagged', 'source_not', 'destination_not' => $value ? 'true' : 'false',
 						'icmp_types', 'interfaces' => implode(',', $value),
 						default => (string)$value,
 					};
@@ -173,7 +180,7 @@ final readonly class StoredPolicy {
 			foreach ($node->attributes as $attribute) {
 				$record[$attribute->nodeName] = $attribute->value;
 			}
-			foreach (['enabled', 'log', 'quick', 'nottagged'] as $flag) {
+			foreach (['enabled', 'log', 'quick', 'nottagged', 'source_not', 'destination_not'] as $flag) {
 				if (array_key_exists($flag, $record)) {
 					$record[$flag] = match ($record[$flag]) {
 						'true' => true, 'false' => false, default => null,

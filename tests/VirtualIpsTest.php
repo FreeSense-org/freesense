@@ -29,16 +29,20 @@ $b = ['id'=>str_repeat('b',32), 'role'=>'wan','address'=>'198.51.100.20'];
 $c = ['id'=>str_repeat('c',32), 'role'=>'lan','address'=>'2001:db8:1::20'];
 $save = static fn(array $rows): array => VirtualIps::replace($doc, VirtualIps::draft($doc)['revision'], $rows);
 $empty = VirtualIps::draft($doc);
-foreach (['192.0.2.0','192.0.2.255','192.0.2.1','198.51.100.3','192.0.2.15/32','127.0.0.1','::1','fe80::5','2001:db8:1::','2001:db8:1::1',
-	'2001:db8:2::8','2001:db8:1::6/128'] as $bad) {
+foreach (['192.0.2.1','192.0.2.15/32','127.0.0.1','::1','fe80::5','2001:db8:1::1','2001:db8:1::6/128'] as $bad) {
 	decline(fn() => $save([array_replace($a,['address'=>$bad])]));
 }
+// With a mask, the network and broadcast addresses are refused (pinned saveVIP).
+decline(fn() => $save([array_replace($a,['address'=>'192.0.2.0','subnet_bits'=>'24'])]));
+decline(fn() => $save([array_replace($a,['address'=>'192.0.2.255','subnet_bits'=>'24'])]));
 decline(fn() => $save([array_replace($b,['address'=>'198.51.100.2'])]));
 decline(fn() => $save([$a, array_replace($a,['id'=>$b['id']])]));
 decline(fn() => $save([array_replace($a, ['role'=>'opt1'])]));
-decline(fn() => $save([array_replace($a, ['description'=>str_repeat('x',65)])]));
+decline(fn() => $save([array_replace($a, ['description'=>str_repeat('x',201)])]));
 $state = $save([$a,$b,array_replace($c,['address'=>'2001:0db8:1:0:0:0:0:20'])]);
-verify($state['addresses'] === [$a,$b,$c], 'Fresh XML did not store canonical ordered hosts.');
+$read = static fn(array $row): array => ['id'=>$row['id'], 'role'=>$row['role'], 'address'=>$row['address']]
+	+ (isset($row['description']) ? ['description'=>$row['description']] : []);
+verify($state['addresses'] === [$read($a),$read($b),$read($c)], 'Fresh XML did not store canonical ordered hosts.');
 decline(fn() => VirtualIps::replace($doc,$empty['revision'],[]));
 verify(array_keys(VirtualIps::choices($doc,'wan',4)) === [$b['id']], 'WAN options leaked another role or family.');
 $forward = ['id'=>str_repeat('d',32),'enabled'=>true,'protocol'=>'tcp','target'=>'192.0.2.2','public_port'=>20443,'target_port'=>443];

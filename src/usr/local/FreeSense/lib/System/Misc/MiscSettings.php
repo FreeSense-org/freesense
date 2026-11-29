@@ -32,7 +32,6 @@ final class MiscSettings {
 		'schedule_states' => 'Saved. The firewall engine does not read this setting yet.',
 		'remove_failover_states_default' => 'Saved. Gateway monitoring reads it when the gateway monitor service is added.',
 		'keep_failover_states' => 'Saved. Gateway monitoring reads it when the gateway monitor service is added.',
-		'skip_rules_gw_down' => 'Saved. The firewall engine does not read this setting yet.',
 		'use_mfs_tmpvar' => 'Saved. The boot scripts do not create the RAM disks from this setting yet.',
 	];
 
@@ -59,6 +58,11 @@ final class MiscSettings {
 		$kill = trim($system->text('gw_down_kill_states') ?? '');
 		$data['gw_down_kill_states'] = in_array($kill, self::KILL_ON_FAILURE, true) ? $kill : 'none';
 		return $data;
+	}
+
+	/** 1.2 "Skip rules when gateway is down": policy routed rules are left out instead of using the default route. */
+	public static function skipRulesWhenDown(DOMDocument $document): bool {
+		return self::system($document)->flag('skip_rules_gw_down');
 	}
 
 	/** The two global gateway monitoring values the gateway monitor reads: state killing on failure and the monitor route switch. */

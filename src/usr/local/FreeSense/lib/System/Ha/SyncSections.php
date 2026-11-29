@@ -29,7 +29,7 @@ final readonly class SyncSections {
 			new SyncSection('synchronizedhcrelay6', 'DHCPv6 relay', 'DHCPv6 relay settings', []),
 			new SyncSection('synchronizewol', 'Wake-on-LAN', 'Wake-on-LAN server settings', []),
 			new SyncSection('synchronizestaticroutes', 'Static routes', 'Static routes and gateways', [['', 'staticroutes'], ['', 'gateways']]),
-			new SyncSection('synchronizevirtualip', 'Virtual IPs', 'Virtual IP addresses', [['', 'virtual_ips']]),
+			new SyncSection('synchronizevirtualip', 'Virtual IPs', 'Virtual IP addresses', [['virtualip', 'vip']]),
 			new SyncSection('synchronizetrafficshaper', 'Traffic shaper (queues)', 'Traffic shaper configuration', []),
 			new SyncSection('synchronizetrafficshaperlimiter', 'Traffic shaper (limiters)', 'Traffic shaper limiters', []),
 			new SyncSection('synchronizednsforwarder', 'DNS', 'DNS forwarder and DNS resolver configuration', [['', 'unbound'], ['', 'dnsmasq']]),

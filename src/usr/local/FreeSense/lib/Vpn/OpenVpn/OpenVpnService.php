@@ -95,6 +95,12 @@ final readonly class OpenVpnService {
 			if ($only !== null && $only !== $instance) {
 				continue;
 			}
+			// A client bound to a CARP address runs on the master only (pinned openvpn_restart()).
+			if ($entry->kind === 'client' && (new \FreeSense\Network\VirtualIp\CarpStatus())->standby($document, $entry->value('interface'))) {
+				$this->supervisor->stop($instance);
+				$report[$instance] = ['state' => 'stopped', 'pid' => null, 'error' => 'CARP backup: the client runs on the master.'];
+				continue;
+			}
 			try {
 				$context = $this->resolver->resolve($entry, $document, $interfaces);
 				if ($context->dhFile !== null) {

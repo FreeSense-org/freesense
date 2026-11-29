@@ -24,12 +24,12 @@ $doc = ConfigurationDocument::parse(sprintf($xml, ''));
 $dir = sys_get_temp_dir() . '/fs-d6gw-' . getmypid();
 try {
 	$leases = new Dhcp6Lease($dir);
-	d6Gw(RoutingLinks::fromDocument($doc, $leases)->defaults === [], 'No router seen yet: no dynamic gateway.');
+	d6Gw(array_keys(RoutingLinks::fromDocument($doc, $leases)->defaults) === ['wan4'], 'No router seen yet: only the DHCP IPv4 gateway of the WAN.');
 	$leases->record(['reason' => 'BOUND6', 'interface' => 'em1', 'new_dhcp6_ia_na1_ia_addr1' => '2001:db8:ffff::100'], 1);
 	$leases->record(['reason' => 'ROUTERADVERT', 'interface' => 'em1', 'nd1_from' => 'fe80::1'], 2);
 	$leases->record(['reason' => 'ROUTERADVERT', 'interface' => 'em2', 'nd1_from' => 'fe80::2'], 3);
 	$links = RoutingLinks::fromDocument($doc, $leases);
-	d6Gw(array_keys($links->defaults) === ['wan6', 'opt16'], 'Gateways: ' . json_encode($links->defaults));
+	d6Gw(array_keys($links->defaults) === ['wan4', 'wan6', 'opt16'], 'Gateways: ' . json_encode($links->defaults));
 	d6Gw($links->defaults['wan6']['name'] === 'WAN_DHCP6' && $links->defaults['wan6']['address'] === 'fe80::1'
 		&& $links->defaults['opt16']['name'] === 'OPT1_SLAAC', 'Pinned names and router addresses.');
 	$binding = $links->gateway($links->defaults['wan6']);

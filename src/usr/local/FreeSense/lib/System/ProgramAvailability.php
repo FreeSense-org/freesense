@@ -24,6 +24,8 @@ final readonly class ProgramAvailability {
 		'pam_ldap' => ['/usr/local/lib/pam_ldap.so', 'security/pam_ldap', 'Shell login through LDAP is not possible.'],
 		'nss_ldap' => ['/usr/local/lib/nss_ldap.so.1', 'net/nss_ldap', 'Shell login through LDAP is not possible.'],
 		'pam_mkhomedir' => ['/usr/local/lib/pam_mkhomedir.so', 'security/pam_mkhomedir', 'Shell login through LDAP is not possible.'],
+		'pam_google_authenticator' => ['/usr/local/lib/pam_google_authenticator.so', 'security/pam_google_authenticator',
+			'SSH password logins of users with two-factor authentication are refused.'],
 		'microcode-intel' => ['/boot/firmware/intel-ucode.bin', 'sysutils/cpu-microcode-intel', 'Early microcode loading is saved but has no firmware file.'],
 		'microcode-amd' => ['/boot/firmware/amd-ucode.bin', 'sysutils/cpu-microcode-amd', 'Early microcode loading is saved but has no firmware file.'],
 	];

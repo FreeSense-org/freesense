@@ -11,6 +11,8 @@ final class SshdConfig {
 	public const string FILE = '/etc/ssh/sshd_config.freesense';
 	public const string SYSTEM_FILE = '/etc/ssh/sshd_config';
 	public const string RC_FILE = '/etc/rc.conf.d/sshd';
+	/** The `Match User` blocks of two-factor sign-in (SshTwoFactorService); absent while nobody needs them. */
+	public const string TWO_FACTOR_FILE = '/etc/ssh/sshd_config.freesense_totp';
 
 	public static function render(SshdSettings $settings): string {
 		$keyOnly = $settings->authentication === SshdSettings::KEY_ONLY;
@@ -26,6 +28,7 @@ final class SshdConfig {
 			},
 			'AllowAgentForwarding ' . ($settings->agentForwarding ? 'yes' : 'no'),
 			'Include ' . self::SYSTEM_FILE,
+			'Include ' . self::TWO_FACTOR_FILE,
 		];
 		return implode("\n", $lines) . "\n";
 	}

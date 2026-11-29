@@ -31,7 +31,8 @@ FLAGS = ["generalSetup", "advancedNetwork", "advancedPerformance", "gatewayLoadB
          "nicSettings", "interfaceGroups", "aliases", "portForwards", "oneToOne", "nat", "firewall", "configurationHistory", "states",
          "sourceTracking", "resetStates", "firewallLogs", "liveFirewallLogs", "firewallLogSummary", "logDisplay", "gatewayStatus",
          "gatewayGroupStatus", "dnsAccessLists", "dnsAdvanced", "dhcp", "dhcpSettings", "routerAdvertisement", "packagesInstalled", "packagesAvailable",
-         "packageRepositories", "packageInstall", "systemUpdate"]
+         "packageRepositories", "packageInstall", "systemUpdate",
+         "vlans", "bridges", "laggs", "qinqs", "ppps", "gres", "gifs", "vxlans"]
 
 # page path > (tab strips: aria-label > visible tab names, current tab of the last strip)
 ADVANCED = ["Admin Access", "Firewall & NAT", "Networking", "Performance", "Miscellaneous", "System Tunables", "Notifications"]
@@ -142,10 +143,9 @@ class NavigationBrowserTests(AdvancedBrowserCase):
         self.sign_in("/interfaces/assignments")
         expect(self.page.locator("[data-page-tabs] a").first).to_be_visible()
         strip = self.strips()[0]
-        self.assertEqual(strip["tabs"], ["Interface Assignments", "NIC Settings", "Interface Groups", "VLANs", "Bridges", "LAGGs", "Wireless", "QinQs",
-                                         "GREs", "GIFs", "VXLANs"])
-        # PPPs is a ported page now; this identity holds no PPP grant, so its tab is hidden rather than greyed.
-        self.assertEqual(strip["disabled"], ["VLANs", "Bridges", "LAGGs", "Wireless", "QinQs", "GREs", "GIFs", "VXLANs"])
+        self.assertEqual(strip["tabs"], ["Interface Assignments", "NIC Settings", "Interface Groups", "VLANs", "Bridges", "LAGGs",
+                                         "Wireless", "QinQs", "PPPs", "GREs", "GIFs", "VXLANs"])
+        self.assertEqual(strip["disabled"], ["Wireless"])
 
     def test_log_pages_show_the_top_strip_and_the_firewall_second_level(self):
         self.sign_in("/status/logs/firewall/live")
@@ -167,7 +167,7 @@ class NavigationBrowserTests(AdvancedBrowserCase):
 
     def test_greyed_tab_is_not_a_link_and_does_nothing(self):
         self.sign_in("/interfaces/assignments")
-        settings = self.page.locator("[data-page-tabs] a", has_text="VLANs")
+        settings = self.page.locator("[data-page-tabs] a", has_text="Wireless")
         expect(settings).to_have_attribute("aria-disabled", "true")
         expect(settings).to_have_attribute("title", "Not ported yet")
         self.assertIsNone(settings.get_attribute("href"))

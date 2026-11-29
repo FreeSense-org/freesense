@@ -15,7 +15,7 @@ use FreeSense\Network\Diagnostics\SnapshotCollector;
 final readonly class InterfaceAssignmentsPage implements PageReader {
 	// The router builds page readers without arguments, so the default prefix is the installation this file belongs to
 	// (<prefix>/FreeSense/lib/Http), not a fixed /usr/local: a relocated tree then sees its own installed packages.
-	public function __construct(private SnapshotCollector $collector = new SnapshotCollector(), private string $prefix = __DIR__ . '/../../..') {}
+	public function __construct(private SnapshotCollector $collector = new SnapshotCollector(), private string $prefix = __DIR__ . '/../../../..') {}
 
 	public function read(ConfigurationStore $store, DOMDocument $document, string $path, array $query = []): ManagementResponse {
 		if ($path !== InterfaceAssignmentForm::PATH) {

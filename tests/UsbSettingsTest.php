@@ -157,7 +157,7 @@ $store->editDocument(static function (DOMDocument $doc): void {
 	$doc->documentElement->appendChild($doc->createElement('marker', 'changed'));
 });
 checkUsb(str_contains($store->read(), 'changed'), 'The store changed.');
-$settings->apply($loaded['xml']);
+$settings->apply($loaded);
 checkUsb($store->read() === $original && count($store->recentBackups()) >= 1, 'Applying restores the export and keeps history.');
 // A plain Development 1.2 file on the key is converted.
 file_put_contents($keyDirectory . '/config.xml', file_get_contents(__DIR__ . '/fixtures/legacy-1.2/default-config.xml'));
@@ -235,6 +235,16 @@ $answers = [$listing[0]['path'], 'wrong wrong wrong'];
 $loaded = $makeFlow($flowScan)->load();
 checkUsb($loaded['xml'] === null && str_contains($loaded['message'], 'Wrong passphrase'), 'Load reports a wrong passphrase.');
 checkUsb($makeFlow(FlowKey::key([]))->load()['xml'] === null, 'Load without a key.');
+// Settings 2.0 cannot apply are shown, and only the typed confirmation continues without them.
+$lossy = ['report' => ['unsupported' => array_map(static fn(int $n): string => "item $n", range(1, 8))]];
+$shown = [];
+$confirming = new UsbSettingsFlow($flowScan, $settings, static function (string $p) use (&$shown, &$answers): ?string { $shown[] = $p; return array_shift($answers); }, $askHidden, $choose);
+$answers = ['', '', 'CONTINUE'];
+checkUsb($confirming->acceptUnsupported($lossy['report']) && count($shown) === 3 && str_contains($shown[0], '- item 1') && str_contains($shown[1], '- item 8'), 'Every item is shown before confirming.');
+$answers = ['', '', 'yes'];
+checkUsb(!$confirming->acceptUnsupported($lossy['report']), 'Anything else changes nothing.');
+$answers = [null];
+checkUsb(!$confirming->acceptUnsupported($lossy['report']), 'Cancel changes nothing.');
 // No key, an unsupported key, two keys.
 checkUsb(str_contains($makeFlow(FlowKey::key([]))->run(), 'No USB key found'), 'No key inserted.');
 $answers = [];

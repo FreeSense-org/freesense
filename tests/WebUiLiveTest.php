@@ -29,7 +29,9 @@ try {
 		. '<lan_webui><mode>enabled</mode></lan_webui></freesense>');
 	$endpoint = WebUiLiveEndpoint::fromDocument($store->document());
 	liveCheck($endpoint !== null && $endpoint->liveListener() === ['192.0.2.1', 443], 'The enabled WebUI is a live listener.');
-	liveCheck($endpoint->allowsClient('192.0.2.30') && !$endpoint->allowsClient('198.51.100.7') && !$endpoint->allowsClient('192.0.2.1'), 'LAN clients only.');
+	// The packet filter decides which networks reach the listener, as for the pages (1.2).
+liveCheck($endpoint->allowsClient('192.0.2.30') && $endpoint->allowsClient('198.51.100.7') && !$endpoint->allowsClient('192.0.2.1')
+	&& !$endpoint->allowsClient('127.0.0.1'), 'Any client the firewall passes, never the appliance itself.');
 	$permit = static function (callable $operation) use ($store): mixed {
 		$doc = $store->document();
 		return $operation($doc, WebUiLiveEndpoint::fromDocument($doc) ?? throw new DomainException('Off.'), null);
@@ -51,7 +53,7 @@ try {
 	$poll = static fn(): array => $live->control(['op' => 'sample', 'handles' => [$handle], 'ready' => [$handle], 'types' => ['interfaces']]);
 	liveCheck($poll()['samples'] === ['interfaces' => [['name' => 'lan']]], 'No interface sample on the WebUI stream.');
 	liveCheck($ticket("fsk_{$id}_" . str_repeat('A', 43))->packet()['status'] === 401, 'A wrong secret got a ticket.');
-	liveCheck($ticket("fsk_{$id}_$secret", '198.51.100.7')->packet()['status'] === 403, 'A client outside the LAN got a ticket.');
+	liveCheck($ticket("fsk_{$id}_$secret", '127.0.0.1')->packet()['status'] === 403, 'A loopback client got a ticket.');
 	$store->editDocument(static function (DOMDocument $doc): void {
 		$node = (new DOMXPath($doc))->query('/freesense/system/user/priv[.="page-status-interfaces"]')->item(0);
 		$node->textContent = 'page-unrelated';

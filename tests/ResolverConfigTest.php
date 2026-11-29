@@ -16,6 +16,38 @@ $rr = '<hosts><host>Appliance</host><domain>Example.Test</domain><ip>203.0.113.5
 $active = '<enable/><active_interface>lo0,lan</active_interface>';
 $config = $compile("<unbound>$active$rr</unbound>");
 $text = $config->render('/var/run/freesense-resolver');
+// DNS rebinding protection: on by default with domain overrides excepted, off with "Disable DNS Rebinding Checks".
+$override = '<domainoverrides><domain>corp.example</domain><ip>192.0.2.6</ip></domainoverrides>';
+$guarded = $compile("<unbound><enable/>$override</unbound>")->render('/var/run/freesense-resolver');
+foreach (['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16', '127.0.0.0/8', '::ffff:c0a8:0/112', 'fd00::/8', 'fe80::/10'] as $range) {
+	if (!str_contains($guarded, "  private-address: $range\n")) {
+		throw new RuntimeException("DNS rebinding protection misses $range.");
+	}
+}
+if (!str_contains($guarded, "  private-domain: \"corp.example.\"\n") || substr_count($guarded, 'private-domain:') !== 1
+	|| strpos($guarded, 'private-address:') > strpos($guarded, 'forward-zone:')) {
+	throw new RuntimeException('A domain override must be excepted from DNS rebinding protection.');
+}
+$unguarded = $compile("<system><webgui><nodnsrebindcheck/></webgui></system><unbound><enable/>$override</unbound>")->render('/var/run/freesense-resolver');
+if (str_contains($unguarded, 'private-address') || str_contains($unguarded, 'private-domain')) {
+	throw new RuntimeException('Disable DNS Rebinding Checks is not honoured.');
+}
+// Messages reach the system log as "unbound"; Log Level sets the verbosity and defaults to 1.
+if (!str_contains($text, "  use-syslog: yes\n  log-identity: \"unbound\"\n") || str_contains($text, 'logfile') || !str_contains($text, "  verbosity: 1\n")
+	|| !str_contains($compile('<unbound><enable/><log_verbosity>3</log_verbosity></unbound>')->render('/var/run/freesense-resolver'), "  verbosity: 3\n")) {
+	throw new RuntimeException('The resolver log settings are not applied.');
+}
+$local = dirname(__DIR__) . '/src/usr/local/etc/';
+if (!str_contains((string)file_get_contents($local . 'syslog.d/freesense-resolver.conf'), "!unbound\n*.*\t/var/log/resolver.log\n!*\n")
+	|| !str_contains((string)file_get_contents($local . 'newsyslog.conf.d/freesense-resolver.conf'), '/var/log/resolver.log')) {
+	throw new RuntimeException('The resolver log has no destination or rotation.');
+}
+$levels = ConfigurationDocument::parse('<freesense format="2.0"><unbound><enable/><log_verbosity>2</log_verbosity></unbound></freesense>');
+$saved = \FreeSense\Dns\ResolverOptions::snapshot($levels);
+if ($saved['log_verbosity'] !== '2' || \FreeSense\Dns\ResolverOptions::replace($levels, ['revision' => $saved['revision'], 'log_verbosity' => '1'])['log_verbosity'] !== '1'
+	|| str_contains($levels->saveXML(), 'log_verbosity')) {
+	throw new RuntimeException('Log Level does not round-trip in the pinned element.');
+}
 foreach (['interface: 127.0.0.1', 'interface: 192.0.2.1', 'access-control: 192.0.2.0/24 allow',
 	'access-control: 0.0.0.0/0 refuse', 'local-data: "appliance.example.test. A 203.0.113.5"',
 	'local-data-ptr: "203.0.113.5 appliance.example.test."'] as $line) {

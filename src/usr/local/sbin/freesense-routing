@@ -10,6 +10,7 @@ use FreeSense\Firewall\Activation\PolicyActivation;
 use FreeSense\Network\Routing\IpForwarding;
 use FreeSense\Network\Routing\Ipv4Router;
 use FreeSense\Network\Diagnostics\SnapshotCollector;
+use FreeSense\Network\VirtualIp\VirtualIpService;
 use FreeSense\Network\Interfaces\WanAddressWait;
 use FreeSense\Network\Interfaces\WanLeaseObserver;
 use FreeSense\System\LocalAdministrator;
@@ -33,6 +34,17 @@ try {
 			$store = new ConfigurationStore($directory);
 			$guard = BootGuard::forStore($store)->ensure();
 			echo $guard['message'], "\n";
+			// CARP follows the firewall: addresses boot left off go on now; behind the fail-closed fallback they leave.
+			$carp = new VirtualIpService($store);
+			$blocked = $guard['state'] === 'fallback' || $guard['state'] === 'failed';
+			try {
+				$store->withLockedDocument(static function (DOMDocument $doc) use ($carp, $blocked): void {
+					if ($blocked) $carp->withdrawCarp();
+					elseif ($carp->resume($doc)) echo "CARP virtual IP addresses configured.\n";
+				});
+			} catch (Throwable $failure) {
+				fwrite(STDERR, 'CARP virtual IP startup failed: ' . $failure->getMessage() . "\n");
+			}
 			if ($guard['state'] === 'rebuilt' && DefaultPolicy::hasWan($store->document())) {
 				$digest = (new Ipv4Router(PolicyActivation::forStore($store), $switch))->start();
 				echo "Confirmed firewall generation $digest. IPv4 forwarding enabled.\n";

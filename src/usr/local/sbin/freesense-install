@@ -117,13 +117,17 @@ if ($command === 'menu' || $command === 'guided') {
 		}
 	}
 	$terminal ??= new ConsoleTerminal();
-	$install = static function (?string $restoreXml = null) use ($terminal, $options): bool {
+	$install = static function (?array $restore = null) use ($terminal, $options): bool {
 		$probe = new HostProbe();
 		$installation = null;
 		try {
-			$answers = (new GuidedInstaller($terminal, $probe, $options['repository'], $restoreXml))->run();
+			$answers = (new GuidedInstaller($terminal, $probe, $options['repository'], $restore['xml'] ?? null))->run();
 			if ($answers === null) {
 				return false;
+			}
+			// A converted 1.2 file is kept on the new system: the disk or key it came from may be gone afterwards.
+			if (($restore['original'] ?? null) !== null) {
+				$answers['restore_original'] = $restore['original'];
 			}
 			if ($options['fingerprint'] !== null) {
 				$answers['fingerprint'] = $options['fingerprint'];
@@ -171,7 +175,7 @@ if ($command === 'menu' || $command === 'guided') {
 	};
 	// A saved settings file on a USB key (made by Export in the installed console, or a 1.2 config.xml) answers the identity,
 	// network, web interface and account questions of a new installation.
-	$saved = static function () use ($terminal): ?string {
+	$saved = static function () use ($terminal): ?array {
 		$flow = new UsbSettingsFlow(new UsbKey(), new UsbSettings(new UsbKey(), null, '', static fn(): int => time()),
 			static fn(string $prompt): ?string => $terminal->ask($prompt), static fn(string $prompt): ?string => $terminal->askHidden($prompt),
 			static fn(string $title, array $options): ?string => $terminal->choose($title, $options));
@@ -181,10 +185,10 @@ if ($command === 'menu' || $command === 'guided') {
 			$terminal->choose('Saved settings', ['back' => 'Back to the menu']);
 			return null;
 		}
-		return $terminal->choose('Saved settings', ['go' => 'Install with these settings', 'back' => 'Back to the menu'], 'go') === 'go' ? $loaded['xml'] : null;
+		return $terminal->choose('Saved settings', ['go' => 'Install with these settings', 'back' => 'Back to the menu'], 'go') === 'go' ? $loaded : null;
 	};
 	// The disks of an earlier FreeSense, pfSense or OPNsense installation can hold a configuration to start from.
-	$recover = static function () use ($terminal): ?string {
+	$recover = static function () use ($terminal): ?array {
 		$terminal->say('Looking at the disks for earlier installations. Nothing is changed.');
 		$found = (new ConfigRecovery())->scan();
 		if ($found === []) {
@@ -209,9 +213,16 @@ if ($command === 'menu' || $command === 'guided') {
 			$terminal->choose('Recover settings', ['back' => 'Back to the menu']);
 			return null;
 		}
-		$terminal->say($candidate['note'] . "\n" . 'Settings found: ' . implode(', ', array_map('strval', $loaded['report']['imported']))
-			. (($loaded['report']['unsupported'] ?? []) === [] ? '' : "\n" . 'Not imported: ' . implode(', ', array_map('strval', $loaded['report']['unsupported']))));
-		return $terminal->choose('Recover settings', ['go' => 'Install with these settings', 'back' => 'Back to the menu'], 'go') === 'go' ? $loaded['xml'] : null;
+		$confirm = new UsbSettingsFlow(new UsbKey(), new UsbSettings(new UsbKey(), null, '', static fn(): int => time()),
+			static fn(string $prompt): ?string => $terminal->ask($prompt), static fn(string $prompt): ?string => $terminal->askHidden($prompt),
+			static fn(string $title, array $options): ?string => $terminal->choose($title, $options));
+		if (!$confirm->acceptUnsupported($loaded['report'])) {
+			$terminal->say('Nothing was changed.');
+			$terminal->choose('Recover settings', ['back' => 'Back to the menu']);
+			return null;
+		}
+		$terminal->say($candidate['note'] . "\n" . 'Settings found: ' . implode(', ', array_map('strval', $loaded['report']['imported'])));
+		return $terminal->choose('Recover settings', ['go' => 'Install with these settings', 'back' => 'Back to the menu'], 'go') === 'go' ? $loaded : null;
 	};
 	try {
 		if ($command === 'guided') {

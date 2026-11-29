@@ -30,6 +30,7 @@ final class TabGroups {
 			$group('system-usermanager', 'User Manager', [
 				$path('Users', '/system/user-manager', 'userManager'), $path('Groups', '/system/user-manager/groups', 'groupManager'), $page('Settings', 'system-usermanager-settings'),
 				$path('Change password', '/system/user-manager/password', 'ownPassword'), $page('Authentication Servers', 'system-authservers'),
+				$page('Two-Factor', 'system-two-factor'),
 			]),
 			$group('system-certificates', 'Certificates', [
 				$page('Authorities', 'system-certificate-authorities'), $page('Certificates', 'system-certificate-list'),
@@ -50,11 +51,11 @@ final class TabGroups {
 				$page('Interface Assignments', 'interface-assignments', ['related' => ['/interfaces', '/interfaces/ipv6']]),
 				$path('NIC Settings', '/interfaces/nic-settings', 'nicSettings', ['related' => ['/interfaces/nic-settings/profile']]),
 				$path('Interface Groups', '/interfaces/groups', 'interfaceGroups'),
-				$todo('VLANs'), $todo('Bridges'), $todo('LAGGs'), $todo('Wireless'), $todo('QinQs'),
-					$page('PPPs', 'interfaces-ppps', ['icon' => 'fa-phone']), $todo('GREs'), $todo('GIFs'), $todo('VXLANs'),
+				$page('VLANs', 'interfaces-vlans'), $page('Bridges', 'interfaces-bridges'), $page('LAGGs', 'interfaces-laggs'), $todo('Wireless'), $page('QinQs', 'interfaces-qinqs'),
+					$page('PPPs', 'interfaces-ppps', ['icon' => 'fa-phone']), $page('GREs', 'interfaces-gres'), $page('GIFs', 'interfaces-gifs'), $page('VXLANs', 'interfaces-vxlans'),
 			]),
 			$group('firewall-aliases', 'Aliases', [
-				$path('IP', '/firewall/aliases', 'aliases'), $path('Ports', '/firewall/aliases/ports', 'aliases'), $todo('URLs'), $todo('All'),
+				$path('IP', '/firewall/aliases', 'aliases'), $path('Ports', '/firewall/aliases/ports', 'aliases'), $path('URLs', '/firewall/aliases/urls', 'aliases'), $todo('All'),
 			]),
 			$group('firewall-nat', 'NAT', [
 				$path('Port Forward', '/firewall/nat/port-forwards', 'portForwards'), $path('1:1', '/firewall/nat/one-to-one', 'oneToOne'),
@@ -65,6 +66,7 @@ final class TabGroups {
 				['generated' => 'rules', 'grant' => 'firewall', 'template' => '/firewall?if={id}']),
 			$group('diagnostics-backup', 'Backup & Restore', [
 				$todo('Backup & Restore'), $path('Configuration History', '/diagnostics/configuration-history', 'configurationHistory'), $todo('Remote Backup'),
+				$path('Import 1.2', '/diagnostics/backup/import', 'configurationImport'),
 			]),
 			$group('diagnostics-states', 'States', [
 				$path('States', '/diagnostics/states', 'states'), $path('Source Tracking', '/diagnostics/states/sources', 'sourceTracking'),

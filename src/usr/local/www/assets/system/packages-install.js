@@ -41,7 +41,11 @@ function review(ctx, data, operations) {
 		bar.append(actionForm({descriptor: operations.startPackageOperation, command: 'startPackageOperation', text: true,
 			computed: {operation: () => item.operation, name: () => item.name, repository: () => item.repository ?? ''},
 			label: operationLabel(item.operation), kind: item.operation === 'remove' ? 'danger' : 'secondary', confirmation: text, api, signal,
-			done: () => ctx.navigate(installPath, message('The package operation started.'))}));
+			done: () => {
+				// navigate() keeps the address when only the query differs, and the query is what shows the review.
+				history.replaceState(null, '', installPath);
+				return ctx.navigate(installPath, message('The package operation started.'));
+			}}));
 	}
 	content.append(bar);
 }

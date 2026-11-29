@@ -6,11 +6,19 @@ namespace FreeSense\Auth\Accounts;
 use Closure;
 use DOMDocument;
 use DomainException;
+use FreeSense\Auth\TwoFactor\TwoFactorAccounts;
+use FreeSense\Auth\TwoFactor\TwoFactorAdministration;
+use FreeSense\Auth\TwoFactor\TwoFactorState;
+use FreeSense\Auth\SessionKeys;
+use FreeSense\Config\ConfigurationDocument;
+use FreeSense\Config\ConfigurationHistory;
 use FreeSense\Config\ConfigurationStore;
+use FreeSense\System\Ssh\SshTwoFactorService;
 use FreeSense\Validation\InvalidField;
 use FreeSense\Web\UserProfiles;
 use InvalidArgumentException;
 use OutOfBoundsException;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -50,6 +58,7 @@ final readonly class AccountService implements AccountOperations {
 		private AccountExpiry $expiry = new AccountExpiry(),
 		private SshKeyRules $keys = new SshKeyRules(),
 		private ?UserCertificates $userCertificates = null,
+		private ?SshTwoFactorService $sshTwoFactor = null,
 	) {
 		$this->catalog = $catalog ?? PrivilegeCatalog::standard();
 		$this->clock = $clock ?? time(...);
@@ -65,6 +74,7 @@ final readonly class AccountService implements AccountOperations {
 		$writable = $this->writable($caller, self::USERS);
 		$now = ($this->clock)();
 		$rows = [];
+		$factors = new TwoFactorAccounts($this->store->document());
 		foreach ($accounts->users() as $user) {
 			$rows[] = [
 				'name' => $user['name'], 'fullName' => $user['fullname'] ?? $user['descr'], 'scope' => $user['scope'],
@@ -72,6 +82,7 @@ final readonly class AccountService implements AccountOperations {
 				'groups' => $this->groupNames($snapshot, $user['uid']),
 				'privilegeCount' => count($snapshot->userPrivileges($this->plain($user))),
 				'apiKeys' => $accounts->apiKeys($user['name']),
+				'twoFactor' => ['enrolled' => $factors->enrolled($user['name']), 'required' => $factors->required($user['name'])],
 				'canEdit' => $writable && $guard->manageUserRefusal($caller, $user['name']) === null,
 				'canDelete' => $writable && $guard->deleteUserRefusal($caller, $user['name']) === null,
 			];
@@ -87,6 +98,7 @@ final readonly class AccountService implements AccountOperations {
 		$snapshot = $accounts->snapshot();
 		$guard = new AccountGuard($snapshot);
 		$writable = $this->writable($caller, self::USERS);
+		$factors = new TwoFactorAccounts($this->store->document());
 		$privileges = [];
 		foreach ($user['priv'] as $id) {
 			$privileges[] = $this->catalog->describe($id) + ['source' => 'direct'];
@@ -108,6 +120,9 @@ final readonly class AccountService implements AccountOperations {
 			'certificates' => $user['certs'] === [] ? [] : $this->certs()->rows($this->store->document(), $user['certs'], ($this->clock)()),
 			'certificateAuthorities' => $writable ? $this->certs()->authorities($this->store->document()) : [],
 			'apiKeys' => $accounts->apiKeys($user['name']), 'self' => $caller->name === $user['name'],
+			'twoFactor' => ['enrolled' => $factors->enrolled($user['name']), 'required' => $factors->required($user['name']),
+				'marked' => $factors->marked('user', $user['name']), 'requiredBy' => $factors->requiringGroups($user['name']),
+				'recoveryRemaining' => $factors->recoveryRemaining($user['name']), 'revision' => TwoFactorAdministration::revision($this->store->document())],
 			'canEdit' => $writable && $guard->manageUserRefusal($caller, $user['name']) === null,
 			'canDelete' => $writable && $guard->deleteUserRefusal($caller, $user['name']) === null,
 		];
@@ -222,6 +237,7 @@ final readonly class AccountService implements AccountOperations {
 			$profile = [$was === null ? null : UserProfiles::owner($was, $snapshot->user($was)['uid'] ?: null), UserProfiles::owner($name, $uid !== '' ? $uid : null)];
 			return ($was === null ? 'Created' : 'Saved') . " user {$name}.";
 		});
+		if ($existing !== '' && $existing !== $name) (new TwoFactorState($this->store->directory))->forget($existing);
 		// The profile record follows the account: created with it and kept through a rename.
 		[$from, $to] = $profile;
 		try {
@@ -287,6 +303,8 @@ final readonly class AccountService implements AccountOperations {
 			return count($names) === 1 ? "Deleted user {$names[0]}." : 'Deleted ' . count($names) . ' users.';
 		});
 		foreach ($owners as $owner) UserProfiles::remove($this->store->directory, $owner);
+		$state = new TwoFactorState($this->store->directory);
+		foreach ($names as $name) $state->forget($name);
 		return $result;
 	}
 
@@ -302,7 +320,7 @@ final readonly class AccountService implements AccountOperations {
 		}
 		$description = self::text($input, 'description', 255, true);
 		$members = self::list($input, 'members', 5000);
-		return $this->transact(function (AccountDocument $accounts) use ($caller, $revision, $existing, $name, $scope, $description, $members): string {
+		return $this->transact(function (AccountDocument $accounts, DOMDocument $document) use ($caller, $revision, $existing, $name, $scope, $description, $members): string {
 			self::requireRevision($accounts, $revision);
 			$snapshot = $accounts->snapshot();
 			$was = $existing === '' ? null : $existing;
@@ -329,6 +347,11 @@ final readonly class AccountService implements AccountOperations {
 				throw new InvalidField('members', 'A remote group has no local members.');
 			}
 			$this->refuse((new AccountGuard($snapshot))->saveGroupRefusal($caller, $was, $name, $uids));
+			// Joining or leaving a group that requires two-factor authentication changes how that user signs in.
+			if ($was !== null && (new TwoFactorAccounts($document))->marked('group', $was)) {
+				$moved = [...array_diff($uids, $current['members']), ...array_diff($current['members'], $uids)];
+				$this->refuse((new AccountGuard($snapshot))->reachRefusal($caller, array_values($moved)));
+			}
 			$accounts->saveGroup($was, ['name' => $name, 'description' => $description, 'scope' => $scope, 'members' => $uids]);
 			return ($was === null ? 'Created' : 'Saved') . " group {$name}.";
 		});
@@ -339,10 +362,13 @@ final readonly class AccountService implements AccountOperations {
 		self::only($input, ['revision', 'names']);
 		$revision = self::revision($input);
 		$names = self::names($input, 'names');
-		return $this->transact(function (AccountDocument $accounts) use ($caller, $revision, $names): string {
+		return $this->transact(function (AccountDocument $accounts, DOMDocument $document) use ($caller, $revision, $names): string {
 			self::requireRevision($accounts, $revision);
 			foreach ($names as $name) {
 				$this->refuse((new AccountGuard($accounts->snapshot()))->deleteGroupRefusal($caller, $name));
+				if ((new TwoFactorAccounts($document))->marked('group', $name)) {
+					$this->refuse((new AccountGuard($accounts->snapshot()))->membersRefusal($caller, $name));
+				}
 				$accounts->deleteGroup($name);
 			}
 			return count($names) === 1 ? "Deleted group {$names[0]}." : 'Deleted ' . count($names) . ' groups.';
@@ -460,15 +486,103 @@ final readonly class AccountService implements AccountOperations {
 	 * to the configuration, then calls this). Repeating it is harmless.
 	 * @return list<string> warnings
 	 */
-	public function synchronizeAccounts(): array {
-		return $this->store->withLockedDocument(function (DOMDocument $document): array {
-			[$users, $groups] = $this->osMaps(new AccountDocument($document));
-			$plan = OsPlan::between([], $users, [], $groups);
+	public function synchronizeAccounts(bool $prune = true): array {
+		return $this->store->withLockedDocument(function (DOMDocument $document) use ($prune): array {
+			[$plan, $refused] = $this->reconciliation($document, $prune);
 			if (!$plan->empty()) {
 				$this->os->apply($plan);
 			}
-			return $this->os->finalize($plan);
+			return [...$refused, ...$this->os->finalize($plan)];
 		});
+	}
+
+	/**
+	 * Replace the whole configuration (1.2 import, restore): the system accounts become exactly what the new one names, so a
+	 * removed user loses SSH and console access and an old password stops working. A failed apply saves nothing.
+	 * @param Closure(string, ConfigurationHistory): string $next the new configuration text from the current one
+	 * @param ?Closure(): void $beforeCommit what must exist once the new configuration is in place
+	 * @return list<string> warnings
+	 * @throws AccountsNotApplied
+	 */
+	public function replaceConfiguration(Closure $next, ?Closure $beforeCommit = null): array {
+		return $this->store->exchange(function (string $current, ConfigurationHistory $history, Closure $commit) use ($next, $beforeCommit): array {
+			$xml = $next($current, $history);
+			$document = ConfigurationDocument::parse($xml);
+			try {
+				[$plan, $refused] = $this->reconciliation($document);
+				if ($refused !== []) {
+					throw new RuntimeException(implode(' ', $refused));
+				}
+				$undo = $plan->empty() ? null : $this->os->apply($plan);
+			} catch (RuntimeException $error) {
+				throw new AccountsNotApplied('Nothing was changed. ' . $error->getMessage(), 0, $error);
+			}
+			try {
+				if ($beforeCommit !== null) $beforeCommit();
+				$commit($xml);
+			} catch (Throwable $error) {
+				if ($undo !== null) $undo();
+				throw $error;
+			}
+			$warnings = $this->os->finalize($plan);
+			$this->forgetSecondFactors($current, $document);
+			if (!self::hasAdministrator($document, ($this->clock)())) {
+				$warnings[] = 'No enabled administrator with a password is configured. Set one on the console (option 18).';
+			}
+			$warning = ($this->sshTwoFactor ?? SshTwoFactorService::standard())?->tryApply($document);
+			if ($warning !== null) $warnings[] = $warning;
+			return $warnings;
+		});
+	}
+
+	/** Whether somebody can sign in with a password and has every page: without that a replaced configuration locks out. */
+	public static function hasAdministrator(DOMDocument $document, int $now): bool {
+		$accounts = new AccountDocument($document);
+		$snapshot = $accounts->snapshot();
+		foreach ($accounts->users() as $user) {
+			$plain = ['name' => $user['name'], 'uid' => $user['uid'], 'scope' => $user['scope'], 'disabled' => $user['disabled'], 'priv' => $user['priv']];
+			if (str_starts_with($user['hash'], '$') && !$user['disabled'] && !(new AccountExpiry())->expired($user['expires'], $now)
+				&& ($user['uid'] === '0' || in_array(PrivilegeHolder::ALL_PAGES, $snapshot->userPrivileges($plain), true))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * The plan from the accounts the system has to those the document names. UID 0 follows the document too (without a hash
+	 * its password is switched off), unless the document has no administrator at all: then it is left alone for recovery.
+	 * @return array{0:OsPlan,1:list<string>} the plan and why entries were left out of it
+	 */
+	private function reconciliation(DOMDocument $document, bool $prune = true): array {
+		$recoverable = self::hasAdministrator($document, ($this->clock)());
+		[$users, $groups] = $this->osMaps(new AccountDocument($document), $recoverable);
+		$refused = [];
+		foreach ($users as $uid => $user) {
+			if (((string)$uid !== '0' && !AccountOs::managedUid((string)$uid)) || ($user->name !== 'root' && $this->os->foreign($user->name))) {
+				$refused[] = "The user {$user->name} (ID {$uid}) collides with a system account.";
+				unset($users[$uid]);
+			}
+		}
+		foreach ($groups as $gid => $group) {
+			if (!AccountOs::managedGid((string)$gid) || $this->os->foreign($group->name, true)) {
+				$refused[] = "The group {$group->name} (ID {$gid}) collides with a system group.";
+				unset($groups[$gid]);
+			}
+		}
+		[$present, $presentGroups] = $prune ? $this->os->inventory() : [[], []];
+		return [OsPlan::replacing($present, $users, $presentGroups, $groups, !isset($users['0'])), $refused];
+	}
+
+	/** Locks, used codes and pending secrets belong to an account, not to a name another one may get. */
+	private function forgetSecondFactors(string $previous, DOMDocument $next): void {
+		try {
+			$before = (new TwoFactorAccounts(ConfigurationDocument::parse($previous)))->users();
+		} catch (InvalidArgumentException) {
+			return;
+		}
+		$state = new TwoFactorState($this->store->directory);
+		foreach (array_diff($before, (new TwoFactorAccounts($next))->users()) as $name) $state->forget($name);
 	}
 
 	/**
@@ -500,7 +614,13 @@ final readonly class AccountService implements AccountOperations {
 			return $this->store->editDocument(function (DOMDocument $document) use ($work, &$undo, &$plan): array {
 				$accounts = new AccountDocument($document);
 				$before = $this->osMaps($accounts);
+				$factors = new TwoFactorAccounts($document);
+				$unrequired = array_keys(array_filter($factors->all(), static fn(array $user): bool => !$user['required']));
 				$message = $work($accounts, $document);
+				// A requirement a membership change just added applies to open sessions too: they sign in again and enrol.
+				foreach ($unrequired as $name) {
+					if ($factors->required((string)$name) && !$factors->enrolled((string)$name)) SessionKeys::removeOwned($document, (string)$name);
+				}
 				$after = $this->osMaps($accounts);
 				$plan = OsPlan::between($before[0], $after[0], $before[1], $after[1]);
 				if (!$plan->empty()) {
@@ -509,6 +629,9 @@ final readonly class AccountService implements AccountOperations {
 				return ['message' => $message, 'revision' => $accounts->revision()];
 			}, function (DOMDocument $document, array $result) use (&$plan): array {
 				$warnings = $plan === null ? [] : $this->os->finalize($plan);
+				// A renamed, removed or regrouped account changes who SSH asks for a code.
+				$warning = ($this->sshTwoFactor ?? SshTwoFactorService::standard())?->tryApply($document);
+				if ($warning !== null) $warnings[] = $warning;
 				return $result + ($warnings === [] ? [] : ['warnings' => $warnings]);
 			});
 		} catch (Throwable $error) {
@@ -524,12 +647,13 @@ final readonly class AccountService implements AccountOperations {
 	 * local_user_set() skipped it); so is an entry whose name or id the OS layer would refuse.
 	 * @return array{0:array<string,OsUser>,1:array<string,OsGroup>}
 	 */
-	private function osMaps(AccountDocument $accounts): array {
+	private function osMaps(AccountDocument $accounts, bool $lockAdministrator = false): array {
 		$snapshot = $accounts->snapshot();
 		$now = ($this->clock)();
 		$users = [];
 		$names = [];
 		foreach ($accounts->users() as $user) {
+			if ($lockAdministrator && $user['uid'] === '0' && $user['hash'] === '') $user['hash'] = '*';
 			if ($user['hash'] === '' || preg_match('/\A(0|[1-9][0-9]{0,9})\z/', $user['uid']) !== 1
 				|| preg_match('/\A[A-Za-z0-9._][A-Za-z0-9._-]{0,31}\z/', $user['name']) !== 1) {
 				continue;

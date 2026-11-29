@@ -62,6 +62,8 @@ final readonly class SystemRoutes implements FeatureRoutes {
 			...NotificationForm::cases(),
 			...AdminAccessForm::cases(),
 			...RestApiSettingsForm::cases(),
+			...RestApiListenerForm::cases(),
+			...RestApiLogForm::cases(),
 			...MiscSettingsForm::cases(),
 			...CrashReporterForm::cases(),
 			...NoticeForm::cases(),

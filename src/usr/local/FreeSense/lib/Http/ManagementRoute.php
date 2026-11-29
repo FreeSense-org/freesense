@@ -128,6 +128,10 @@ enum ManagementRoute {
 	case IssueKeyScript;
 	case Appearance;
 	case Profile;
+	case TwoFactorAccount;
+	case TwoFactorAccountScript;
+	case TwoFactorEnrolmentScript;
+	case QrCodeScript;
 	case Identity;
 	case Interfaces;
 	case InterfaceDetail;
@@ -136,6 +140,9 @@ enum ManagementRoute {
 	case FirewallAliases;
 	case FirewallPortAliases;
 	case AliasScript;
+	case FirewallUrlAliases;
+	case UrlAliasScript;
+	case ConfigurationImportScript;
 	case PortForwards;
 	case OutboundNat;
 	case DnsForwarders;
@@ -181,6 +188,7 @@ enum ManagementRoute {
 	case NicSettingsAdapter;
 	case NicSettingsProfile;
 	case NicSettingsScript;
+	case InterfaceDevicesScript;
 	case NicSettingsStyles;
 	case InterfaceIpv6Script;
 	case AccountUsers;

@@ -86,7 +86,7 @@ try {
 	$encode = static fn(array $rules): string => json_encode($rules, JSON_THROW_ON_ERROR);
 	$ordered = $encode([$exception, $subnetBlock, $dnsHost]);
 	expectPreview($directory, '[]', $deny, 'empty policy');
-	expectPreview($directory, str_repeat(' ', 65534) . '[]', $deny, 'policy at the 64 KiB boundary');
+	expectPreview($directory, str_repeat(' ', 1048574) . '[]', $deny, 'policy at the 1 MiB boundary');
 	expectPreview($directory, $ordered, $deny . $pass . $block . $host . $forward, 'narrow exception before broader block');
 	expectPreview($directory, $ordered, $deny . $pass . $block . $host . $forward, 'repeated preview');
 	$rejected = 'untrusted-destination.invalid';
@@ -94,7 +94,7 @@ try {
 		null, 'invalid second destination', 'Rule 2 destination');
 	checkPreview(!str_contains($error, $rejected), 'Preview echoed the rejected destination');
 	expectPreview($directory, $encode([$subnetBlock, $exception]), $deny . $block . $pass . $forward, 'reversed first match');
-	expectPreview($directory, $encode(array_fill(0, 128, $subnetBlock)), $deny . str_repeat($block, 128), '128 rules');
+	expectPreview($directory, $encode(array_fill(0, 1000, $subnetBlock)), $deny . str_repeat($block, 1000), '1000 rules');
 	$allNetworks = ['action' => 'block', 'source' => '0.0.0.0/0', 'destination' => '203.0.113.21/32'];
 	expectPreview($directory, $encode([$allNetworks]), $deny . "block drop in quick on em0 inet from 0.0.0.0/0 to 203.0.113.21/32\n",
 		'canonical zero-prefix and host-prefix networks');
@@ -133,8 +133,8 @@ JSON;
 		'malformed prefix' => $encode([array_replace($exception, ['destination' => '198.51.100.0/33'])]),
 		'IPv6 destination' => $encode([array_replace($exception, ['destination' => '2001:db8::1'])]),
 		'bad later rule' => $encode([$exception, $subnetBlock, array_replace($dnsHost, ['source' => 'example.invalid'])]),
-		'129 rules' => $encode(array_fill(0, 129, $subnetBlock)),
-		'input over 64 KiB' => str_repeat(' ', 65535) . '[]',
+		'1001 rules' => $encode(array_fill(0, 1001, $subnetBlock)),
+		'input over 1 MiB' => str_repeat(' ', 1048575) . '[]',
 	] as $label => $bad) {
 		expectPreview($directory, $bad, null, $label);
 	}

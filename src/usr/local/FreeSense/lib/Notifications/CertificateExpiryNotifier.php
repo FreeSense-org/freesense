@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace FreeSense\Notifications;
 
 /**
- * The daily certificate expiry notice, ready for the Certificates capability to call from its cron entry. A certificate is
+ * The daily certificate expiry notice (`freesense-notice certificates`, from cron). A certificate is
  * announced when it has fewer days left than the smaller of the configured threshold and a third of its lifetime minus a day
  * (as in the pinned release), so a short-lived certificate is not announced from the day it is issued.
  */

@@ -10,7 +10,7 @@ use RuntimeException;
 
 /* Private, durable PF generations. Callers hold the ConfigurationStore lock. */
 final class ActivationJournal {
-	private const int MAX_BYTES = 1048576;
+	private const int MAX_BYTES = 33554432;
 	private readonly string $path;
 	private ?string $validatedBytes = null;
 	private array $validatedState = [];
@@ -50,7 +50,7 @@ final class ActivationJournal {
 		}
 		if ($state['pending'] !== null) {
 			$pending = $state['pending'];
-			if (!is_array($pending) || !in_array($pending['operation'] ?? null, ['apply', 'rollback', 'restore', 'withdraw', 'reopen','reroute','resolve'], true)) {
+			if (!is_array($pending) || !in_array($pending['operation'] ?? null, ['apply', 'rollback', 'restore', 'withdraw', 'reopen','reroute','resolve','carp'], true)) {
 				throw new RuntimeException('Invalid pending firewall operation.');
 			}
 			self::validateNative($pending['before'] ?? null, $state['format']);
@@ -74,6 +74,14 @@ final class ActivationJournal {
 					|| $beforeCandidate->ruleRevision !== $afterCandidate->ruleRevision || $beforeCandidate->natRevision !== $afterCandidate->natRevision
 					|| ($target['withdrawn'] ?? false) !== (($closing || ($current['withdrawn'] ?? false)))) {
 					throw new RuntimeException('A hostname refresh must preserve the previously approved firewall and exact DNS names.');
+				}
+			}
+			if ($pending['operation'] === 'carp') {
+				$beforeCandidate = $current['candidate'] ?? null;
+				$afterCandidate = $target['candidate'];
+				if ($beforeCandidate === null || !$afterCandidate->permitsCarp() || $beforeCandidate->withCarpPermit()->input() !== $afterCandidate->input()
+					|| $beforeCandidate->ruleRevision !== $afterCandidate->ruleRevision || $beforeCandidate->natRevision !== $afterCandidate->natRevision) {
+					throw new RuntimeException('A CARP admission may only add the CARP pass to the previously confirmed firewall.');
 				}
 			}
 			if ($pending['operation'] === 'reroute') {

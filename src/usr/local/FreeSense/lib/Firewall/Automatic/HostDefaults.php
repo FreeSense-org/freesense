@@ -7,6 +7,7 @@ use FreeSense\Firewall\Activation\PolicyPreview;
 use FreeSense\Firewall\IngressLinks;
 use DOMDocument;
 use DOMXPath;
+use FreeSense\Network\VirtualIp\CarpStatus;
 use FreeSense\Dhcp\Dhcp6Settings;
 use FreeSense\Dhcp\RelaySettings;
 use FreeSense\Network\Interfaces\InterfaceBinding;
@@ -35,7 +36,7 @@ use Throwable;
  *   prefixes, and a DHCPv6 address is a /128, so global neighbors were never resolved;
  * - "allow access to DHCPv6 server" (1.2) on every interface that serves or relays DHCPv6: the client messages to the
  *   link-local and multicast addresses, which no other rule passes (Kea and dhcrelay6 use ordinary sockets);
- * - non-quick passes at the end, so any later decision still wins: everything the firewall host itself sends (from its own
+ * - non-quick passes before the user rules, as in 1.2, so any later decision (a floating block too) wins: everything the firewall host itself sends (from its own
  *   addresses, IPv6 too while allowed), and, per interface with a reviewed gateway, the same traffic sourced from that
  *   interface's address routed to its gateway (multi-WAN: replies and own traffic leave on the matching uplink).
  *
@@ -50,7 +51,8 @@ final readonly class HostDefaults {
 	 * $input */
 	private function __construct(public array $input) {}
 
-	public static function fromDocument(DOMDocument $doc): self {
+	/** @param ?callable(): bool $vhidLive whether the running system has a CARP VHID configured */
+	public static function fromDocument(DOMDocument $doc, ?callable $vhidLive = null): self {
 		$path = new DOMXPath($doc);
 		$ipv6 = Ipv6Blocking::fromDocument($doc) === null;
 		$routes = [];
@@ -104,7 +106,24 @@ final readonly class HostDefaults {
 		} catch (Throwable) {
 			$icmp6 = false;
 		}
-		return self::fromInput($icmp6 ? $input + ['icmp6' => true] : $input);
+		if ($icmp6) {
+			$input['icmp6'] = true;
+		}
+		// Only present with a CARP virtual IP, so other generations keep their journal form. A VHID that is still
+		// configured keeps it after its address left the saved list: without the pass both nodes become master.
+		if ($path->query('/*/virtualip/vip[mode="carp"]')->length > 0 || ($vhidLive ?? (new CarpStatus())->configured(...))()) {
+			$input['carp'] = true;
+		}
+		// VXLAN "Firewall Rule": the outer traffic of those tunnels.
+		try {
+			$vxlan = \FreeSense\Network\Devices\VxlanKind::permits($doc);
+		} catch (Throwable) {
+			$vxlan = [];
+		}
+		if ($vxlan !== []) {
+			$input['vxlan'] = $vxlan;
+		}
+		return self::fromInput($input);
 	}
 
 	/** @return list<string> devices with an enabled DHCPv6 server or DHCPv6 relay */
@@ -125,7 +144,19 @@ final readonly class HostDefaults {
 
 	public static function fromInput(mixed $input): self {
 		$keys = ['apipa', 'ipv6', 'routes', 'antispoof', 'bypass', 'bogons'];
-		if (!is_array($input) || !in_array(array_keys($input), [$keys, [...$keys, 'dhcp6'], [...$keys, 'icmp6'], [...$keys, 'dhcp6', 'icmp6']], true)
+		$optional = ['dhcp6', 'icmp6', 'carp', 'vxlan'];
+		foreach (is_array($input) && array_key_exists('vxlan', $input) ? (array)$input['vxlan'] : [] as $permit) {
+			if (!is_array($permit) || array_keys($permit) !== ['device', 'family', 'from', 'to', 'port'] || !is_string($permit['device'])
+				|| !InterfaceBinding::validDevice($permit['device']) || preg_match(self::NAME, $permit['device']) !== 1
+				|| !in_array($permit['family'], ['inet', 'inet6'], true) || !is_int($permit['port']) || $permit['port'] < 1 || $permit['port'] > 65535
+				|| ($permit['from'] !== 'any' && filter_var($permit['from'], FILTER_VALIDATE_IP) === false)
+				|| ($permit['to'] !== "({$permit['device']})" && filter_var($permit['to'], FILTER_VALIDATE_IP) === false)) {
+				throw new InvalidArgumentException('Invalid VXLAN permit.');
+			}
+		}
+		if (!is_array($input) || array_slice(array_keys($input), 0, count($keys)) !== $keys
+			|| array_slice(array_keys($input), count($keys)) !== array_values(array_intersect($optional, array_keys($input)))
+			|| (array_key_exists('carp', $input) && $input['carp'] !== true)
 			|| (array_key_exists('icmp6', $input) && $input['icmp6'] !== true) || !is_bool($input['apipa']) || !is_bool($input['ipv6'])
 			|| !is_array($input['routes']) || !array_is_list($input['routes']) || count($input['routes']) > 64
 			|| !is_array($input['antispoof']) || !array_is_list($input['antispoof']) || count($input['antispoof']) > 64
@@ -159,6 +190,17 @@ final readonly class HostDefaults {
 		return new self($input);
 	}
 
+	/** The same approved rules plus the CARP operation pair, in the optional key order generations are journaled with. */
+	public function withCarp(): self {
+		if ($this->input['carp'] ?? false) return $this;
+		$input = $this->input;
+		$vxlan = $input['vxlan'] ?? null;
+		unset($input['vxlan']);
+		$input['carp'] = true;
+		if ($vxlan !== null) $input['vxlan'] = $vxlan;
+		return self::fromInput($input);
+	}
+
 	/** The quick blocks that follow the loopback pass. */
 	public function blocks(DefaultRuleLogging $logging): string {
 		$log = $logging->block ? ' log' : '';
@@ -187,6 +229,14 @@ final readonly class HostDefaults {
 			}
 		}
 		$pass = $logging->passModifier();
+		// 1.2 "CARP operation": never accept our own advertisements back, and pass the peer's without state.
+		if ($this->input['carp'] ?? false) {
+			$lines[] = "block drop in$log quick proto carp from (self) to any label \"fs:carp\"";
+			$lines[] = "pass$pass quick proto carp all no state label \"fs:carp\"";
+		}
+		foreach ($this->input['vxlan'] ?? [] as $permit) {
+			$lines[] = "pass in$pass quick on {$permit['device']} {$permit['family']} proto udp from {$permit['from']} to {$permit['to']} port = {$permit['port']} keep state label \"fs:vxlan\"";
+		}
 		if ($this->input['icmp6'] ?? false) {
 			foreach (['unreach', 'toobig', 'neighbrsol', 'neighbradv'] as $type) {
 				$lines[] = "pass$pass quick inet6 proto ipv6-icmp from any to any icmp6-type $type keep state label \"fs:icmp6\"";
@@ -207,7 +257,7 @@ final readonly class HostDefaults {
 		return implode("\n", $lines) . "\n";
 	}
 
-	/** The non-quick passes for the firewall host's own traffic (appended after every other rule). */
+	/** The non-quick passes for the firewall host's own traffic. They precede the user rules (1.2 order), which override them. */
 	public function passes(DefaultRuleLogging $logging): string {
 		$log = $logging->passModifier();
 		$lines = [];

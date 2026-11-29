@@ -173,6 +173,12 @@ enum PppForm: string implements SystemCommand {
 		} catch (\Throwable) {
 			$network = [];
 		}
+		// VLANs, QinQs and LAGGs (their names carry dots) are ports too, as 1.2 offered them for PPPoE.
+		foreach (array_keys(\FreeSense\Network\Devices\DeviceCatalog::configured($doc)) as $name) {
+			if (preg_match('/\A(?:bridge|gif|gre)[0-9]/', (string)$name) !== 1) {
+				$network[] = (string)$name;
+			}
+		}
 		// Ports named by assigned interfaces stay selectable while they are absent (a removed NIC, a VM without its card).
 		foreach ((new \DOMXPath($doc))->query('/freesense/interfaces/*/if') as $node) {
 			$name = trim($node->textContent);

@@ -92,6 +92,52 @@ final readonly class PackageCatalog {
 	}
 
 	/**
+	 * The dependencies that removing a package would leave behind: installed only as a dependency, from the same repository as
+	 * the package, and required by nothing that stays. Empty when pkg cannot say.
+	 * @return list<string>
+	 */
+	public function orphans(string $name): array {
+		$facts = $this->run(['query', '-a', '%n|%a|%R'], true);
+		$edges = $this->run(['query', '-a', '%n|%dn'], true);
+		if ($facts->exitCode !== 0 || $edges->exitCode !== 0) {
+			return [];
+		}
+		$automatic = $repository = $needs = $neededBy = [];
+		foreach (preg_split('/?
+/', trim($facts->stdout)) ?: [] as $line) {
+			$parts = explode('|', $line);
+			if (count($parts) === 3) {
+				[$automatic[$parts[0]], $repository[$parts[0]]] = [$parts[1] === '1', $parts[2]];
+			}
+		}
+		foreach (preg_split('/?
+/', trim($edges->stdout)) ?: [] as $line) {
+			$parts = explode('|', $line);
+			if (count($parts) === 2 && PackageGuard::nameValid($parts[1])) {
+				$needs[$parts[0]][] = $parts[1];
+				$neededBy[$parts[1]][] = $parts[0];
+			}
+		}
+		if (($repository[$name] ?? '') === '') {
+			return [];
+		}
+		$gone = [$name => true];
+		do {
+			$more = false;
+			foreach (array_keys($gone) as $package) {
+				foreach ($needs[$package] ?? [] as $dependency) {
+					if (!isset($gone[$dependency]) && ($automatic[$dependency] ?? false) && $repository[$dependency] === $repository[$name]
+						&& array_all($neededBy[$dependency] ?? [], static fn(string $requirer): bool => isset($gone[$requirer]))) {
+						$gone[$dependency] = $more = true;
+					}
+				}
+			}
+		} while ($more);
+		unset($gone[$name]);
+		return array_keys($gone);
+	}
+
+	/**
 	 * Every package the named repositories offer, with its state against the installed packages.
 	 * @param list<string> $repositories enabled repositories to read, already validated
 	 * @param array<string,array{version:string,status:string}> $installed name => installed version and status

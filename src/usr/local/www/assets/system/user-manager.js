@@ -3,6 +3,7 @@ import {asIconButton, badge as pill, style, button, el, errorOutput, modal} from
 import {classes, tableFrame} from '../shared/diagnostic-filters.js';
 import {RequestError, registerForm} from '../shared/commands.js';
 import {missingPrograms} from '../shared/page-parts.js';
+import {message} from '../shared/language.js';
 
 const page = '/system/user-manager';
 const base = '/api/v1' + page;
@@ -475,7 +476,7 @@ async function usersTab(context) {
 	const wrap = tableFrame();
 	const table = el('table');
 	table.setAttribute('aria-label', 'Users');
-	const headRow = headerRow(table, ['', 'Username', 'Full name', 'Status', 'Groups', visuallyHidden('Actions')]);
+	const headRow = headerRow(table, ['', 'Username', 'Full name', 'Status', 'Groups', message('Two-factor'), visuallyHidden('Actions')]);
 	const selectAll = el('input');
 	selectAll.type = 'checkbox';
 	selectAll.setAttribute('aria-label', 'Select all users on this page');
@@ -557,6 +558,7 @@ async function usersTab(context) {
 		if (user.expired) status.append(' ', badge('Expired', 'warn', 'The account expired on ' + user.expires));
 		if (user.expires) status.append(node('div', (user.expired ? 'Expired ' : 'Expires ') + user.expires, 'quiet'));
 		tr.insertCell().append((user.groups ?? []).join(', '));
+		tr.insertCell().append(factorBadge(user.twoFactor));
 		const actions = tr.insertCell();
 		const box = node('div', undefined, 'fs-actions');
 		const edit = button(user.canEdit && ops.saveAccountUser ? 'Edit' : 'View',
@@ -572,6 +574,14 @@ async function usersTab(context) {
 		asIconButton(edit, user.canEdit && ops.saveAccountUser ? 'edit' : 'info');
 		asIconButton(remove, 'delete', 'danger');
 		box.append(edit);
+		if (user.twoFactor?.enrolled && user.canEdit && ops.resetUserTwoFactor) {
+			const reset = button(message('Reset two-factor'), () => confirmReset(context, user.name, reset,
+				async receipt => { announce(receipt.message); await refresh({name: user.name, action: 'edit'}); }));
+			reset.setAttribute('aria-label', message('Reset two-factor for {name}', {name: user.name}));
+			reset.dataset.action = 'reset-two-factor';
+			asIconButton(reset, 'login-protection');
+			box.append(reset);
+		}
 		if (ops.deleteAccountUsers) box.append(remove);
 		actions.append(box);
 		return tr;
@@ -599,6 +609,54 @@ async function usersTab(context) {
 		render();
 	});
 	render();
+}
+
+// ---- Two-factor authentication ------------------------------------------------------------------------------------
+
+function factorBadge(factor) {
+	if (factor?.enrolled) return badge(message('On'), 'up', message('Two-factor authentication is set up'));
+	if (factor?.required) return badge(message('Not set up'), 'warn', message('Required: the user sets it up at the next sign-in'));
+	return badge(message('Off'), 'off');
+}
+
+function confirmReset(context, name, opener, done) {
+	confirmCommand(context, {title: message('Reset two-factor authentication'),
+		lead: message('The authenticator app and the recovery codes of this user stop working. A required user sets it up again at the next sign-in.'),
+		items: [name], descriptor: context.ops.resetUserTwoFactor, command: 'resetUserTwoFactor', body: {name}, confirmLabel: message('Reset'), opener, done});
+}
+
+/** The user editor's own panel: the state, and require or reset, each confirmed in a dialog. */
+function factorSection(context, detail, {editable, reload}) {
+	const factor = detail.twoFactor;
+	const box = section(message('Two-factor authentication'));
+	box.dataset.twoFactorUser = '';
+	const line = node('p');
+	line.append(factorBadge(factor), ' ', factor.enrolled ? message('Unused recovery codes: {n}', {n: factor.recoveryRemaining})
+		: message('The user sets it up under Account > Security.'));
+	box.append(line);
+	const groups = factor.requiredBy ?? [];
+	box.append(node('p', factor.marked ? message('Required for this user.') : groups.length
+		? message('Required by the group {names}.', {names: groups.join(', ')}) : message('Not required.'), 'quiet'));
+	if (!editable) return box;
+	const actions = node('div', undefined, 'um-factor-actions');
+	const done = async receipt => { context.announce(receipt.message); await reload(); };
+	if (context.ops.requireUserTwoFactor) {
+		const toggle = button(message(factor.marked ? 'Stop requiring' : 'Require two-factor'), () => confirmCommand(context, {
+			title: message(factor.marked ? 'Stop requiring two-factor authentication' : 'Require two-factor authentication'),
+			lead: message(factor.marked ? 'This user may turn it off again, unless a group requires it.'
+				: 'A user without it is signed out and sets it up at the next sign-in. SSH password sign-in waits until then.'),
+			items: [detail.name], descriptor: context.ops.requireUserTwoFactor, command: 'requireUserTwoFactor',
+			body: {name: detail.name, required: !factor.marked}, confirmLabel: message(factor.marked ? 'Stop requiring' : 'Require'), opener: toggle, done}));
+		toggle.dataset.action = 'require-two-factor';
+		actions.append(toggle);
+	}
+	if (factor.enrolled && context.ops.resetUserTwoFactor) {
+		const reset = button(message('Reset two-factor'), () => confirmReset(context, detail.name, reset, done), 'danger');
+		reset.dataset.action = 'reset-two-factor';
+		actions.append(reset);
+	}
+	box.append(actions);
+	return box;
 }
 
 async function groupNames(context, detail) {
@@ -832,6 +890,8 @@ function userForm(context, detail, groups, hooks) {
 	list.group.dataset.computed = 'groups';
 	membership.append(node('p', 'Every user also belongs to the all group. Choose the additional groups.', 'quiet'), list.group, errorOutput('groups'));
 	form.append(membership);
+
+	if (!creating && detail.twoFactor) form.append(factorSection(context, detail, {editable, reload: hooks.reload}));
 
 	let privileges = null;
 	if (!creating) {

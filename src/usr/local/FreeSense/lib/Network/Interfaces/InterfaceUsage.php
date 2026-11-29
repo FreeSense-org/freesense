@@ -16,8 +16,9 @@ final class InterfaceUsage {
 	/** Top-level configuration sections and the label an operator knows them by. Unlisted sections use their own name. */
 	private const array AREAS = [
 		'firewall' => 'Firewall rules', 'port_forwards' => 'Port forwards', 'one_to_one' => '1:1 NAT', 'nat' => 'Outbound NAT',
-		'virtual_ips' => 'Virtual IPs', 'static_routing' => 'Gateways and static routes', 'gateway_groups' => 'Gateway groups',
-		'interface_groups' => 'Interface groups', 'dhcpd' => 'DHCP server', 'dhcpdv6' => 'DHCPv6 server', 'unbound' => 'DNS Resolver',
+		'virtualip' => 'Virtual IPs', 'static_routing' => 'Gateways and static routes', 'gateway_groups' => 'Gateway groups',
+		'interface_groups' => 'Interface groups', 'bridges' => 'Bridges', 'gifs' => 'GIF tunnels',
+		'gres' => 'GRE tunnels', 'vxlans' => 'VXLAN tunnels', 'dhcpd' => 'DHCP server', 'dhcpdv6' => 'DHCPv6 server', 'unbound' => 'DNS Resolver',
 		'dnsmasq' => 'DNS Forwarder', 'routing6' => 'IPv6 routing', 'lan_management' => 'LAN management access',
 	];
 	/** Element and attribute names that hold an interface role or a list of roles. */
@@ -49,6 +50,14 @@ final class InterfaceUsage {
 				}
 				if (self::carries($element, $role)) {
 					$note($section->tagName);
+				}
+			}
+		}
+		// A tunnel names its parent interface `if`.
+		foreach (['gifs' => 'gif', 'gres' => 'gre', 'vxlans' => 'vxlan'] as $section => $entry) {
+			foreach ($path->query("/freesense/$section/$entry/if") as $parent) {
+				if (trim($parent->textContent) === $role) {
+					$note($section);
 				}
 			}
 		}

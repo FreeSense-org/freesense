@@ -40,11 +40,11 @@ final class GatewayStatusView {
 	public static function groups(ConfigurationStore $store,array $server,?Closure $read): ManagementResponse {
 		try {
 			return $store->withLockedDocument(static function(DOMDocument $doc) use ($store,$server,$read): ManagementResponse {
-				if (!(new \DOMXPath($doc))->evaluate('boolean(/freesense/restapi/enable)')) return ManagementResponse::error(404,'not_enabled','Management API access is disabled.');
 				$now = time();
 				$identity = ApiIdentity::authenticate($doc,$server['HTTP_AUTHORIZATION'] ?? '',$now);
 				if ($identity === null) return ManagementResponse::error(401,'unauthorized','A valid API key is required.');
-				if (!$identity->mayUseApi() || !$identity->allows(ApiPermission::GatewayGroupStatus)) {
+				if (!$identity->admitted($doc)) return ManagementResponse::error(404,'not_enabled','Management API access is disabled.');
+				if (!$identity->allows(ApiPermission::GatewayGroupStatus)) {
 					return ManagementResponse::error(403,'forbidden','The credential cannot access this resource.');
 				}
 				try {

@@ -12,7 +12,7 @@ enum RuleFamily: string {
 	case Ipv6 = 'inet6';
 
 	public function accepts(mixed $value): bool {
-		if ($value === 'any') {
+		if ($value === 'any' || InterfaceSelectors::stored($value) || InterfaceSelectors::native($value)) {
 			return true;
 		}
 		if (is_string($value) && str_starts_with($value, '@')) {

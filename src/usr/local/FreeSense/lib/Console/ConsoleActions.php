@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace FreeSense\Console;
 
 use Closure;
+use FreeSense\Auth\Accounts\AccountsNotApplied;
+use FreeSense\Auth\Accounts\ConfigurationReplacement;
+use FreeSense\Config\ConfigurationHistory;
 use FreeSense\Auth\LanManagement;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Config\FirstBootProvisioning;
@@ -37,6 +40,7 @@ final readonly class ConsoleActions {
 		private ?Closure $baseline = null,
 		/** The packet filter facts behind the INFO view. */
 		private PfFacts $facts = new SystemInfo(),
+		private ?ConfigurationReplacement $replacement = null,
 	) {
 		$this->command = $command ?? CommandOutput::read(...);
 		$this->readStates = $readStates ?? static fn(array $query): array => (new StateTable())->read(StateFilter::fromInput($query));
@@ -158,11 +162,15 @@ final readonly class ConsoleActions {
 			return 'Configuration storage is unavailable.';
 		}
 		try {
-			$store->restoreBackup($match[1]);
+			$warnings = ($this->replacement ?? ConfigurationReplacement::standard($store))->replace(
+				static fn(string $current, ConfigurationHistory $history): string => $history->select($current, $match[1]));
+		} catch (AccountsNotApplied $failure) {
+			return $failure->getMessage();
 		} catch (\Throwable) {
 			return 'Restore failed. Check the backup list and configuration history.';
 		}
-		return 'Configuration restored. Settings apply at next startup.';
+		return 'Configuration restored. Users and passwords changed now; other settings apply at next startup.'
+			. implode('', array_map(static fn(string $warning): string => "\nWARNING: " . $warning, $warnings));
 	}
 
 	private function address(string $reply): string {

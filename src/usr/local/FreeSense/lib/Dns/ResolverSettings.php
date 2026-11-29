@@ -67,6 +67,10 @@ final readonly class ResolverSettings {
 					if ($dnssec || XmlFields::text($node) !== '') throw new InvalidArgumentException('Invalid DNSSEC setting.');
 					$dnssec = true;
 					break;
+				case 'edns':
+					// "EDNS0 for the firewall's own lookups" concerns /etc/resolv.conf only (System\GeneralApply).
+					if (XmlFields::text($node) !== '') throw new InvalidArgumentException('Invalid EDNS setting.');
+					break;
 				case 'enable':
 					if ($enabled || XmlFields::text($node) !== '') {
 						throw new InvalidArgumentException('Invalid resolver enable setting.');

@@ -12,7 +12,7 @@ final class ConfigurationHistory {
 	public const int MAX_LIMIT = 100;
 	private const int MAX_ARCHIVE_BYTES = 24 * 1024 * 1024;
 	public const array NETWORK_SECTIONS = [
-		'interfaces'=>'Interfaces', 'interface_groups'=>'Interface groups', 'virtual_ips'=>'Virtual IPs',
+		'interfaces'=>'Interfaces', 'vlans'=>'VLANs', 'qinqs'=>'QinQs', 'gifs'=>'GIFs', 'gres'=>'GREs', 'vxlans'=>'VXLANs', 'bridges'=>'Bridges', 'laggs'=>'LAGGs', 'interface_groups'=>'Interface groups', 'virtualip'=>'Virtual IPs', 'virtualip_carp_maintenancemode'=>'CARP maintenance mode',
 		'static_routing'=>'Routing', 'gateway_groups'=>'Gateway Groups', 'firewall'=>'Firewall rules', 'nat'=>'NAT', 'aliases'=>'Aliases',
 		'unbound'=>'DNS Resolver', 'dhcpd'=>'DHCP',
 	];

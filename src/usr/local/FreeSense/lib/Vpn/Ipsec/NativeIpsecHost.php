@@ -11,7 +11,7 @@ use FreeSense\Network\Interfaces\InterfaceSnapshot;
  * Interface facts for the IPsec writer from the configured role bindings and a kernel interface snapshot. Addresses are
  * the first global address of the family on the bound device (else the configured static address). A phase 1 endpoint
  * may also be a virtual IP (_vip<id>: its address on its interface) or a gateway group (IpsecEndpoints). Host names resolve
- * through the system resolver. 2.0 virtual IPs have no CARP mode, so carpBackup() is false.
+ * through the system resolver. An endpoint on a CARP address is a backup while this node does not hold it.
  */
 final readonly class NativeIpsecHost implements IpsecHost {
 	/** @var array<string,string> role => device */
@@ -21,7 +21,7 @@ final readonly class NativeIpsecHost implements IpsecHost {
 	public IpsecEndpoints $endpoints;
 
 	/** @param array<string,array{gateway:string,next_hop?:string,local_address?:string}> $live gateway group name => current member (IpsecFailover) */
-	public function __construct(DOMDocument $document, private InterfaceSnapshot $snapshot, array $live = []) {
+	public function __construct(private DOMDocument $document, private InterfaceSnapshot $snapshot, array $live = []) {
 		$this->devices = InterfaceBinding::diagnosticAssignments($document);
 		$configured = [];
 		$xpath = new \DOMXPath($document);
@@ -89,7 +89,7 @@ final readonly class NativeIpsecHost implements IpsecHost {
 	}
 
 	public function carpBackup(string $interface): bool {
-		return false;
+		return (new \FreeSense\Network\VirtualIp\CarpStatus())->standby($this->document, $interface);
 	}
 
 	public function device(string $interface): string {

@@ -25,7 +25,7 @@ final class Installation {
 		$plan = $this->plan();
 		$packages = $this->packageInstaller();
 		$target = new TargetConfiguration($plan, $this->configuration->settings, $this->configuration->adminHash, $this->storage->firmware,
-			$this->configuration->console, restoreXml: $this->configuration->restoreXml);
+			$this->configuration->console, restoreXml: $this->configuration->restoreXml, restoreOriginal: $this->configuration->restoreOriginal);
 		return count($plan->prepare) + count($packages->steps()) + count($target->steps($this->root)) + count($plan->finalize) + count($plan->teardown);
 	}
 
@@ -45,7 +45,7 @@ final class Installation {
 		$this->used = $runner;
 		$packages = $this->packageInstaller();
 		$target = new TargetConfiguration($plan, $this->configuration->settings, $this->configuration->adminHash, $this->storage->firmware,
-			$this->configuration->console, restoreXml: $this->configuration->restoreXml);
+			$this->configuration->console, restoreXml: $this->configuration->restoreXml, restoreOriginal: $this->configuration->restoreOriginal);
 		try {
 			$runner->run($plan->prepare);
 			$this->repositoryFile($packages);

@@ -55,7 +55,7 @@ mkdir($temp, 0700);
 try {
 	// ---- A synthetic Development 1.2 configuration goes through the real importer ---------------------------------------------
 	$imported = ConfigurationImporter12::import((string)file_get_contents(__DIR__ . '/fixtures/legacy-1.2/general-setup-config.xml'));
-	gs($imported['report']['unsupported'] === ['widgets'], 'The importer report changed.');
+	gs($imported['report']['unsupported'] === [] && str_contains(implode(' ', $imported['report']['notes']), 'Dashboard layout'), 'The importer report changed.');
 	$gatewayId = str_repeat('ab', 16);
 	$xml = str_replace('</freesense>', '<static_routing><gateway><id>' . $gatewayId . '</id><enabled>1</enabled><name>WAN2_GW</name><role>wan</role>'
 		. '<address>198.51.100.9</address></gateway></static_routing></freesense>', $imported['xml']);

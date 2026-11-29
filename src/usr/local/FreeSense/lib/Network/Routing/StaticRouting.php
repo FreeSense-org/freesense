@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace FreeSense\Network\Routing;
 
 use FreeSense\Network\Gateways\DefaultGatewaySelection;
+use FreeSense\Network\Gateways\DynamicGateway;
 use FreeSense\Network\Gateways\GatewayGroups;
 use FreeSense\Network\Gateways\GatewayMonitorSettings;
 use FreeSense\Network\IpLiteral;
@@ -114,7 +115,8 @@ final class StaticRouting {
 		$links = RoutingLinks::fromDocument($doc);
 		$choices = [];
 		foreach ([...array_values($links->defaults), ...$definitions['gateways']] as $gateway) {
-			$choices[$gateway['id']] = $gateway['name'] . ' · ' . $gateway['address'] . ($gateway['enabled'] ? '' : ' (disabled)');
+			$address = in_array($gateway['address'], ['0.0.0.0', '::'], true) ? 'dynamic' : $gateway['address'];
+			$choices[$gateway['id']] = $gateway['name'] . ' · ' . $address . ($gateway['enabled'] ? '' : ' (disabled)');
 		}
 		return ['revision'=>self::revision($definitions,$links)] + $definitions
 			+ ['gatewayChoices'=>$choices,'defaultGateways'=>array_values($links->defaults),'roles'=>$links->roles(),
@@ -136,15 +138,15 @@ final class StaticRouting {
 	}
 
 	/** Check references even for disabled rows, without requiring an unused gateway to be online. */
-	public static function requireReferences(array $definitions, array $defaultIds = ['wan4','wan6']): void {
+	public static function requireReferences(array $definitions, ?array $defaultIds = null): void {
 		$named = array_column($definitions['gateways'], null, 'id');
 		foreach ($definitions['routes'] as $row) {
 			$id = $row['gateway'];
 			$gateway = $named[$id] ?? null;
-			if ($gateway === null && !in_array($id, $defaultIds, true)) {
+			if ($gateway === null && !($defaultIds === null ? DynamicGateway::builtinId($id) : in_array($id, $defaultIds, true))) {
 				throw new InvalidField('gateway','The selected gateway is unavailable or still referenced by a saved route.');
 			}
-			$ipv6 = $gateway === null ? $id === 'wan6' : str_contains($gateway['address'], ':');
+			$ipv6 = $gateway === null ? str_ends_with($id, '6') : str_contains($gateway['address'], ':');
 			if ($ipv6 !== str_contains($row['destination'], ':')) {
 				throw new InvalidField('gateway','The destination and gateway must use the same address family.');
 			}
@@ -171,7 +173,8 @@ final class StaticRouting {
 		}
 		$target = [];
 		foreach ($definitions['routes'] as $row) {
-			if (!$row['enabled']) continue;
+			// A route through a dynamic gateway without a next hop is installed once its lease or link provides one.
+			if (!$row['enabled'] || (isset($bindings[$row['gateway']]) && !DynamicGateway::resolved($bindings[$row['gateway']]))) continue;
 			$links->requireRemote($row['destination']);
 			$target[$row['id']] = ['destination'=>$row['destination']] + $bindings[$row['gateway']];
 		}

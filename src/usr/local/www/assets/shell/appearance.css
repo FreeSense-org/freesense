@@ -14,7 +14,7 @@
 	--brand: #ea4f2d; --brand-rgb: 234, 79, 45; --brand-hi: #ff6b4a; --brand-down: #c93d25;
 	--accent: light-dark(#b8371f, #ff6b4a);
 	--accent-hover: var(--brand-hi);
-	--action: var(--brand);
+	--action: var(--brand-down);
 	--focus: light-dark(#b8371f, #ff8568);
 	--danger: light-dark(#c62828, #f87171);
 	--rail: 15.5rem;
@@ -31,7 +31,7 @@
 :root[data-accent='teal'] { --brand: #0f9d8f; --brand-rgb: 15, 157, 143; --brand-hi: #2cc4b4; --brand-down: #0b7a6f; --accent: light-dark(#0b6e65, #4fd8c9); --action: #0b7a6f; --focus: light-dark(#0b6e65, #4fd8c9); }
 :root[data-accent='green'] { --brand: #2f9e57; --brand-rgb: 47, 158, 87; --brand-hi: #4fc77a; --brand-down: #247a43; --accent: light-dark(#1f7040, #6fdc96); --action: #247a43; --focus: light-dark(#1f7040, #6fdc96); }
 :root[data-accent='violet'] { --brand: #7c4dff; --brand-rgb: 124, 77, 255; --brand-hi: #9b7bff; --brand-down: #6137d6; --accent: light-dark(#5a35c8, #b49cff); --action: #6137d6; --focus: light-dark(#5a35c8, #b49cff); }
-:root[data-accent='amber'] { --brand: #d98a00; --brand-rgb: 217, 138, 0; --brand-hi: #f0a91f; --brand-down: #a86a00; --accent: light-dark(#8c5a00, #f5c14f); --action: #a86a00; --focus: light-dark(#8c5a00, #f5c14f); }
+:root[data-accent='amber'] { --brand: #d98a00; --brand-rgb: 217, 138, 0; --brand-hi: #f0a91f; --brand-down: #8c5a00; --accent: light-dark(#8c5a00, #f5c14f); --action: #8c5a00; --focus: light-dark(#8c5a00, #f5c14f); }
 :root[data-density='compact'] { --row-space: .47rem; }
 :root[data-page-width='wide'] { --reading-width: 1680px; }
 :root[data-page-width='full'] { --reading-width: 100%; }
@@ -51,7 +51,7 @@
 #account-toggle { display: flex; align-items: center; gap: .5rem; padding: .2rem .4rem; color: var(--ink); background: transparent; border: 0; font: inherit; cursor: pointer; border-radius: .4rem; }
 #account-toggle::after { content: ''; width: .4rem; height: .4rem; border-right: 1px solid; border-bottom: 1px solid; transform: translateY(-.1rem) rotate(45deg); }
 #account-toggle[aria-expanded="true"] { background: var(--inset); }
-.account-avatar { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: 50%; background: color-mix(in srgb,var(--accent) 17%,var(--surface)); color: var(--accent); font-weight: 700; font-size: .8rem; }
+.account-avatar { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: 50%; background: color-mix(in srgb,var(--accent) 11%,var(--surface)); color: var(--accent); font-weight: 700; font-size: .8rem; }
 .account-caption { display: none; max-width: 11rem; line-height: 1.2; }
 .account-caption b, .account-caption small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account-caption small, .account-identity { color: var(--muted); }
@@ -106,6 +106,8 @@ h2 { font-weight: 680; }
 .page-heading { min-height: 3rem; padding-block-end: .8rem; margin-block-end: .9rem; border-bottom: 1px solid var(--line); }
 #content > section, #live { margin-block-start: 1.55rem; }
 /* The page's status line (#feedback, the one live region) wears the shared info notice look ([data-banner], theme.css). */
+#feedback[data-kind="error"]:not(:empty) { background: color-mix(in srgb, var(--danger) 11%, var(--surface)); border-color: color-mix(in srgb, var(--danger) 50%, var(--line)); }
+#feedback[data-kind="error"] + #feedback-retry { display: inline-flex; margin-bottom: 1rem; }
 #feedback:not(:empty) { padding: .7rem 1rem; color: var(--ink); background: color-mix(in srgb, var(--fs-info) 9%, var(--surface)); border: 1px solid color-mix(in srgb, var(--fs-info) 40%, var(--line)); border-radius: var(--fs-r-md); }
 :is([data-error-for],[data-form-error]) { color: var(--danger); }
 a { color: var(--accent); }
@@ -208,7 +210,7 @@ th[aria-sort="descending"] .route-sort::after { transform: rotate(180deg); }
 .mast-actions { grid-column: 3; }
 .mast-bell { display: inline-grid !important; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 50%; color: var(--muted); }
 .mast-bell:hover { color: var(--ink); }
-#open-menu-search { min-width: 15rem; justify-content: flex-start; background: color-mix(in srgb, var(--ink) 6%, transparent); border-color: var(--line); color: var(--muted); }
+#open-menu-search { min-width: 15rem; justify-content: flex-start; background: color-mix(in srgb, var(--ink) 6%, transparent); border-color: var(--line); color: color-mix(in srgb, var(--muted) 65%, var(--ink)); }
 #open-menu-search kbd { margin-inline-start: auto; }
 
 /* Dark chrome, whatever the page theme (the 1.2 navbar is always dark). */
