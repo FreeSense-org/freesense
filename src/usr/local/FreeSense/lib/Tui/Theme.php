@@ -10,8 +10,13 @@ final readonly class Theme {
 
 	/** @param bool $video the terminal is the machine's own screen (a ttyv device), which can draw colours and line characters whatever TERM says */
 	public static function detect(string $term, bool $forceAscii = false, bool $video = false): self {
-		$basic = !$video && in_array($term, ['', 'dumb', 'vt100', 'vt102', 'vt220', 'cons25', 'ansi', 'unknown'], true);
+		$basic = !$video && self::basic($term);
 		return new self(!$forceAscii && !$basic, !$video && !$basic && !str_contains($term, 'linux'));
+	}
+
+	/** A terminal that cannot be trusted with line characters or anything beyond ASCII (TERM of a serial line, unless told otherwise). */
+	public static function basic(string $term): bool {
+		return in_array($term, ['', 'dumb', 'vt100', 'vt102', 'vt220', 'cons25', 'ansi', 'unknown'], true);
 	}
 
 	/** @return array<string, string> */

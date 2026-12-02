@@ -89,12 +89,14 @@ export function fleetKeyShape(text) {
 // One join link and an optional "Key:" line, like the appliance checks it. Returns {link, key} or null.
 export function fleetInvitation(text) {
 	if (typeof text !== 'string' || text.length > 2048 || /[^\t\n\r\x20-\x7e]/.test(text)) return null;
+	// The controller's fleet-join.conf can be pasted as it is: JSON writes each slash of the link as \/.
+	text = text.replaceAll('\\/', '/');
 	const links = text.match(/https:\/\/[^\s"'<>]+/g) ?? [];
 	if (
 		links.length !== 1 ||
 		!/^https:\/\/(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?)(?::[0-9]{1,5})?\/fleet\/join#[0-9a-f]{12}\.[A-Za-z0-9_-]{43}\.[0-9a-f]{64}\.[tsd](?:\.[A-Za-z0-9_-]{60,800})?$/.test(
 		links[0])) return null;
-	const line = text.match(/^[ \t]*Key[ \t]*:[ \t]*(\S[^\r\n]*?)[ \t]*$/mi);
+	const line = text.match(/^[ \t]*(?:Join[ \t]+)?Key[ \t]*:[ \t]*(\S[^\r\n]*?)[ \t]*$/mi);
 	if (line && !fleetKeyShape(line[1])) return null;
 	return {link: links[0], key: line ? line[1] : null};
 }

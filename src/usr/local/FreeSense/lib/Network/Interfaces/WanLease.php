@@ -70,15 +70,14 @@ final readonly class WanLease {
 		$address = $field('fixed-address ([0-9.]+)');
 		$mask = ip2long($field('option subnet-mask ([0-9.]+)'));
 		$gateway = $field('option routers ([0-9.]+)(?:,[0-9.]+)*');
-		$end = DateTimeImmutable::createFromFormat('!Y/m/d H:i:s', $field('expire [0-6] (\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d)'),
-			new DateTimeZone('UTC'));
+		$end = self::expiry($field('expire ([^;]+)'));
 		foreach ([$address, $gateway] as $host) {
 			if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false || str_starts_with($host, '0.')
 				|| str_starts_with($host, '127.') || str_starts_with($host, '169.254.')) {
 				return null;
 			}
 		}
-		if ($address === $gateway || $mask === false || $end === false || $end->getTimestamp() <= ($now ?? time())) {
+		if ($address === $gateway || $mask === false || $end === null || $end->getTimestamp() <= ($now ?? time())) {
 			return null;
 		}
 		return ['address' => $address, 'prefix' => substr_count(decbin($mask), '1'), 'gateway' => $gateway];
@@ -112,12 +111,20 @@ final readonly class WanLease {
 			$fields[$m[1]] = $m[2];
 		}
 		if ($line === null || ($fields['interface'] ?? '') !== '"' . $device . '"' || ($fields['fixed-address'] ?? '') !== $address
-			|| ($fields['option routers'] ?? '') !== $gateway || ($fields['option subnet-mask'] ?? '') !== long2ip(-1 << (32 - $prefix))
-			|| !preg_match('/\A[0-6] (\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d)\z/', $fields['expire'] ?? '', $expiration)) {
+			|| ($fields['option routers'] ?? '') !== $gateway || ($fields['option subnet-mask'] ?? '') !== long2ip(-1 << (32 - $prefix))) {
 			return null;
 		}
-		$end = DateTimeImmutable::createFromFormat('!Y/m/d H:i:s', $expiration[1], new DateTimeZone('UTC'));
-		return $end !== false && $end->format('Y/m/d H:i:s') === $expiration[1] && $end->getTimestamp() > $now
-			? new self($device, $address, $prefix, $gateway, $end->getTimestamp()) : null;
+		$end = self::expiry($fields['expire'] ?? '');
+		return $end !== null && $end->getTimestamp() > $now ? new self($device, $address, $prefix, $gateway, $end->getTimestamp()) : null;
+	}
+
+	/* A lease deadline as dhclient writes it: weekday, then a UTC date whose month and day have no leading zero. */
+	private static function expiry(string $text): ?DateTimeImmutable {
+		if (!preg_match('/\A[0-6] (\d{4})\/(\d{1,2})\/(\d{1,2}) ([01]\d|2[0-3]):([0-5]\d):([0-5]\d)\z/D', $text, $m)
+			|| !checkdate((int)$m[2], (int)$m[3], (int)$m[1])) {
+			return null;
+		}
+		return (new DateTimeImmutable('@0'))->setTimezone(new DateTimeZone('UTC'))
+			->setDate((int)$m[1], (int)$m[2], (int)$m[3])->setTime((int)$m[4], (int)$m[5], (int)$m[6]);
 	}
 }

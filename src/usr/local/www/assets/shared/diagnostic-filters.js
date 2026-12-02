@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 import {registerForm, showErrors} from './commands.js';
-import {theme, style, control} from './ui.js';
+import {theme, style, control, toSwitch, iconifyAction} from './ui.js';
 
 // Pages build plain markup (el('input'), node('button', ...)). watch() gives every control that appears in the page its
 // roles from shared/ui.js, so a page that forgot a builder still looks like the rest. It never names a class itself.
@@ -52,6 +52,8 @@ export function adopt(root) {
 	if (root.nodeType !== 1) return;
 	adoptNode(root);
 	for (const node of root.querySelectorAll('input, select, textarea, button, table, p.error, nav[data-tabs], [data-tabs] a')) adoptNode(node);
+	// Text actions get their icon (once the page has put its text in: the next frame).
+	queueMicrotask(() => { for (const node of [root, ...root.querySelectorAll('button, td a, a.btn-solid, a.btn-outline, a.btn, a[data-page]')]) if (node.matches?.('button, a')) iconifyAction(node); });
 }
 
 export function watch(root = document.body) {
@@ -142,7 +144,7 @@ export async function diagnosticPage(content, api, signal, options, render) {
 			computed[name] = () => input.value === 'all' ? undefined : number(input.value);
 			computed[all] = () => input.value === 'all';
 		} else if (spec.type === 'boolean') {
-			input.type = 'checkbox'; input.checked = value === true || value === 'true'; input.dataset.computed = name;
+			input.type = 'checkbox'; toSwitch(input); input.checked = value === true || value === 'true'; input.dataset.computed = name;
 			computed[name] = () => input.checked;
 		} else if (spec.type === 'integer') {
 			input.inputMode = 'numeric'; input.dataset.computed = name;

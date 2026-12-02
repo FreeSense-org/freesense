@@ -76,7 +76,9 @@ final readonly class AccountService implements AccountOperations {
 		$now = ($this->clock)();
 		$rows = [];
 		$factors = new TwoFactorAccounts($this->store->document());
+		$shells = [];
 		foreach ($accounts->users() as $user) {
+			$shells[basename(AccountOs::shellFor($snapshot->userPrivileges($this->plain($user)), $user['disabled'], $user['uid'])[0])] = true;
 			$rows[] = [
 				'name' => $user['name'], 'fullName' => $user['fullname'] ?? $user['descr'], 'scope' => $user['scope'],
 				'disabled' => $user['disabled'], 'expires' => $user['expires'], 'expired' => $this->expiry->expired($user['expires'], $now),
@@ -89,7 +91,8 @@ final readonly class AccountService implements AccountOperations {
 			];
 		}
 		usort($rows, static fn(array $a, array $b): int => strcasecmp($a['name'], $b['name']));
-		return ['revision' => $accounts->revision(), 'users' => $rows, 'certificateAuthorities' => $writable ? $this->certs()->authorities($this->store->document()) : []];
+		return ['revision' => $accounts->revision(), 'users' => $rows,
+			'shellPrograms' => array_values(array_intersect(['scponly', 'scponlyc', 'ssh_tunnel_shell'], array_keys($shells))), 'certificateAuthorities' => $writable ? $this->certs()->authorities($this->store->document()) : []];
 	}
 
 	public function user(PrivilegeHolder $caller, string $name): array {
@@ -167,7 +170,8 @@ final readonly class AccountService implements AccountOperations {
 
 	// ---- writes ----
 
-	public function saveUser(PrivilegeHolder $caller, array $input): array {
+	/** Optional guards run inside the same writer transaction as native validation and configuration commit. */
+	public function saveUser(PrivilegeHolder $caller, #[\SensitiveParameter] array $input, ?Closure $authorize = null, ?Closure $record = null): array {
 		$this->allow($caller, self::USERS, true);
 		self::only($input, ['revision', 'existing', 'name', 'fullName', 'descr', 'password', 'passwordConfirm', 'expires', 'disabled', 'groups', 'authorizedKeys',
 			'ipsecpsk', 'clearIpsecPsk', 'keephistory', 'createCert', ...self::CERT_FIELDS]);
@@ -211,7 +215,8 @@ final readonly class AccountService implements AccountOperations {
 		$hash = $password === '' ? null : $this->hasher->hash($password);
 		$profile = [];
 		$result = $this->transact(function (AccountDocument $accounts, DOMDocument $document) use ($caller, $revision, $existing, $name, $descr,
-			$expires, $disabled, $groups, $keys, $hash, $ipsecChange, $history, $certificate, $password, &$profile): string {
+			$expires, $disabled, $groups, $keys, $hash, $ipsecChange, $history, $certificate, $password, &$profile, $authorize, $record): string {
+			if ($authorize !== null) $authorize($document);
 			self::requireRevision($accounts, $revision);
 			$snapshot = $accounts->snapshot();
 			$was = $existing === '' ? null : $existing;
@@ -235,6 +240,7 @@ final readonly class AccountService implements AccountOperations {
 				$accounts->linkCertificate($name, $this->certs()->issue($document, $name, $certificate, ($this->clock)()));
 			}
 			$accounts->setMemberships($uid, $groups);
+			if ($record !== null) $record($document,$uid);
 			HaSyncPassword::remember($document, $name, $password);
 			$profile = [$was === null ? null : UserProfiles::owner($was, $snapshot->user($was)['uid'] ?: null), UserProfiles::owner($name, $uid !== '' ? $uid : null)];
 			return ($was === null ? 'Created' : 'Saved') . " user {$name}.";

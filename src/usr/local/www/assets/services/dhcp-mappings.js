@@ -1,9 +1,10 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
-import {actionLink, asIconButton, el, emptyState, iconLink, labeled, pageActions, rowActions, toolbar, toolbarFill} from '../shared/ui.js';
+import {addLink, pageAdd, actionLink, asIconButton, el, emptyState, iconLink, labeled, pageActions, rowActions, toolbar} from '../shared/ui.js';
 import {registerForm} from '../shared/commands.js';
 import {settingsForm} from '../shared/settings-form.js';
 import {help, optionSections, roleOf} from './dhcp-server.js';
 import {annotate, textArea, withListHelp} from './dhcpv6.js';
+import {message as translated} from '../shared/language.js';
 
 const mappingSections = fields => [
 	{title: 'Static Mapping', icon: 'dhcp', description: 'The client identity, its address and its name.',
@@ -17,9 +18,9 @@ const mappingsPage = role => '/services/dhcp/' + role + '/mappings';
 
 function removeButton(row, role, revision, descriptor, api, signal, navigate) {
 	const form = el('form');
-	const submit = el('button', 'Delete');
+	const submit = el('button', translated('Delete'));
 	submit.type = 'submit'; submit.disabled = true;
-	submit.setAttribute('aria-label', 'Delete ' + (row.hostname ?? row.address ?? row.mac ?? row.clientId));
+	submit.setAttribute('aria-label', translated('Delete ') + (row.hostname ?? row.address ?? row.mac ?? row.clientId));
 	asIconButton(submit, 'delete', 'danger');
 	const error = el('p'); error.dataset.formError = ''; error.setAttribute('role', 'alert');
 	form.append(submit, error);
@@ -44,15 +45,15 @@ export async function dhcpMappingsPage(content, api, signal, listing, permission
 	if (signal.aborted) return;
 	const ops = registry.operations;
 	const links = [];
-	if (permissions.dhcp) links.push(actionLink('DHCP server settings', '/services/dhcp/' + role, 'leases'));
-	if (!listing && permissions.dhcp) links.push(actionLink('Static Mappings', page, 'table'));
+	if (permissions.dhcp) links.push(actionLink(translated('DHCP server settings'), '/services/dhcp/' + role, 'leases'));
+	if (!listing && permissions.dhcp) links.push(actionLink(translated('Static Mappings'), page, 'table'));
 	pageActions(signal, ...links);
 	if (!listing) {
 		const row = draft.mapping;
 		const operation = row ? 'editDhcpMapping' : 'createDhcpMapping';
 		if (ops[operation]) {
-			content.append(el('p', 'Enter a MAC address or client identifier. Kea matches the MAC address when both are set. Leave the IP address empty for dynamic allocation.'));
-			content.append(el('p', 'DNS registration uses the mapping domain, then the interface domain, then the System domain. Only a fixed address with a hostname can register.'));
+			content.append(el('p', translated('Enter a MAC address or client identifier. Kea matches the MAC address when both are set. Leave the IP address empty for dynamic allocation.')));
+			content.append(el('p', translated('DNS registration uses the mapping domain, then the interface domain, then the System domain. Only a fixed address with a hostname can register.')));
 			const names = Object.keys(ops[operation].fields);
 			const blank = {wins: [], dns: [], ntp: [], gateway: '', domain: '', domainSearchList: '', tftp: '', ldap: '', netboot: false, filename: '',
 				rootPath: '', customKeaConfig: '', staticArpEntry: false};
@@ -74,11 +75,16 @@ export async function dhcpMappingsPage(content, api, signal, listing, permission
 		}
 		return;
 	}
-	const add = ops.createDhcpMapping ? actionLink('Add static mapping', page + '/edit', 'add') : null;
-	if (!draft.mappings.length) { content.append(emptyState('No static mappings on this interface yet.', undefined, add ?? undefined)); return; }
+	const add = ops.createDhcpMapping ? addLink('Add static mapping', page + '/edit') : null;
+	if (!draft.mappings.length) {
+		const empty = emptyState(translated('No static mappings on this interface yet.'));
+		if (add) pageAdd(signal, empty, add);
+		content.append(empty);
+		return;
+	}
 	const bar = toolbar();
-	const search = el('input'); search.type = 'search'; labeled(bar, 'Search IP, hostname, MAC or client identifier', search);
-	if (add) bar.append(toolbarFill(), add);
+	const search = el('input'); search.type = 'search'; labeled(bar, translated('Search IP, hostname, MAC or client identifier'), search);
+	if (add) pageAdd(signal, bar, add);
 	content.append(bar);
 	const actions = permissions.dhcpMappingEditor || ops.removeDhcpMapping;
 	const rows = draft.mappings.map(row => {
@@ -92,7 +98,7 @@ export async function dhcpMappingsPage(content, api, signal, listing, permission
 		return cells;
 	});
 	const grid = table(['IP address','Hostname','MAC address','Client identifier','Description',...(actions ? ['Actions'] : [])], rows);
-	const empty = el('p', 'No matching static mappings.'); empty.hidden = true;
+	const empty = el('p', translated('No matching static mappings.')); empty.hidden = true;
 	content.append(grid, empty);
 	search.addEventListener('input', () => {
 		const term = search.value.toLowerCase();

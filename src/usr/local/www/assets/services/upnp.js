@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 // Services > UPnP IGD & PCP (pinned pkg_edit.php?xml=miniupnpd.xml): the service, the external address, advanced options and the
 // access list, in the pinned field order. Saving applies at once.
-import {multiselectField, settingsForm, withHelp} from '../shared/settings-form.js';
+import {multiselectField, serviceToggle, settingsForm, withHelp} from '../shared/settings-form.js';
 import {message} from '../shared/language.js';
 import {banner, hint, showWhen} from '../shared/ui.js';
 
@@ -50,10 +50,11 @@ export async function render(ctx) {
 		target.append(hint(message('Your account may view but not change these settings.')));
 		return;
 	}
-	settingsForm(target, {operation: 'saveUpnpSettings', descriptor: withHelp(descriptor, help), values: state, title: message('UPnP IGD & PCP'), submit: message('Save'), api, signal,
+	const settings = settingsForm(target, {operation: 'saveUpnpSettings', descriptor: withHelp(descriptor, help), values: state, title: message('UPnP IGD & PCP'), submit: message('Save'), api, signal,
 		sections: sections(), accordion: 'services-upnp',
 		fieldEditors: {byName: {iface_array: multiselectField()}},
 		saved: receipt => ctx.reload(message(receipt?.message ?? 'UPnP IGD & PCP settings saved.'))});
+	serviceToggle(signal, {...settings, name: 'UPnP IGD & PCP', short: 'UPnP', enabled: state.enable, installed: state.installed, running: state.running});
 	const form = target.querySelector('form');
 	showWhen(form, ['stun_host', 'stun_port'], values => values.enable_stun === true);
 }

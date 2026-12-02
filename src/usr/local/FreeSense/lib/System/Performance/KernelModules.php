@@ -24,7 +24,8 @@ final readonly class KernelModules {
 	public function loaded(string $name): ?bool {
 		$this->allow($name);
 		try {
-			return ($this->command)([self::STAT, '-q', '-m', $name])->exitCode === 0;
+			return ($this->command)([self::STAT, '-q', '-m', $name])->exitCode === 0
+				|| ($this->command)([self::STAT, '-q', '-n', $name])->exitCode === 0;
 		} catch (RuntimeException) {
 			return null;
 		}

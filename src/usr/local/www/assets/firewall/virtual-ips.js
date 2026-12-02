@@ -1,8 +1,8 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
-import {asIconButton, el, style} from '../shared/ui.js';
+import {addLink, asIconButton, el, style} from '../shared/ui.js';
 import {message, serverMessage} from '../shared/language.js';
 import {registerForm} from '../shared/commands.js';
-import {settingsForm} from '../shared/settings-form.js';
+import {listToolbar, settingsForm} from '../shared/settings-form.js';
 import {missingPrograms, table} from '../shared/page-parts.js';
 
 const page='/firewall/virtual-ips';
@@ -77,7 +77,7 @@ async function virtualIpsPage(content,api,signal,listing,permissions,table,navig
 		return;
 	}
 	content.append(...missingPrograms(state.missingPrograms));
-	if (ops.createVirtualIp) content.append(link('Add virtual IP',page+'/edit'));
+	if (ops.createVirtualIp) content.append(listToolbar(addLink(message('Add virtual IP'),page+'/edit')));
 	const active=state.confirmed?.addresses ?? [];
 
 	const actions=permissions.virtualIpEditor || ops.removeVirtualIp;

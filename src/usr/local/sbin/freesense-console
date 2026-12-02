@@ -12,6 +12,7 @@ use FreeSense\Console\AdministratorPasswordScreen;
 use FreeSense\Console\ApplianceConsole;
 use FreeSense\Console\ConsoleActions;
 use FreeSense\Console\ConsoleDashboard;
+use FreeSense\Console\ConsoleLanguage;
 use FreeSense\Console\ConsoleLock;
 use FreeSense\Console\ConsoleOverview;
 use FreeSense\Console\ConsoleSession;
@@ -44,6 +45,15 @@ $session = $argc === 2 ? ConsoleSession::fromArgument($argv[1]) : null;
 if (PHP_OS !== 'FreeBSD' || $session === null) {
 	exit(64);
 }
+$store = new ConfigurationStore('/cf/conf/freesense');
+// The language of this console process: the system language as the configuration has it now. The console is long-lived, so
+// a changed language applies the next time it starts. A terminal that cannot show accented letters gets ASCII text
+// (FREESENSE_CONSOLE_ASCII=1 forces that, =0 forces UTF-8). Boot and startup never come here and stay English.
+$term = (string)(getenv('TERM') ?: 'vt100');
+$text = (new ConsoleLanguage())->text($store, ConsoleLanguage::asciiOnly($term, $session->video, [
+	ConsoleLanguage::ASCII_VARIABLE => getenv(ConsoleLanguage::ASCII_VARIABLE), 'LC_ALL' => getenv('LC_ALL'), 'LC_CTYPE' => getenv('LC_CTYPE'), 'LANG' => getenv('LANG'),
+]));
+$session = ConsoleSession::fromArgument($argv[1], $text);
 $device = $session->device;
 if ($session->physical) {
 	// Serial Speed of Admin Access reaches the loader; keep the speed this start used instead of forcing one.
@@ -61,29 +71,28 @@ if ($session->physical) {
 		exit(77);
 	}
 	if (!($tty = @fopen($device, 'r+e'))) {
-		fwrite(STDERR, "The console menu needs a terminal. Use ssh -t, or give a command to run.\n");
+		fwrite(STDERR, $text->t('The console menu needs a terminal. Use {command}, or give a command to run.', ['command' => 'ssh -t']) . "\n");
 		exit(1);
 	}
 }
-$store = new ConfigurationStore('/cf/conf/freesense');
 $network = new SnapshotCollector();
 $fleet = static fn(): ?string => FirstBootProvisioning::status('/cf/conf/freesense');
 $defaultPolicy = static function () use ($store): string {
 	LocalAdministrator::requireFreeBsd();
 	return DefaultPolicy::forStore($store)->ensure()['message'];
 };
-$overview = new ConsoleOverview($store, $network, $fleet, firewall: static function () use ($store): string {
+$overview = new ConsoleOverview($store, $network, $fleet, firewall: static function () use ($store, $text): string {
 	LocalAdministrator::requireFreeBsd();
-	return FirewallRecovery::summary(PolicyActivation::forStore($store)->status());
-});
-$actions = new ConsoleActions(store: $store, baseline: $defaultPolicy);
+	return FirewallRecovery::summary(PolicyActivation::forStore($store)->status(), $text);
+}, text: $text);
+$actions = new ConsoleActions(store: $store, baseline: $defaultPolicy, text: $text);
 $console = new ApplianceConsole($store, $network, $overview->firmware,
 	static function (): void {
 		if (CommandOutput::read(['/sbin/shutdown', '-p', 'now'])->exitCode !== 0) {
 			throw new RuntimeException('Shutdown request failed.');
 		}
-	}, $fleet, $defaultPolicy);
-$dashboard = new ConsoleDashboard();
+	}, $fleet, $defaultPolicy, $text);
+$dashboard = new ConsoleDashboard($text);
 // A real terminal of at least 80x24 gets the full-screen console; anything smaller keeps the plain text menu.
 $screen = null;
 $terminal = new Console($tty, $tty);
@@ -91,21 +100,21 @@ $terminal = new Console($tty, $tty);
 if ($columns >= FullScreenConsole::MINIMUM_COLUMNS && $rows >= FullScreenConsole::MINIMUM_ROWS) {
 	$screen = new FullScreenConsole($terminal, static function (string $out) use ($terminal): void {
 		$terminal->write($out);
-	}, $columns, $rows, Theme::detect((string)(getenv('TERM') ?: 'vt100'), false, $session->video));
+	}, $columns, $rows, Theme::detect($term, false, $session->video), $text);
 	$terminal->enter();
 	register_shutdown_function(static function () use ($terminal): void {
 		$terminal->leave();
 	});
 }
-$ask = static function (string $prompt) use ($tty, $screen): ?string {
+$ask = static function (string $prompt) use ($tty, $screen, $text): ?string {
 	if ($screen !== null) {
 		return $screen->input($prompt);
 	}
-	fwrite($tty, $prompt . "\n> ");
+	fwrite($tty, $text->display($prompt) . "\n> ");
 	$input = fgets($tty);
 	return $input === false ? null : rtrim($input, "\r\n");
 };
-$askHidden = static function (string $prompt) use ($device, $tty, $screen): ?string {
+$askHidden = static function (string $prompt) use ($device, $tty, $screen, $text): ?string {
 	if ($screen !== null) {
 		return $screen->input($prompt, true);
 	}
@@ -113,7 +122,7 @@ $askHidden = static function (string $prompt) use ($device, $tty, $screen): ?str
 		throw new RuntimeException('Cannot suppress console echo.');
 	}
 	try {
-		fwrite($tty, $prompt . "\n> ");
+		fwrite($tty, $text->display($prompt) . "\n> ");
 		$line = fgets($tty, 256);
 		if ($line === false || !str_ends_with($line, "\n")) {
 			while ($line !== false && !str_ends_with($line, "\n")) {
@@ -145,17 +154,17 @@ $usbInfo = static function () use ($usbKey, $session): ?array {
 	}
 	return $volumes[0] ?? null;
 };
-$tell = static function (string $text, string $title = 'Result') use ($tty, $screen): void {
+$tell = static function (string $message, string $title = '') use ($tty, $screen, $text): void {
 	if ($screen !== null) {
-		$screen->show($text, $title);
+		$screen->show($message, $title);
 	} else {
-		fwrite($tty, "\n" . ConsoleDashboard::plain($text) . "\n");
+		fwrite($tty, "\n" . $text->display($message) . "\n");
 	}
 };
 // "Password protect the console menu". init (process 1) starts the console on ttyv0 and ttyu0; a root shell, as in
 // single user mode recovery, already has full access and is not asked, nor is a signed-in session.
 $lock = new ConsoleLock($store, new BcryptHasher(), $session->menuProtectable(posix_getppid()),
-	static function (string $line): void { syslog(LOG_AUTH | LOG_NOTICE, $line); });
+	static function (string $line): void { syslog(LOG_AUTH | LOG_NOTICE, $line); }, text: $text);
 $unlock = static function () use ($lock, $ask, $askHidden, $terminal, $screen): void {
 	if (!$lock->open($ask, $askHidden)) {
 		// init starts a fresh console, which asks again.
@@ -171,7 +180,7 @@ $unlock();
 // The first password starts the WebUI, which does not listen without one (a cloud instance has none).
 $adminScreen = new AdministratorPasswordScreen($store, new AccountService($store, new AccountOs()), firstPassword: static function (): bool {
 	return CommandOutput::read([ManagementPairing::SERVICE, 'restart'])->exitCode === 0;
-});
+}, text: $text);
 // Factory reset, update and administrator password: a console init started must be its own fixed device. A signed-in
 // session has no fixed device to compare with.
 $requireTerminal = static function () use ($session, $tty, $device): void {
@@ -180,19 +189,19 @@ $requireTerminal = static function () use ($session, $tty, $device): void {
 	}
 };
 // Never asks for a second factor; key T turns a user's off.
-$twoFactor = new TwoFactorScreen($store);
+$twoFactor = new TwoFactorScreen($store, text: $text);
 try {
 	if ($session->physical && $adminScreen->needsPassword()) {
 		PhysicalTerminal::require($tty, $device);
-		$tell(ConsoleDashboard::plain($adminScreen->firstBoot($ask, $askHidden)), 'Administrator password');
+		$tell($adminScreen->firstBoot($ask, $askHidden), $text->t('Administrator password'));
 	}
 } catch (Throwable) {
-	$tell('The administrator password can only be set on the physical console. Choose option 18 there.', 'Administrator password');
+	$tell($text->t('The administrator password can only be set on the physical console. Choose option 18 there.'), $text->t('Administrator password'));
 }
 
 /** Runs one menu choice. @return array{0: string, 1: bool} the message to show and whether the session ends */
 $dispatch = static function (string $line) use ($session, $requireTerminal, $network, $twoFactor, $usbKey, $tty, $device, $store, $overview, $dashboard, $console, $actions, $adminScreen,
-	$defaultPolicy, $ask, $askHidden, $terminal, $screen): array {
+	$defaultPolicy, $ask, $askHidden, $terminal, $screen, $text): array {
 	try {
 		$refusal = $session->refusal($line);
 		if ($refusal !== null) {
@@ -202,7 +211,8 @@ $dispatch = static function (string $line) use ($session, $requireTerminal, $net
 			return [$dashboard->network($overview->snapshot()), false];
 		}
 		if (in_array(strtolower($line), ['b', 'boot'], true)) {
-			return [@file_get_contents('/var/run/freesense-boot-summary', false, null, 0, 8192) ?: 'No guided boot history available.', false];
+			// The boot history is written by the boot code in English and shown as it is.
+			return [@file_get_contents('/var/run/freesense-boot-summary', false, null, 0, 8192) ?: $text->t('No guided boot history available.'), false];
 		}
 		if (strtolower($line) === 't') {
 			PhysicalTerminal::require($tty, $device);
@@ -211,7 +221,7 @@ $dispatch = static function (string $line) use ($session, $requireTerminal, $net
 		if (strtolower($line) === 'u') {
 			PhysicalTerminal::require($tty, $device);
 			$settings = new UsbSettings($usbKey, $store, (string)($overview->snapshot()['hostname'] ?? 'freesense'), static fn(): int => time());
-			$choose = static function (string $title, array $options) use ($screen, $ask): ?string {
+			$choose = static function (string $title, array $options) use ($screen, $ask, $text): ?string {
 				if ($screen !== null) {
 					return $screen->choose($title, $options);
 				}
@@ -220,36 +230,36 @@ $dispatch = static function (string $line) use ($session, $requireTerminal, $net
 				foreach ($keys as $i => $key) {
 					$lines[] = ($i + 1) . '  ' . $options[$key];
 				}
-				$reply = $ask(implode(chr(10), $lines) . chr(10) . 'Enter a number. An empty line cancels.');
+				$reply = $ask(implode(chr(10), $lines) . chr(10) . $text->t('Enter a number. An empty line cancels.'));
 				return $reply !== null && ctype_digit($reply) && isset($keys[(int)$reply - 1]) ? (string)$keys[(int)$reply - 1] : null;
 			};
-			return [(new UsbSettingsFlow($usbKey, $settings, $ask, $askHidden, $choose))->run(), false];
+			return [(new UsbSettingsFlow($usbKey, $settings, $ask, $askHidden, $choose, $text))->run(), false];
 		}
 		if (preg_match('/^(0|[1-9]|1[0-8])$/D', $line)) {
 			$number = (int)$line;
 			if ($number === 0) {
-				return ['FreeSense / Session closed.', true];
+				return [$text->t('FreeSense / Session closed.'), true];
 			}
 			if ($number === 1) {
-				$name = $ask($dashboard->network($overview->snapshot()) . "\n\nChoose the physical LAN device. For a machine with one interface "
-					. "(a server or proxy on the local network) type: single DEVICE [dhcp|ADDRESS/PREFIX [GATEWAY]]. An empty line cancels.");
+				$name = $ask($dashboard->network($overview->snapshot()) . "\n\n" . $text->t('Choose the physical LAN device. For a machine with one interface (a server or proxy on the local network) type: {command}. An empty line cancels.',
+					['command' => 'single DEVICE [dhcp|ADDRESS/PREFIX [GATEWAY]]']));
 				if ($name && str_starts_with($name, 'single ')) {
 					// The review names what goes; only the typed confirmation saves.
 					$review = $console->handle($name);
-					return [str_ends_with($review, 'Any other input cancels.') ? $console->handle((string)$ask($review)) : $review, false];
+					return [$console->awaitsConfirmation() ? $console->handle((string)$ask($review)) : $review, false];
 				}
-				return [$name ? $console->handle('lan ' . $name) : 'Assignment cancelled.', false];
+				return [$name ? $console->handle('lan ' . $name) : $text->t('Assignment cancelled.'), false];
 			}
 			if ($number === 3) {
 				PhysicalTerminal::require($tty, $device);
-				return [ManagementPairing::forStore($store)->open($ask, $askHidden), false];
+				return [ManagementPairing::forStore($store, $text)->open($ask, $askHidden), false];
 			}
 			if ($number === 4) {
 				// Destructive: the exact confirmation and a new administrator password.
 				$requireTerminal();
 				LocalAdministrator::requireFreeBsd();
 				$screen4 = FactoryResetScreen::standard(new FactoryReset($store),
-					static fn(): array => array_keys($network->collect()->devices), CommandOutput::read(...));
+					static fn(): array => array_keys($network->collect()->devices), CommandOutput::read(...), $text);
 				return [$screen4->run($ask, $askHidden), false];
 			}
 			if ($number === 13) {
@@ -257,9 +267,13 @@ $dispatch = static function (string $line) use ($session, $requireTerminal, $net
 				LocalAdministrator::requireFreeBsd();
 				$document = $store->document();
 				return [(new UpdateScreen(SystemUpdate::standard(), UpdateSettings::read($document), BootEnvironmentSettings::read($document),
-					static function (string $line) use ($screen, $tty): void {
-						$screen !== null ? $screen->status($line, 'Update system') : fwrite($tty, "\n" . $line . "\n");
-					}))->run($ask), false];
+					static function (string $line) use ($screen, $tty, $text): void {
+						$screen !== null ? $screen->status($line, $text->t('Update system')) : fwrite($tty, "\n" . $text->display($line) . "\n");
+					}, text: $text))->run($ask), false];
+			}
+			if ($number === 17) {
+				$requireTerminal();
+				return [(new \FreeSense\Console\FleetScreen($store, new \FreeSense\Packages\Fleet\Status($store), $text))->run($ask, $askHidden), false];
 			}
 			if ($number === 18) {
 				$requireTerminal();
@@ -278,31 +292,31 @@ $dispatch = static function (string $line) use ($session, $requireTerminal, $net
 					$terminal->enter();
 					$screen->invalidate();
 				}
-				return [$done ? 'Maintenance session ended.' : 'Authenticated login required.', false];
+				return [$done ? $text->t('Maintenance session ended.') : $text->t('Authenticated login required.'), false];
 			}
 			if ($number === 12) {
 				LocalAdministrator::requireFreeBsd();
-				return [(new FirewallRecovery(PolicyActivation::forStore($store), $defaultPolicy))->open($ask), false];
+				return [(new FirewallRecovery(PolicyActivation::forStore($store), $defaultPolicy, $text))->open($ask), false];
 			}
 			if ($number === 9 || $number === 10) {
 				LocalAdministrator::requireFreeBsd();
 			}
 			$prompt = $actions->prompt($number);
 			$reply = $prompt === null ? '' : $ask($prompt);
-			return [$reply === null ? 'Cancelled.' : $actions->run($number, $reply), false];
+			return [$reply === null ? $text->t('Cancelled.') : $actions->run($number, $reply), false];
 		}
 		return [$console->handle($line), false];
 	} catch (Throwable) {
-		return ['Operation failed. Check the current configuration and device status.', false];
+		return [$text->t('Operation failed. Check the current configuration and device status.'), false];
 	}
 };
 
 if ($screen !== null) {
-	$snapshotNow = static function () use ($session, $overview, $usbInfo, $twoFactor): array {
+	$snapshotNow = static function () use ($session, $overview, $usbInfo, $twoFactor, $text): array {
 		try {
 			return $overview->snapshot() + ['usb' => $usbInfo(), 'twoFactor' => $session->physical && $twoFactor->users() !== []];
 		} catch (Throwable) {
-			return ['hostname' => '', 'firmware' => '', 'uptime' => '', 'configuration' => 'Unavailable', 'administrator' => 'unknown', 'gateways' => [],
+			return ['hostname' => '', 'firmware' => '', 'uptime' => '', 'configuration' => $text->t('Unavailable'), 'administrator' => 'unknown', 'gateways' => [],
 				'firewall' => null, 'fleet' => null, 'interfaces' => []];
 		}
 	};
@@ -319,12 +333,12 @@ if ($screen !== null) {
 		[$message, $quit] = $dispatch($choice);
 		if ($quit) {
 			$terminal->leave();
-			fwrite($tty, ConsoleDashboard::plain($message) . "\n");
+			fwrite($tty, $text->display($message) . "\n");
 			break;
 		}
 		$notice = '';
 		if ($message !== '') {
-			$screen->show(ConsoleDashboard::plain($message), ctype_digit($choice) ? ConsoleDashboard::OPTIONS[(int)$choice] : 'Result');
+			$screen->show($message, ctype_digit($choice) ? $dashboard->label((int)$choice) : '');
 		}
 	}
 	exit(0);
@@ -338,10 +352,10 @@ while (true) {
 			$available = $session->available(array_map($actions->available(...), array_keys(ConsoleDashboard::OPTIONS)));
 			fwrite($tty, $dashboard->home($overview->snapshot() + ['twoFactor' => $session->physical && $twoFactor->users() !== []], $columns ?: 80, $rows ?: 24, $page, $available));
 		} catch (Throwable) {
-			fwrite($tty, "\nFreeSense console\nOverview unavailable. Enter an option or type status.\nfreesense> ");
+			fwrite($tty, "\n" . $text->display($text->t('FreeSense console') . "\n" . $text->t('Overview unavailable. Enter an option or type {command}.', ['command' => 'status'])) . "\nfreesense> ");
 		}
 	} else {
-		fwrite($tty, "\nEnter for overview, or enter a command.\nfreesense> ");
+		fwrite($tty, "\n" . $text->display($text->t('Enter for overview, or enter a command.')) . "\nfreesense> ");
 	}
 	$input = fgets($tty);
 	if ($input === false) {
@@ -357,8 +371,8 @@ while (true) {
 	$unlock();
 	[$message, $quit] = $dispatch($line);
 	if ($quit) {
-		fwrite($tty, "\033[2J\033[H" . $message . "\n");
+		fwrite($tty, "\033[2J\033[H" . $text->display($message) . "\n");
 		break;
 	}
-	fwrite($tty, "\n" . ConsoleDashboard::plain($message) . "\n");
+	fwrite($tty, "\n" . $text->display($message) . "\n");
 }

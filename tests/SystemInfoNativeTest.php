@@ -62,6 +62,17 @@ foreach ($shapes as $name => $shape) {
 	}
 }
 
+// Compare every active managed loader value with the native kenv utility without changing the boot environment.
+foreach (['console', ...\FreeSense\System\Performance\PerformanceLoader::managedKeys()] as $key) {
+	$process = proc_open(['/bin/kenv', '-q', $key], [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+	checkNative($process !== false, 'Run kenv');
+	$booted = rtrim(stream_get_contents($pipes[1]), "\r\n");
+	fclose($pipes[1]);
+	if (proc_close($process) !== 0) continue;
+	[$code, $out] = runNative(['kenv', $key]);
+	checkNative($code === 0 && json_decode($out, true, flags: JSON_THROW_ON_ERROR) === ['name' => $key, 'value' => $booted], "Booted value for $key");
+}
+
 /* Hostile argument vectors: every one is refused with status 1 and no output. */
 $long = str_repeat('a', 70);
 $hostile = [

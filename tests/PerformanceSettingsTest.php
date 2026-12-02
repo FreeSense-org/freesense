@@ -3,6 +3,7 @@ declare(strict_types=1);
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 use FreeSense\Auth\ApiPermission;
 use FreeSense\Config\ConfigurationDocument;
+use FreeSense\Config\ConfigurationImporter12;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Http\FormError;
 use FreeSense\Http\FormInput;
@@ -98,6 +99,10 @@ perfField(fn() => $with(['hwpstate_control_level' => '1'])->validate($amd), 'hwp
 $with(['hwpstate_control_level' => '1'])->validate($hw);
 perfField(fn() => $with(['hwpstate_epp' => '30'])->validate($vm), 'hwpstate_epp');
 $with(['hwpstate_epp' => '30'])->validate($amd);
+$importedCpu = $with(['hwpstate' => false, 'hwpstate_control_level' => '1', 'hwpstate_epp' => '42']);
+$importedCpu->validate($vm, $importedCpu);
+perfCheck(PerformanceLoader::values($importedCpu, $vm) === [], 'Unavailable imported CPU controls produce no loader settings.');
+perfField(fn() => $with(['hwpstate_epp' => '43'])->validate($vm, $importedCpu), 'hwpstate_epp');
 perfField(fn() => $with(['crypto_hardware' => 'aesni'])->validate($arm), 'crypto_hardware');
 perfField(fn() => $with(['crypto_qat' => true])->validate($hw), 'crypto_qat');
 perfField(fn() => $with(['crypto_ccr' => true])->validate($hw), 'crypto_ccr');
@@ -125,11 +130,10 @@ perfCheck(PerformanceLoader::values($base, $hw) === ['net.isr.maxthreads' => '-1
 	'cpu_microcode_name' => '/boot/firmware/intel-ucode.bin'], 'The defaults ask for RSS threads and early microcode.');
 perfCheck(PerformanceLoader::values($base, $vm) === [], 'A virtual machine without RSS asks for no loader value.');
 $full = $with(['netisr_threads' => 'single', 'nmbclusters' => '262144', 'hwpstate' => false, 'hwpstate_control_level' => '0', 'pti_disabled' => true, 'microcode_early' => false]);
-perfCheck(PerformanceLoader::values($full, $hw) === ['kern.ipc.nmbclusters' => '262144', 'hint.hwpstate_intel.0.disabled' => '1',
+perfCheck(PerformanceLoader::values($full, $hw) === ['net.isr.maxthreads' => '1', 'kern.ipc.nmbclusters' => '262144', 'hint.hwpstate_intel.0.disabled' => '1',
 	'machdep.hwpstate_pkg_ctrl' => '0', 'vm.pmap.pti' => '0'],
 	'Every boot setting maps to its loader key; Intel gets only the Intel switch.');
-perfCheck(array_keys(PerformanceLoader::values($full, $amd)) === ['kern.ipc.nmbclusters', 'machdep.hwpstate_amd_cppc_enable',
-	'machdep.hwpstate_pkg_ctrl', 'vm.pmap.pti'], 'AMD gets only the CPPC switch.');
+perfCheck(array_keys(PerformanceLoader::values($full, $amd)) === ['net.isr.maxthreads', 'kern.ipc.nmbclusters', 'machdep.hwpstate_amd_cppc_enable', 'vm.pmap.pti'], 'AMD gets only the CPPC switch.');
 $text = PerformanceLoader::render(PerformanceLoader::values($full, $hw));
 perfCheck(str_starts_with($text, '# Managed by FreeSense') && str_contains($text, "kern.ipc.nmbclusters=\"262144\"\n") && str_ends_with($text, "vm.pmap.pti=\"0\"\n")
 	&& PerformanceLoader::render([]) === '' && PerformanceLoader::FILE === '/boot/loader.conf.d/freesense-performance.conf',
@@ -143,6 +147,13 @@ perfCheck(PerformanceLoader::pending(PerformanceLoader::values($base, $hw), $boo
 perfCheck(PerformanceLoader::pending(PerformanceLoader::values($full, $hw), $booted) === ['network', 'speed_shift', 'pti'],
 	'Wanted values and values no longer wanted are pending until the next boot (microcode keys only count when wanted).');
 perfCheck(PerformanceLoader::pending([], new FakeSystemFacts()) === [], 'Nothing is pending on a system with no loader values.');
+
+$baseline = new FakeSystemFacts();
+$baseline->kenv = ['net.isr.maxthreads' => '-1'];
+perfCheck(PerformanceLoader::pending([], $baseline) === [], 'The shipped base thread default needs no reboot.');
+$baseline->kenv = ['net.isr.maxthreads' => '1'];
+perfCheck(PerformanceLoader::pending([], $baseline) === ['network']
+	&& PerformanceLoader::pending(['net.isr.maxthreads' => '1'], $baseline) === [], 'A single-thread override clears only after booting the requested mode.');
 
 // 5. Settings in the 1.2 format: read, minimal saves, inverted microcode flag, unrelated bytes.
 $sectionBytes = static fn(DOMDocument $d, string $tag): string => $d->saveXML((new DOMXPath($d))->query('/freesense/' . $tag)->item(0));
@@ -169,6 +180,7 @@ $back = $current->toForm();
 $back['netisr_threads'] = 'auto';
 $back['nmbclusters'] = '';
 $back['hwpstate'] = true;
+$back['hwpstate_control_level'] = '0';
 $back['microcode_early'] = true;
 $back['pti_disabled'] = false;
 $back['mds_disable'] = '';
@@ -176,7 +188,7 @@ $back['powerd_ac_mode'] = 'min';
 PerformanceSettings::fromSubmission($back)->applyTo($doc);
 $xml = $doc->saveXML();
 perfCheck(!str_contains($xml, 'netisr_threads') && !str_contains($xml, '<nmbclusters') && str_contains($xml, '<hwpstate>enabled</hwpstate>')
-	&& !str_contains($xml, 'microcode_early_disable')
+	&& str_contains($xml, '<hwpstate_control_level>0</hwpstate_control_level>') && !str_contains($xml, 'microcode_early_disable')
 	&& !str_contains($xml, 'pti_disabled') && !str_contains($xml, 'mds_disable') && str_contains($xml, '<powerd_ac_mode>min</powerd_ac_mode>')
 	&& str_contains($xml, '<powerd_normal_mode>bogus</powerd_normal_mode>') && str_contains($xml, '<future>keep</future>') && str_contains($xml, '<crypto_ccp/>')
 	&& str_contains($xml, '<hwpstate_epp>25</hwpstate_epp>'), 'Only the changed elements change; an untouched invalid value stays in the file.');
@@ -210,7 +222,8 @@ try {
 	$serviceExit = 0;
 	$command = static function (array $argv) use ($host, &$loaded, &$calls, &$failLoad, &$serviceExit): CommandOutput {
 		if ($argv[0] === '/sbin/kldstat') {
-			return new CommandOutput(in_array($argv[3], $loaded, true) ? 0 : 1, '');
+			$registered = $argv[2] === '-m' && $argv[3] !== 'ossl';
+			return new CommandOutput(($registered || $argv[2] === '-n') && in_array($argv[3], $loaded, true) ? 0 : 1, '');
 		}
 		if ($argv[0] === '/sbin/kldload') {
 			$calls[] = $argv;
@@ -361,6 +374,16 @@ try {
 	perfCheck($vmData['offered']['hwpstate'] === false && $vmData['offered']['pti_disabled'] === false && $vmData['offered']['mds_disable'] === false
 		&& $vmData['offered']['microcode_early'] === false
 		&& $vmData['offered']['crypto_hardware'] === ['', 'none'] && $vmData['offered']['thermal_hardware'] === [''], 'A virtual machine is offered nothing it cannot do.');
+
+	// A 1.2 Intel backup on a VM retains its CPU preferences when saving an unrelated field.
+	$cpuXml = '<hwpstate>disabled</hwpstate><hwpstate_control_level>0</hwpstate_control_level><hwpstate_epp>42</hwpstate_epp>';
+	$factory = file_get_contents(__DIR__ . '/fixtures/legacy-1.2/default-config.xml');
+	$store->save(ConfigurationImporter12::import(str_replace('</system>', $cpuXml . '</system>', $factory))['xml']);
+	$rules = $sectionBytes($store->document(), 'firewall');
+	$vmDetector = new HardwareDetector(new FakeSystemFacts(['kern.vm_guest' => 'kvm']), static fn(string $path): bool => false);
+	PerformanceForm::Save->execute($store, $body(['nmbclusters' => '300000']), static fn() => null, $applier, $vmDetector);
+	perfCheck(str_contains($store->read(), $cpuXml) && $sectionBytes($store->document(), 'firewall') === $rules
+		&& $loaderFile->read() === PerformanceLoader::render(['kern.ipc.nmbclusters' => '300000']), 'Imported CPU choices stay stored and inactive on the VM.');
 
 	// 8. Grants.
 	$grant = 'page-system-advanced-performance';

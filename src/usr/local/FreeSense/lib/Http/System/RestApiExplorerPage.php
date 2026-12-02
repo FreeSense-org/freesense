@@ -10,6 +10,7 @@ use DOMDocument;
 use FreeSense\Auth\ApiIdentity;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\System\RestApi\RestApiExplorer;
+use FreeSense\System\RestApi\RestApiSettings;
 
 /* Read operation of System > REST API > API Explorer and Guide: the endpoints the caller may use, generated from the registered routes. */
 final readonly class RestApiExplorerPage implements IdentityPageReader {
@@ -20,6 +21,7 @@ final readonly class RestApiExplorerPage implements IdentityPageReader {
 	}
 
 	public function readFor(ConfigurationStore $store, DOMDocument $document, string $path, array $query, ApiIdentity $identity): ManagementResponse {
-		return new ManagementResponse(200, ['data' => ['base' => PageCatalog::API_PREFIX, 'endpoints' => RestApiExplorer::endpoints($identity, $this->prefix)]]);
+		return new ManagementResponse(200, ['data' => ['base' => PageCatalog::API_PREFIX, 'enabled' => RestApiSettings::read($document)->enabled,
+			'username' => $identity->username, 'endpoints' => RestApiExplorer::endpoints($identity, $this->prefix)]]);
 	}
 }

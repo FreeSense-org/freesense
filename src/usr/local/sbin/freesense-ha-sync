@@ -12,17 +12,27 @@ use FreeSense\System\Ha\HaStandbyWatch;
 use FreeSense\System\Ha\HaSyncService;
 use FreeSense\System\Ha\HaSyncSettings;
 use FreeSense\System\Ha\HaSyncStatus;
+use FreeSense\System\Ha\PfsyncService;
 use FreeSense\System\LocalAdministrator;
 
 require dirname(__DIR__) . '/FreeSense/autoload.php';
-if ($argc !== 2 || $argv[1] !== 'run') {
-	fwrite(STDERR, "Usage: freesense-ha-sync run\n");
+if ($argc !== 2 || !in_array($argv[1], ['run', 'pfsync'], true)) {
+	fwrite(STDERR, "Usage: freesense-ha-sync run|pfsync\n");
 	exit(64);
 }
 openlog('freesense-ha-sync', LOG_PID, LOG_DAEMON);
 try {
 	LocalAdministrator::requireFreeBsd();
 	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	if ($argv[1] === 'pfsync') {
+		// Boot (rc.d/freesense_pfsync).
+		$applied = PfsyncService::standard()->boot($store->document());
+		if ($applied !== null && !$applied['applied']) {
+			syslog(LOG_ERR, $applied['message']);
+			echo $applied['message'], "\n";
+		}
+		exit(0);
+	}
 	// One run at a time: a synchronization can outlast the minute.
 	$lock = fopen('/var/run/freesense-ha-sync.lock', 'ce');
 	if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {

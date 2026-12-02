@@ -4,6 +4,7 @@
 import {settingsForm} from '../shared/settings-form.js';
 import {banner, hint} from '../shared/ui.js';
 import {annotate, tabStrip, textArea} from './dhcpv6.js';
+import {message as translated} from '../shared/language.js';
 
 const sections = [
 	{title: 'General Settings', icon: 'dhcp', description: 'Registration defaults and logging for all interfaces.', fields: ['dnsRegistration', 'earlyDnsRegistration', 'logLevel']},
@@ -45,7 +46,7 @@ export async function render(ctx) {
 	}
 	const descriptor = registry.operations.saveDhcp6Settings;
 	if (!descriptor) {
-		target.append(hint('Your account can view but not change these settings.'));
+		target.append(hint(translated('Your account can view but not change these settings.')));
 		return;
 	}
 	settingsForm(target, {operation: 'saveDhcp6Settings', descriptor, title: 'DHCPv6 Server Settings', submit: 'Save', api, signal,

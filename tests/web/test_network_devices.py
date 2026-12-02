@@ -132,13 +132,13 @@ class NetworkDeviceBrowserTests(AdvancedBrowserCase):
         self.page.get_by_label("Übergeordnete Schnittstelle", exact=True).select_option("em1")
         self.page.get_by_label("VLAN-Tag", exact=True).fill("10")
         self.page.get_by_role("button", name="Speichern", exact=True).click()
-        # A sentence the server built with a number in it.
-        expect(self.page.get_by_text("Ein VLAN mit dem Tag 10 ist auf dieser Schnittstelle bereits definiert.")).to_be_visible()
-        self.assertEqual(self.page.evaluate("""() => import('/assets/shared/language.js').then(m => [
-            m.serverMessage('The device em1.10 is used by interface OPT1. Remove those first.'),
-            m.serverMessage('Waiting for em2, vlan0.5.'), m.serverMessage('A sentence nobody translated.')])"""),
-            ["Das Gerät em1.10 wird verwendet von: interface OPT1. Entfernen Sie diese zuerst.", "Wartet auf em2, vlan0.5.",
-             "A sentence nobody translated."])
+        # A sentence the server built is shown as the server sent it: the real router translates it before it leaves
+        # (test_language.py, ServerMessageTranslationTest.php); this fixture server is plain English, and the browser
+        # does no pattern matching of its own.
+        expect(self.page.get_by_text("A VLAN with the tag 10 is already defined on this interface.")).to_be_visible()
+        self.assertEqual(self.page.evaluate("""() => import('/assets/shared/language.js').then(m => [m.serverMessage === m.message,
+            m.serverMessage('The device em1.10 is used by interface OPT1. Remove those first.')])"""),
+            [True, "The device em1.10 is used by interface OPT1. Remove those first."])
 
     def test_qinq_members_and_narrow_view(self):
         self.page.set_viewport_size({"width": 360, "height": 800})

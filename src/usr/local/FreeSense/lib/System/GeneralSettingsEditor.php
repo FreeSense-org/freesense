@@ -6,6 +6,7 @@ namespace FreeSense\System;
 use DOMDocument;
 use DomainException;
 use FreeSense\Dns\SystemNameServers;
+use FreeSense\Language\Catalogues;
 use FreeSense\Validation\InvalidField;
 use FreeSense\Validation\TextFormat;
 
@@ -14,7 +15,8 @@ use FreeSense\Validation\TextFormat;
  * Rules that need the routing configuration (gateway family, connected networks) read it from the same document under the writer lock.
  */
 final readonly class GeneralSettingsEditor {
-	public function __construct(private TimezoneCatalog $zones = new TimezoneCatalog(), private GeneralSettingsWriter $writer = new GeneralSettingsWriter()) {}
+	public function __construct(private TimezoneCatalog $zones = new TimezoneCatalog(), private GeneralSettingsWriter $writer = new GeneralSettingsWriter(),
+		private Catalogues $languages = new Catalogues()) {}
 
 	/**
 	 * @param array<string,mixed> $values the typed request fields; the command schema made every field required
@@ -48,7 +50,7 @@ final readonly class GeneralSettingsEditor {
 		$timezone = (string)($values['timezone'] ?? '');
 		if (!$this->zones->contains($timezone)) throw new InvalidField('timezone', 'Select a timezone from the list.');
 		$language = (string)($values['language'] ?? '');
-		if (!array_key_exists($language, GeneralSettings::LANGUAGES)) {
+		if (!array_key_exists($language, $this->languages->available())) {
 			throw new InvalidField('language', 'Select one of the available languages.');
 		}
 		$resolution = (string)($values['dns_resolution'] ?? '');

@@ -1,8 +1,8 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 // System > Certificates > Authorities. Import an authority, create an internal root or an intermediate, edit, export and delete.
-import {el, emptyState} from '../shared/ui.js';
+import {addButton, el, emptyState} from '../shared/ui.js';
 import {message} from '../shared/language.js';
-import {action, addButton, confirm, day, download, formDialog, keyRows, listView, load, send, stateBadge, subjectRows, usageCell} from './certificates-common.js';
+import {action, confirm, day, download, formDialog, keyRows, listView, load, send, stateBadge, subjectRows, usageCell} from './certificates-common.js';
 
 const endpoint = '/api/v1/system/certificates/authorities';
 const renewPage = '/system/certificates/renew/ca/';
@@ -75,9 +75,9 @@ export async function render(ctx) {
 	const loaded = await load(ctx, endpoint);
 	if (ctx.signal.aborted) return;
 	const {data, ops} = loaded;
-	const add = ops.createCertificateAuthority ? addButton('Add', event => createDialog(ctx, loaded, event.currentTarget).open()) : null;
+	const add = kind => ops.createCertificateAuthority ? addButton(message('Add'), event => createDialog(ctx, loaded, event.currentTarget).open(), kind) : null;
 	const now = Date.now() / 1000;
-	listView(ctx.target, {rows: data.rows, noun: 'authority', nouns: 'authorities', add,
+	listView(ctx.target, {rows: data.rows, noun: 'authority', nouns: 'authorities', add: add(),
 		text: row => [row.descr, row.issuer, row.subject, row.serialNumber].join(' '),
 		filters: [{id: 'internal', label: 'Internal', test: row => row.internal}, {id: 'external', label: 'External', test: row => !row.internal},
 			{id: 'expired', label: 'Expired', test: row => row.expired}, {id: 'used', label: 'In use', test: row => row.inUse.length > 0}],
@@ -116,6 +116,6 @@ export async function render(ctx) {
 			}
 			return cell;
 		},
-		empty: emptyState(message('No certificate authorities yet.'), message('Add or import an authority to sign certificates.')),
+		empty: emptyState(message('No certificate authorities yet.'), message('Add or import an authority to sign certificates.'), add('secondary')),
 	});
 }

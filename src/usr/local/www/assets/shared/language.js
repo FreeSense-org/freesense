@@ -4,72 +4,60 @@ let catalogue = {};
 let generation = 0;
 const originals = new WeakMap();
 
+// The shell registers how to fetch the signed-in bundle (GET /api/v1/language?lang=<code>); this module holds no credentials.
+let loadBundle = null;
+let plurals = new Intl.PluralRules('en-US');
+
+export function configureLanguage(load) { loadBundle = load; }
+
+/** Load the catalogue of a language from the server. English, an unknown code or a failed request leave the built-in English text. */
 export async function setLanguage(code) {
 	const requested = ++generation;
-	let messages = {};
-	let tag = 'en-US';
-	if (code === 'de_DE') {
+	let bundle = null;
+	if (code && loadBundle) {
 		try {
-			messages = (await import('../locales/de.js')).default;
-			tag = 'de-DE';
+			bundle = await loadBundle(code);
 		} catch {
-			// Keep the built-in English strings usable if the optional catalogue cannot be loaded.
+			// Keep the built-in English strings usable if the catalogue cannot be loaded.
 		}
 	}
 	if (requested !== generation) return false;
+	const messages = bundle?.messages && typeof bundle.messages === 'object' ? bundle.messages : {};
+	const tag = typeof bundle?.meta?.tag === 'string' ? bundle.meta.tag : 'en-US';
+	try {
+		plurals = new Intl.PluralRules(tag);
+	} catch {
+		plurals = new Intl.PluralRules('en-US');
+	}
 	const changed = document.documentElement.lang !== tag;
 	catalogue = messages;
 	document.documentElement.lang = tag;
 	return changed;
 }
 
+// A plural entry is an object of forms (zero, one, two, few, many, other); the form follows values.count.
+function entryText(entry, values) {
+	if (typeof entry === 'string') return entry;
+	const count = Number(values?.count);
+	return (Number.isFinite(count) && entry[plurals.select(count)]) || entry.other;
+}
+
+// The language pickers label a machine translation as "<native name> (machine translated)" (Catalogues::choices); the suffix
+// has one catalogue entry, whatever the language name.
+const MACHINE_LABEL = /^(.+) \(machine translated\)$/;
+
 export function message(english, values) {
-	const text = Object.hasOwn(catalogue,english) ? catalogue[english] : english;
+	if (!Object.hasOwn(catalogue,english) && Object.hasOwn(catalogue,'{language} (machine translated)')) {
+		const labelled = MACHINE_LABEL.exec(english);
+		if (labelled) return message('{language} (machine translated)',{language: labelled[1]});
+	}
+	const text = Object.hasOwn(catalogue,english) ? entryText(catalogue[english],values) : english;
 	return values ? text.replace(/\{(\w+)\}/g,(match,key)=>Object.hasOwn(values,key) ? String(values[key]) : match) : text;
 }
 
-// Catalogue keys with placeholders, as patterns for the sentences the server builds. Longer fixed text is tried first.
-let patterns = null;
-let patternsOf = null;
-
-function serverPatterns() {
-	if (patternsOf !== catalogue) {
-		patternsOf = catalogue;
-		patterns = Object.keys(catalogue).filter(key => /\{\w+\}/.test(key) && (key.replace(/\{\w+\}/g, '').trim().length > 5 || key.includes('}; it {')))
-			.sort((a, b) => b.replace(/\{\w+\}/g, '').length - a.replace(/\{\w+\}/g, '').length)
-			.map(key => {
-				const names = [];
-				const source = key.split(/(\{\w+\})/).map(part => {
-					const name = /^\{(\w+)\}$/.exec(part);
-					if (!name) return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-					names.push(name[1]);
-					// A device name or a number is one word, so it can follow another placeholder.
-					return ['device', 'number'].includes(name[1]) ? '([^ ]+)' : '(.+?)';
-				}).join('');
-				return {key, names, expression: new RegExp('^' + source + '$')};
-			});
-	}
-	return patterns;
-}
-
-/** A sentence from the server: a fixed one, or one whose key has placeholders for the names and numbers in it. */
-export function serverMessage(text) {
-	if (typeof text !== 'string' || Object.hasOwn(catalogue, text)) return message(text);
-	for (const {key, names, expression} of serverPatterns()) {
-		const found = expression.exec(text);
-		if (found) return message(key, Object.fromEntries(names.map((name, index) => [name, serverPart(found[index + 1])])));
-	}
-	return text;
-}
-
-// A name or number inside such a sentence, or a sentence of its own (a reason, often without its final period).
-function serverPart(text) {
-	if (!text.includes(' ')) return message(text);
-	const translated = serverMessage(text);
-	if (translated !== text) return translated;
-	const sentence = serverMessage(text + '.');
-	return sentence === text + '.' ? text : sentence.replace(/\.$/, '');
-}
+// Sentences the server builds (errors, receipts, reports) arrive translated: the server answers in the language of the
+// account. This is the name callers use for text that may have come from the server; it is a plain message().
+export const serverMessage = message;
 
 /** Mark only fixed interface copy. Preserve icons, shortcuts, input values and account-provided text. */
 export function translateStatic(root) {

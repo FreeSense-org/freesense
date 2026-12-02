@@ -1,25 +1,9 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .nic-mono { font-family: "IBM Plex Mono", Consolas, monospace; }
-.nic-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: .9rem 0 .3rem; }
-.nic-toolbar input[type="search"] { flex: 1 1 18rem; width: auto; max-width: 28rem; }
-.nic-toolbar :is(select, .fs-select) { min-width: 10rem; }
-.nic-profile { display: inline-flex; align-items: center; margin-inline-start: auto; padding: .25rem .75rem; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); text-decoration: none; font-size: .88rem; white-space: nowrap; }
-.nic-profile:hover, .nic-profile:focus-visible { border-color: var(--accent); color: var(--accent); }
 .nic-pager { align-items: center; margin-top: .75rem; }
-.nic-badge { display: inline-block; padding: 0 .45rem; border-radius: 999px; font-size: .78rem; font-weight: 600; line-height: 1.5; border: 1px solid var(--line); background: var(--inset); color: var(--ink); }
-.nic-badge.is-up { color: light-dark(#246728, #9ad79c); border-color: currentColor; background: transparent; }
-.nic-badge.is-down { color: var(--danger); border-color: currentColor; background: transparent; }
-.nic-badge.is-info { color: var(--accent); border-color: currentColor; background: transparent; }
-.nic-chips { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
-.nic-chip { position: relative; display: inline-block; min-width: 2.6rem; padding: .05rem .5rem; border-radius: .3rem; border: 1px solid var(--line); background: var(--inset); color: var(--muted); font-size: .8rem; font-weight: 600; text-align: center; }
-.nic-chip.is-on { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--accent); }
-.nic-chip.is-na { opacity: .55; text-decoration: line-through; }
-.nic-chip.is-custom::after { content: ""; position: absolute; top: -3px; right: -3px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .nic-cap { min-width: 0; font-family: "IBM Plex Mono", Consolas, monospace; }
 .nic-custom { margin-inline-start: .35rem; padding: 0 .35rem; border-radius: .25rem; background: color-mix(in srgb, var(--accent) 14%, var(--surface)); color: var(--accent); font-size: .78rem; font-weight: 600; }
-.nic-legend { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; align-items: center; font-size: .86rem; }
-.nic-legend .nic-chip { min-width: 0; margin-inline-end: .2rem; }
 .nic-dialog { width: min(46rem, calc(100% - 2rem)); }
 .nic-form { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: .65rem 1rem; align-items: start; }
 .nic-form > label { margin: .45rem 0 0; font-weight: 600; }
@@ -54,3 +38,8 @@ form[aria-label="NIC profile"] > .nic-actions { max-width: 58rem; }
 	.nic-form, .nic-facts { grid-template-columns: 1fr; gap: .25rem; }
 	.nic-form > label { margin-top: .6rem; }
 }
+
+/* The offload badges are the shared badge (ui.badge); only the not-supported look and the caption are page rules. */
+.fs-badge[data-offload="na"] { opacity: .65; text-decoration: line-through; }
+.nic-legend { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; align-items: center; margin-block: .85rem 0; }
+.nic-legend > span { display: inline-flex; align-items: center; gap: .4rem; }

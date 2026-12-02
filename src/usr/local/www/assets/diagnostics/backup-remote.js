@@ -3,7 +3,7 @@
 // row actions, the target editor in a dialog, browse and restore of the files on a target, and the schedule settings.
 import {editorDialog, rowCommand, settingsForm, withHelp} from '../shared/settings-form.js';
 import {message, serverMessage} from '../shared/language.js';
-import {badge, banner, button, choices, el, emptyState, hint, iconButton, labeled, rowActions, showWhen, toolbar, toolbarFill} from '../shared/ui.js';
+import {addButton, badge, banner, button, choices, el, emptyState, hint, iconButton, labeled, rowActions, showWhen, toolbar, toolbarFill} from '../shared/ui.js';
 import {table} from '../shared/page-parts.js';
 import {saveFile} from './backup-file.js';
 
@@ -55,9 +55,11 @@ export async function render(ctx) {
 		target.append(banner(message('Remote backup is turned off; targets are only used for manual backups.'), undefined, 'warn'));
 	}
 	target.append(result);
-	if (editable) target.append(toolbar(toolbarFill(), button(message('Add target'), () => edit(null), '')));
+	const add = kind => addButton(message('Add target'), () => edit(null), kind);
+	if (editable) target.append(toolbar(toolbarFill(), add()));
 	if (!state.targets.length) {
-		target.append(emptyState(message('No backup targets yet.'), message('Add an SFTP, S3 or WebDAV target to keep encrypted copies of the configuration off the firewall.')));
+		target.append(emptyState(message('No backup targets yet.'), message('Add an SFTP, S3 or WebDAV target to keep encrypted copies of the configuration off the firewall.'),
+			editable ? add('secondary') : undefined));
 	} else {
 		target.append(table([message('Target'), message('Status'), message('Last success'), message('Last result'), message('Actions')], state.targets.map(row => {
 			const name = row.descr || row.id;

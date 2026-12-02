@@ -6,6 +6,7 @@
 // express shows the server's note under its row (saved, never dropped). Renew and Release act on the running client.
 import {notify} from '../shared/notify.js';
 import {actions, button, choices, el, hint} from '../shared/ui.js';
+import {message as translated} from '../shared/language.js';
 
 // The pinned order of interfaces_edit_ipv6_types(); Static IPv6 is kept as stored (LAN/WAN static routing has its own page).
 const typeLabels = {none: 'None', dhcp6: 'DHCP6', slaac: 'SLAAC', '6rd': '6rd Tunnel', '6to4': '6to4 Tunnel', track6: 'Track Interface'};
@@ -154,9 +155,9 @@ export function ipv6Panels(form, state, ctx, boxes, operations = {}) {
 		for (const option of form.querySelector('[name="' + name + '"]')?.options ?? []) option.textContent = labels[option.value] ?? option.value;
 	}
 	const typeRow = type6.closest('[data-field]');
-	if (state.staticIpv6Owned) typeRow.append(hint('Static IPv6 routing owns IPv6 on LAN and WAN; edit it on the Static IPv6 page.'));
+	if (state.staticIpv6Owned) typeRow.append(hint(translated('Static IPv6 routing owns IPv6 on LAN and WAN; edit it on the Static IPv6 page.')));
 	if (ctx.permissions?.ipv6 && (state.role === 'wan' || state.role === 'lan')) {
-		const anchor = el('a', 'Static IPv6 routing of LAN and WAN');
+		const anchor = el('a', translated('Static IPv6 routing of LAN and WAN'));
 		anchor.href = '/interfaces/ipv6';
 		anchor.dataset.page = '';
 		typeRow.append(anchor);
@@ -173,7 +174,7 @@ export function ipv6Panels(form, state, ctx, boxes, operations = {}) {
 	const range = hint('');
 	const updateRange = () => {
 		const item = (state.ipv6Trackable ?? []).find(entry => entry.role === trackSelect.value);
-		range.textContent = 'Hexadecimal from 0 to ' + (item ? item.maxPrefixId.toString(16) : '0') + '.';
+		range.textContent = translated('Hexadecimal from 0 to ') + (item ? item.maxPrefixId.toString(16) : '0') + '.';
 	};
 	trackSelect.addEventListener('change', updateRange);
 	updateRange();
@@ -182,7 +183,7 @@ export function ipv6Panels(form, state, ctx, boxes, operations = {}) {
 	for (const [label, names] of groups) group(form, label, names);
 	// The secret is write-only: the server never sends it.
 	const secret = form.querySelector('[name="adv_dhcp6_key_info_statement_secret"]');
-	if (secret && state.ipv6SecretStored) secret.placeholder = 'Unchanged';
+	if (secret && state.ipv6SecretStored) secret.placeholder = translated('Unchanged');
 	for (const [name, text] of Object.entries(help)) row(form, name)?.append(hint(text));
 	// Settings dhcpcd cannot express: saved, with the reason under the row.
 	for (const [name, note] of Object.entries(state.dhcp6Notes ?? {})) {
@@ -228,7 +229,7 @@ export function ipv6Panels(form, state, ctx, boxes, operations = {}) {
 		const row = actions();
 		row.classList.add('justify-content-end');
 		row.dataset.dhcp6Actions = '';
-		row.append(button('Release', act(release, 'Released.')), button('Renew', act(renew, 'Renewed.')));
+		row.append(button(translated('Release'), act(release, 'Released.')), button(translated('Renew'), act(renew, 'Renewed.')));
 		dhcpBox.append(row);
 	}
 	const advanced = form.querySelector('[data-computed="adv_dhcp6_config_advanced"], [name="adv_dhcp6_config_advanced"]');

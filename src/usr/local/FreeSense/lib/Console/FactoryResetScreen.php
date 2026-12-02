@@ -24,49 +24,50 @@ final readonly class FactoryResetScreen {
 	 * @param Closure(): bool $reboot
 	 */
 	public function __construct(private FactoryReset $reset, private Closure $ports, private Closure $hash, private Closure $removePackages,
-		private Closure $reboot, private PasswordPolicy $policy = new PasswordPolicy()) {}
+		private Closure $reboot, private PasswordPolicy $policy = new PasswordPolicy(), private ConsoleText $text = new ConsoleText()) {}
 
-	public static function standard(FactoryReset $reset, Closure $ports, Closure $command): self {
+	public static function standard(FactoryReset $reset, Closure $ports, Closure $command, ConsoleText $text = new ConsoleText()): self {
 		return new self($reset, $ports, (new BcryptHasher())->hash(...),
 			static fn(): bool => trim($command(['/usr/local/sbin/pkg', 'query', '-g', '%n', 'FreeSense-pkg-*'])->stdout) === ''
 				|| $command(['/usr/local/sbin/pkg', 'delete', '-y', '-g', 'FreeSense-pkg-*'])->exitCode === 0,
-			static fn(): bool => $command(['/sbin/shutdown', '-r', 'now'])->exitCode === 0);
+			static fn(): bool => $command(['/sbin/shutdown', '-r', 'now'])->exitCode === 0, text: $text);
 	}
 
 	public function run(Closure $ask, Closure $askHidden): string {
+		$t = $this->text;
 		try {
 			$ports = $this->reset->ports(($this->ports)());
 		} catch (RuntimeException $error) {
-			return $error->getMessage();
+			return $t->message($error->getMessage());
 		}
-		$answer = $ask("Reset to factory defaults\n"
-			. "All settings, users, keys and optional packages are removed and the firewall reboots.\n"
-			. ($ports['lan'] === null ? "Afterwards: single interface {$ports['wan']} by DHCP, WebUI from private networks, user \"admin\".\n"
-				: "Afterwards: WAN {$ports['wan']} by DHCP, LAN {$ports['lan']} " . FactoryReset::LAN_ADDRESS . "/24 with DHCP, user \"admin\".\n")
-			. 'Type ' . self::CONFIRM . ' to continue. Anything else cancels.');
+		$answer = $ask($t->t('Reset to factory defaults') . "\n"
+			. $t->t('All settings, users, keys and optional packages are removed and the firewall reboots.') . "\n"
+			. ($ports['lan'] === null ? $t->t('Afterwards: single interface {wan} by DHCP, WebUI from private networks, user "admin".', ['wan' => $ports['wan']])
+				: $t->t('Afterwards: WAN {wan} by DHCP, LAN {lan} {address}/24 with DHCP, user "admin".', ['wan' => $ports['wan'], 'lan' => $ports['lan'], 'address' => FactoryReset::LAN_ADDRESS])) . "\n"
+			. $t->t('Type {word} to continue. Anything else cancels.', ['word' => self::CONFIRM]));
 		if ($answer !== self::CONFIRM) {
-			return 'Factory reset cancelled. Nothing was changed.';
+			return $t->t('Factory reset cancelled. Nothing was changed.');
 		}
-		$password = $askHidden("Choose the new password of \"admin\". Input is hidden. An empty line cancels.\nNew password:");
+		$password = $askHidden($t->t('Choose the new password of "admin". Input is hidden. An empty line cancels.') . "\n" . $t->t('New password:'));
 		if ($password === null || $password === '') {
-			return 'Factory reset cancelled. Nothing was changed.';
+			return $t->t('Factory reset cancelled. Nothing was changed.');
 		}
 		if (($errors = $this->policy->errors('admin', $password)) !== []) {
-			return implode(' ', $errors) . ' Nothing was changed.';
+			return implode(' ', array_map($t->message(...), $errors)) . ' ' . $t->t('Nothing was changed.');
 		}
-		if ($askHidden('Repeat the password:') !== $password) {
-			return 'The passwords do not match. Nothing was changed.';
+		if ($askHidden($t->t('Repeat the password:')) !== $password) {
+			return $t->t('The passwords do not match. Nothing was changed.');
 		}
 		try {
 			$warnings = $this->reset->apply(FactoryReset::configuration($ports['wan'], $ports['lan'], ($this->hash)($password)));
 		} catch (Throwable) {
-			return 'The factory reset failed. Nothing was changed.';
+			return $t->t('The factory reset failed. Nothing was changed.');
 		}
 		if (!($this->removePackages)()) {
-			$warnings[] = 'Some optional packages could not be removed.';
+			$warnings[] = $t->t('Some optional packages could not be removed.');
 		}
 		$restarting = ($this->reboot)();
-		return 'Factory defaults are saved. ' . ($restarting ? 'The firewall is rebooting.' : 'Reboot the firewall now.')
-			. implode('', array_map(static fn(string $warning): string => "\nWARNING: " . $warning, $warnings));
+		return $t->t('Factory defaults are saved.') . ' ' . ($restarting ? $t->t('The firewall is rebooting.') : $t->t('Reboot the firewall now.'))
+			. implode('', array_map(static fn(string $warning): string => "\n" . $t->t('WARNING: {text}', ['text' => $t->message($warning)]), $warnings));
 	}
 }

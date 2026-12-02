@@ -29,7 +29,8 @@ final class ConsoleLock {
 	 * @param ?Closure(int):void $pause
 	 */
 	public function __construct(private readonly ConfigurationStore $store, private readonly PasswordHasher $hasher,
-		private readonly bool $console = true, private readonly ?Closure $log = null, private readonly ?Closure $pause = null) {}
+		private readonly bool $console = true, private readonly ?Closure $log = null, private readonly ?Closure $pause = null,
+		private readonly ConsoleText $text = new ConsoleText()) {}
 
 	public function required(): bool {
 		return $this->console && !$this->unlocked && $this->hashes() !== null;
@@ -44,10 +45,10 @@ final class ConsoleLock {
 		if (!$this->required()) {
 			return true;
 		}
-		$say = 'The console menu is password protected.';
+		$say = $this->text->t('The console menu is password protected.');
 		for ($try = 1; $try <= self::ATTEMPTS; $try++) {
-			$name = $ask($say . "\nUser name:");
-			$password = $name === null || $name === '' ? null : $askHidden('Password:');
+			$name = $ask($say . "\n" . $this->text->t('User name:'));
+			$password = $name === null || $name === '' ? null : $askHidden($this->text->t('Password:'));
 			$accounts = $this->hashes();
 			if ($accounts === null) {
 				return true;
@@ -62,7 +63,7 @@ final class ConsoleLock {
 				($this->log)('Console menu: authentication failed.');
 			}
 			($this->pause ?? static function (int $seconds): void { sleep($seconds); })($try * 2);
-			$say = 'Wrong user name or password.';
+			$say = $this->text->t('Wrong user name or password.');
 		}
 		return false;
 	}

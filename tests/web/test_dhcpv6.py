@@ -53,7 +53,7 @@ class Fixture(AdvancedFixture):
                         "relayEnabled": s["relay"][6]["enabled"], "revision": self.revision}
             return {"interfaces": INTERFACES, "service": "running" if s["applied"] else "stopped", "selected": selected}
         if path == API + SETTINGS:
-            return s["settings"] | {"relayEnabled": False, "interfaces": INTERFACES, "revision": self.revision}
+            return s["settings"] | {"relayEnabled": False, "interfaces": s.get("interfaces", INTERFACES), "revision": self.revision}
         for family, page in ((4, RELAY4), (6, RELAY6)):
             if path == API + page:
                 return s["relay"][family] | {"serverEnabled": family == 6 and s["values"]["enabled"], "family": family, "service": "stopped",
@@ -147,6 +147,23 @@ class Dhcp6BrowserTests(AdvancedBrowserCase):
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
         self.page.on("dialog", lambda dialog: dialog.accept())
         self.sign_in(path)
+
+    def test_many_interfaces_fit_one_row_and_remain_reachable(self):
+        self.server.state["interfaces"] = [
+            {"interface": f"opt{i}", "label": f"Production VLAN {100 + i}"} for i in range(18)
+        ]
+        self.sign_in(SETTINGS)
+        strip = self.page.locator('[data-page-tabs="services-dhcpv6"]')
+        for width in (360, 1280):
+            self.page.set_viewport_size({"width": width, "height": 900})
+            more = strip.get_by_role("button", name="More")
+            expect(more).to_be_visible()
+            self.assertLessEqual(strip.bounding_box()["height"], 48)
+            more.click()
+            last = strip.get_by_role("link", name="Production VLAN 117")
+            expect(last).to_be_visible()
+            expect(last).to_have_attribute("href", PAGE + "?if=opt17")
+            more.click()
 
     def test_interface_tab_save_error_then_save_and_apply(self):
         self.sign_in(PAGE)

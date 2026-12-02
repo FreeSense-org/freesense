@@ -19,14 +19,16 @@ final class PerformanceLoader {
 	/** @return array<string,string> loader key => value, in file order */
 	public static function values(PerformanceSettings $settings, HardwareFacts $facts): array {
 		$values = [];
-		if (!$settings->netisrSingle && $facts->rss) {
+		if ($settings->netisrSingle) {
+			$values['net.isr.maxthreads'] = '1';
+		} elseif ($facts->rss) {
 			$values['net.isr.maxthreads'] = '-1';
 			$values['net.isr.bindthreads'] = '1';
 		}
 		if ($settings->nmbclusters !== null) {
 			$values['kern.ipc.nmbclusters'] = (string)$settings->nmbclusters;
 		}
-		if (!$settings->hwpstate) {
+		if (!$settings->hwpstate && $facts->hwpstateSupported()) {
 			if ($facts->vendor !== 'amd') {
 				$values['hint.hwpstate_intel.0.disabled'] = '1';
 			}
@@ -34,7 +36,7 @@ final class PerformanceLoader {
 				$values['machdep.hwpstate_amd_cppc_enable'] = '0';
 			}
 		}
-		if ($settings->hwpstateControlLevel !== '') {
+		if ($settings->hwpstateControlLevel !== '' && $facts->supportsControlLevel()) {
 			$values['machdep.hwpstate_pkg_ctrl'] = $settings->hwpstateControlLevel;
 		}
 		if ($settings->flag('pti_disabled')) {
@@ -87,6 +89,10 @@ final class PerformanceLoader {
 		foreach (self::managedKeys() as $key) {
 			$booted = $facts->kenvOrNull($key);
 			$expected = $wanted[$key] ?? null;
+			// The shipped base loader already defaults maxthreads to -1.
+			if ($expected === null && $key === 'net.isr.maxthreads' && $booted === '-1') {
+				continue;
+			}
 			if ($expected !== null ? $booted !== $expected : ($booted !== null && !str_starts_with($key, 'cpu_microcode'))) {
 				$reasons[] = self::reason($key);
 			}

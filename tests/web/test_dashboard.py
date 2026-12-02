@@ -469,7 +469,7 @@ class DashboardBrowserTests(AdvancedBrowserCase):
         self.item(self.menu("Interfaces"), "Settings…").click()
         dialog = self.page.get_by_role("dialog", name="Interfaces settings")
         expect(dialog).to_be_visible()
-        expect(dialog.get_by_role("checkbox", name="Show interfaces without link")).to_be_checked()
+        expect(dialog.get_by_role("switch", name="Show interfaces without link")).to_be_checked()
         for name in ("WAN", "LAN", "OPT1"):
             expect(dialog.get_by_role("checkbox", name=name, exact=True)).to_be_checked()
         dialog.get_by_role("checkbox", name="OPT1", exact=True).uncheck()
@@ -502,7 +502,7 @@ class DashboardBrowserTests(AdvancedBrowserCase):
         self.assert_saved(lambda: (self.last("traffic")["iface"], self.last("traffic")["window"]), ("lan", "1m"))
         # Gateways: history. System: rows. DHCP leases: how many.
         self.item(self.menu("Gateways"), "Settings…").click()
-        self.page.get_by_role("dialog", name="Gateways settings").get_by_role("checkbox", name="Show history").uncheck()
+        self.page.get_by_role("dialog", name="Gateways settings").get_by_role("switch", name="Show history").uncheck()
         self.page.get_by_role("button", name="Save", exact=True).click()
         self.assert_saved(lambda: self.last("gateways")["showHistory"], False)
         self.item(self.menu("System"), "Settings…").click()

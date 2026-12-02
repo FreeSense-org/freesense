@@ -7,6 +7,7 @@ use FreeSense\Http\ManagementResponse;
 use FreeSense\Http\PageReader;
 use DOMDocument;
 use FreeSense\Config\ConfigurationStore;
+use FreeSense\Language\Catalogues;
 use FreeSense\System\GeneralSettingsEditor;
 use FreeSense\System\GeneralSettings;
 
@@ -14,7 +15,10 @@ use FreeSense\System\GeneralSettings;
 final readonly class GeneralSetupPage implements PageReader {
 	public function read(ConfigurationStore $store, DOMDocument $document, string $path, array $query = []): ManagementResponse {
 		$settings = GeneralSettings::fromDocument($document);
-		return new ManagementResponse(200, ['data' => ['revision' => $settings->revision()] + $settings->record()
+		$record = $settings->record();
+		// A saved language that is no longer installed is shown as English, so the page still saves.
+		if (!array_key_exists($record['language'], (new Catalogues())->available())) $record['language'] = Catalogues::ENGLISH['code'];
+		return new ManagementResponse(200, ['data' => ['revision' => $settings->revision()] + $record
 			+ ['warnings' => GeneralSettingsEditor::warnings($settings)]]);
 	}
 }

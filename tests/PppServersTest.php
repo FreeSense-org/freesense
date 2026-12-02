@@ -82,6 +82,10 @@ foreach (['set ippool add p0 10.20.0.10 10.20.0.14', 'set iface name l2tps', 'se
 	srvCheck(str_contains($files['mpd.conf'], $line), "The L2TP configuration lacks: $line\n" . $files['mpd.conf']);
 }
 srvCheck(!str_contains($files['mpd.conf'], 'radius'), 'L2TP without RADIUS writes no RADIUS lines.');
+// The empty RADIUS elements a save without a server leaves behind are empty values, not "1".
+srvCheck($l2tp['radiusServer'] === '' && !$l2tp['hasRadiusSecret'], 'Empty RADIUS elements read back as empty.');
+srvRefused(fn() => L2tpSettings::save($doc, L2tpSettings::revision($doc), ['enable' => true, 'interface' => 'wan', 'localip' => '10.20.1.1',
+	'remoteip' => '10.20.0.10', 'subnet' => 24, 'units' => 5, 'paporchap' => 'pap', 'radiusEnable' => true, 'radiusServer' => '192.0.2.10']), 'radiusSecret');
 $rev = L2tpSettings::revision($doc);
 srvRefused(fn() => L2tpSettings::saveUser($doc, $rev, null, ['username' => 'zed', 'password' => 'x']), 'username');
 srvRefused(fn() => L2tpSettings::saveUser($doc, $rev, null, ['username' => 'amy', 'password' => '!x']), 'password');

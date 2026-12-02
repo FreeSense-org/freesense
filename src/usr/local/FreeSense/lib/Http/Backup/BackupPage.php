@@ -15,7 +15,12 @@ final readonly class BackupPage implements PageReader {
 	public function read(ConfigurationStore $store, DOMDocument $document, string $path, array $query = []): ManagementResponse {
 		$rows = static fn(array $areas): array => array_map(static fn(BackupArea $area): array =>
 			['value' => $area->value, 'label' => $area->label(), 'extra' => $area->extraData() !== null], $areas);
+		try {
+			$fleet = \FreeSense\Fleet\NodeBackup::status(new \FreeSense\Fleet\NodeFiles($store->directory),$document);
+		} catch (\Throwable) {
+			$fleet = null;
+		}
 		return new ManagementResponse(200, ['data' => ['present' => $rows(BackupBuilder::presentAreas($document)),
-			'areas' => $rows(BackupArea::cases())]]);
+			'areas' => $rows(BackupArea::cases())] + ($fleet === null ? [] : ['fleetBackup'=>$fleet])]);
 	}
 }

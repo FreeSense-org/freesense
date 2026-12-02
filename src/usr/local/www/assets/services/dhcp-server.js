@@ -1,8 +1,8 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 // Services > DHCP Server (pinned services_dhcp.php). The shell draws the tab row (Settings, then one tab per internal interface
 // with a static IPv4 subnet); each interface tab has its settings, Apply Changes and the way to its static mappings.
-import {settingsForm} from '../shared/settings-form.js';
-import {actionLink, banner, button, emptyState, iconButton, pageActions, panel, rowActions, toolbar, toolbarFill} from '../shared/ui.js';
+import {serviceToggle, settingsForm} from '../shared/settings-form.js';
+import {addButton, actionLink, banner, emptyState, iconButton, pageActions, panel, rowActions, toolbar, toolbarFill} from '../shared/ui.js';
 import {table} from '../shared/page-parts.js';
 import {annotate, deleteForm, editor, textArea, withListHelp} from './dhcpv6.js';
 import {message} from '../shared/language.js';
@@ -77,7 +77,7 @@ function pools(content, state, operations, api, signal, refresh) {
 			sections: poolSections(Object.keys(descriptor.fields)), notes: help, hidden: ['interface', 'id'], api, signal, refresh,
 			message: message('Address pool saved. Apply the changes to serve it.')});
 	};
-	if (operations.createDhcpPool) box.append(toolbar(toolbarFill(), button(message('Add Address Pool'), () => open(null), '')));
+	if (operations.createDhcpPool) box.append(toolbar(toolbarFill(), addButton(message('Add Address Pool'), () => open(null), 'secondary')));
 	if (!state.pools.length) box.append(emptyState(message('No additional pools on this interface.')));
 	else box.append(table([message('Pool Start'), message('Pool End'), message('Description'), message('Actions')], state.pools.map(row => {
 		const actions = rowActions();
@@ -131,11 +131,12 @@ export async function dhcpServerPage(ctx, role, edit) {
 	const descriptor = forms?.operations?.saveDhcpServer;
 	if (descriptor) {
 		const names = Object.keys(descriptor.fields);
-		settingsForm(content, {operation: 'saveDhcpServer', descriptor: withListHelp({...descriptor, checks: state.checks}, help), values: state,
+		const settings = settingsForm(content, {operation: 'saveDhcpServer', descriptor: withListHelp({...descriptor, checks: state.checks}, help), values: state,
 			sections: sections(names), accordion: 'dhcp-' + role, alwaysSubmit: names.slice(names.indexOf('dnsRegistrationPolicy')),
 			fieldEditors: {byName: {customKeaConfig: textArea('JSON Configuration')}},
 			title: message('DHCP Server settings'), submit: message('Save DHCP settings'), api, signal,
 			saved: () => showPage(false, message('DHCP settings saved. Apply the changes to serve them, and the DNS resolver if registration settings changed.'))});
+		serviceToggle(signal, {...settings, field: 'enabled', name: 'DHCP Server', enabled: state.enabled, staged: true});
 		// The tab chooses the interface.
 		const choice = content.querySelector('form [name="interface"]')?.closest('[data-field]');
 		if (choice) choice.hidden = true;

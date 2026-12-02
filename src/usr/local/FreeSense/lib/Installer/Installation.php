@@ -46,10 +46,11 @@ final class Installation {
 		$packages = $this->packageInstaller();
 		$target = new TargetConfiguration($plan, $this->configuration->settings, $this->configuration->adminHash, $this->storage->firmware,
 			$this->configuration->console, restoreXml: $this->configuration->restoreXml, restoreOriginal: $this->configuration->restoreOriginal);
+		$repositoryFiles = $packages->installedRepositoryFiles();
 		try {
 			$runner->run($plan->prepare);
 			$this->repositoryFile($packages);
-			$this->keyFiles($packages);
+			$this->writeRepositoryFiles($repositoryFiles);
 			$runner->run($packages->steps());
 			$target->write($this->root, self::hostId());
 			$runner->run($target->steps($this->root));
@@ -76,14 +77,14 @@ final class Installation {
 		}
 	}
 
-	private function keyFiles(PackageInstaller $packages): void {
-		foreach ($packages->keyFiles() as $path => $content) {
+	private function writeRepositoryFiles(array $files): void {
+		foreach ($files as $path => $content) {
 			$target = $this->root . $path;
 			if (!is_dir(dirname($target)) && !mkdir(dirname($target), 0755, true) && !is_dir(dirname($target))) {
-				throw new RuntimeException('Cannot create the repository key directory.');
+				throw new RuntimeException('Cannot create the repository configuration directory.');
 			}
 			if (file_put_contents($target, $content) !== strlen($content)) {
-				throw new RuntimeException('Cannot write the repository key.');
+				throw new RuntimeException('Cannot write an installed repository file.');
 			}
 		}
 	}

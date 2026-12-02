@@ -5,8 +5,8 @@
 // The nested-row table and the tabbed long-form editor are page-local and liftable to shared/ui.js (requests.md, agent bootstrap).
 import {registerForm} from '../shared/commands.js';
 import {settingsForm} from '../shared/settings-form.js';
-import {asIconButton, badge, banner, button, countLabel, el, emptyState, errorOutput, hint, iconButton, labeled, modal, rowActions, tab, tabs,
-	toolbar, toolbarFill} from '../shared/ui.js';
+import {addButton, asIconButton, badge, banner, countLabel, el, emptyState, errorOutput, hint, iconButton, labeled, modal, rowActions, tab, tabs,
+	toolbar, toolbarFill, formCancel} from '../shared/ui.js';
 import {table} from '../shared/page-parts.js';
 import {message} from '../shared/language.js';
 
@@ -59,11 +59,13 @@ export function tabbedPanels(form, sections, label) {
 		const owner = [...panels].find(([, p]) => p === panel)?.[0];
 		if (owner) show(owner);
 	}, true);
+	// The shared client un-hides the panel of a bad field, so the selected tab, not the panel, says whether it is in view.
+	const ownerOf = field => [...panels].find(([, p]) => p === field.closest('[data-form-panel]'))?.[0];
 	new MutationObserver(() => {
-		const invalid = form.querySelector('[aria-invalid="true"]');
-		const panel = invalid?.closest('[data-form-panel]');
-		const owner = [...panels].find(([, p]) => p === panel)?.[0];
-		if (owner && panel.hidden) show(owner);
+		const invalid = [...form.querySelectorAll('[aria-invalid="true"]')].filter(ownerOf);
+		if (!invalid.length || invalid.some(field => links.get(ownerOf(field))?.hasAttribute('aria-current'))) return;
+		show(ownerOf(invalid[0]));
+		invalid[0].focus();
 	}).observe(form, {subtree: true, attributes: true, attributeFilter: ['aria-invalid']});
 	show(sections[0].title);
 	return {show, panels};
@@ -176,7 +178,7 @@ async function phase1Editor(content, ops, api, signal, reload, query) {
 	if (psk && data.pskSet) psk.placeholder = message('A key is stored; leave empty to keep it');
 	annotate(form, HELP);
 	tabbedPanels(form, P1_SECTIONS, message('Phase 1 editor sections'));
-	form.querySelector('[data-form-actions]')?.prepend(button('Cancel', () => editor.close()));
+	formCancel(form, () => editor.close());
 	editor.open();
 }
 
@@ -213,7 +215,7 @@ async function phase2Editor(content, ops, api, signal, reload, query) {
 	annotate(form, HELP);
 	if (data.mobile) form.querySelector('[data-form-panel]')?.append(hint(message('Remote network: Mobile Client (the virtual address pool of the Mobile Clients tab).')));
 	tabbedPanels(form, P2_SECTIONS, message('Phase 2 editor sections'));
-	form.querySelector('[data-form-actions]')?.prepend(button('Cancel', () => editor.close()));
+	formCancel(form, () => editor.close());
 	editor.open();
 }
 
@@ -259,8 +261,8 @@ export async function render(ctx) {
 	const count = countLabel('tunnel');
 	bar.append(toolbarFill(), count);
 	if (ops.saveIpsecPhase1) {
-		bar.append(button(message('Add P1'), () => open1({}), ''));
-		if (!state.hasMobilePhase1 && state.mobileEnabled) bar.append(button(message('Add Mobile P1'), () => open1({search: 'mobile=1'}), ''));
+		bar.append(addButton(message('Add P1'), () => open1({})));
+		if (!state.hasMobilePhase1 && state.mobileEnabled) bar.append(addButton(message('Add Mobile P1'), () => open1({search: 'mobile=1'}), 'secondary'));
 	}
 	const results = el('section');
 	target.append(bar, results);

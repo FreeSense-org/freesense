@@ -2,7 +2,7 @@
 import {applyChanges} from '../shared/apply-changes.js';
 import {editorDialog, listToolbar, rowCommand, settingsForm} from '../shared/settings-form.js';
 import {message as t} from '../shared/language.js';
-import {button, el, hint, iconButton, rowActions} from '../shared/ui.js';
+import {addButton, button, el, hint, iconButton, rowActions} from '../shared/ui.js';
 import {addressSuggestions, commonFilters, familyLabel, hideField, natList, showFields, stacked, statusBadge, suggest, value} from './nat-list.js';
 
 function external(row) {
@@ -41,7 +41,7 @@ export async function oneToOnePage(content, api, signal, permissions, selected, 
 		return box;
 	};
 	const add = [];
-	if (ops.createOneToOne) add.push(button(t('Add mapping'), () => open(''), ''), button(t('Add to the top'), () => open('', null, true)));
+	if (ops.createOneToOne) add.push(addButton(t('Add mapping'), () => open('')), addButton(t('Add to the top'), () => open('', null, true), 'secondary'));
 	if (!draft && ops.editOneToOne) add.push(button(t('Edit by ID'), () => open('known')));
 	if (add.length) content.append(listToolbar(...add));
 	if (draft) {

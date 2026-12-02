@@ -16,6 +16,7 @@ from threading import Thread
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
+from language_fixture import bundle, is_bundle
 from menu_fixture import with_menu
 from ui_helpers import value_of, workspace_mount
 
@@ -104,6 +105,8 @@ class Fixture(BaseHTTPRequestHandler):
             self.reply(200, file.read_bytes(), mime)
         elif self.headers.get("Authorization") != "Bearer fixture-key":
             self.reply(401, {"error": {"code": "unauthorized", "fields": {"token": "Fixture credential rejected."}}})
+        elif is_bundle(path):
+            self.reply(200, bundle(self.path))
         elif path == "/api/v1/session":
             self.session()
         elif path == "/api/v1/forms":

@@ -44,6 +44,14 @@ $wan = ['id' => 'wan', 'label' => 'WAN', 'ipv4' => 'dhcp', 'prefix4' => 0, 'ipv6
 $lan = ['id' => 'lan', 'label' => 'Office LAN', 'ipv4' => 'static', 'prefix4' => 24, 'ipv6' => 'track6', 'wireless' => false];
 $opt = ['id' => 'opt1', 'label' => 'Guests', 'ipv4' => 'static', 'prefix4' => 31, 'ipv6' => 'static', 'wireless' => true];
 $facts = new FakeTabFacts([$wan, $lan, $opt]);
+$installed = [
+	['id'=>'fleet-groups','title'=>'Fleet groups','path'=>'/system/fleet/groups','menu'=>'System','tab'=>['group'=>'fleet','label'=>'Groups','order'=>2]],
+	['id'=>'fleet-dashboard','title'=>'Fleet','path'=>'/status/fleet','menu'=>'Status','tab'=>['group'=>'fleet','label'=>'Dashboard','order'=>1]]
+];
+navCheck(tabLabels($definition->navigation([], $facts, [], $installed)['tabs'], 'package-fleet') === ['Dashboard','Groups'],
+	'Installed package tabs follow the descriptor order across menu sections.');
+navCheck(tabLabels($definition->navigation([], $facts, [], [$installed[0]])['tabs'], 'package-fleet') === ['Groups'],
+	'Package tab navigation must use only registrations supplied for this identity.');
 $all = [];
 foreach (PageCatalog::standard()->pages as $page) {
 	$all[] = ['id' => $page->id, 'path' => $page->path, 'title' => $page->title, 'allowed' => ['read' => true, 'edit' => false]];

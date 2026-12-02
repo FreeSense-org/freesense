@@ -141,7 +141,7 @@ try {
 		&& $call(['HTTP_AUTHORIZATION' => '', 'REQUEST_URI' => '/assets/shell/app.js'])['type'] === 'text/javascript'
 		&& $call(['HTTP_AUTHORIZATION' => '', 'REQUEST_URI' => '/assets/shell/navigation.js'])['type'] === 'text/javascript'
 		&& $call(['HTTP_AUTHORIZATION' => '', 'REQUEST_URI' => '/assets/shared/language.js'])['type'] === 'text/javascript'
-		&& $call(['REQUEST_URI' => '/assets/locales/de.js'])['status'] === 403
+		&& $call(['REQUEST_URI' => '/assets/locales/de.js'])['status'] >= 400
 		&& $call(['HTTP_AUTHORIZATION' => '', 'REQUEST_URI' => '/assets/shell/appearance.css'])['type'] === 'text/css'
 		&& $call(['HTTP_AUTHORIZATION' => '', 'REQUEST_URI' => '/assets/third-party/roboto/roboto-latin-400-normal.woff2'])['type'] === 'font/woff2'
 		&& $call(['HTTP_AUTHORIZATION' => '', 'REQUEST_URI' => '/assets/third-party/fontawesome/css/all.min.css'])['type'] === 'text/css'

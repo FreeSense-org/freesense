@@ -2,6 +2,8 @@
 // One table from FreeSense icon names to Font Awesome 6 Free classes (assets/third-party/fontawesome). Pages and the menu
 // ask for an icon by role name and never write a Font Awesome class; to swap a glyph, change this table only.
 // An icon is decoration: it is hidden from assistive technology. A control that only shows an icon needs its own accessible name.
+import {message} from './language.js';
+
 const ICONS = Object.freeze({
 	// Menu groups and pages.
 	system: 'fa-solid fa-gear',
@@ -158,6 +160,8 @@ const ICONS = Object.freeze({
 	'review': 'fa-solid fa-list-check',
 	'finish': 'fa-solid fa-flag-checkered',
 	'hide': 'fa-solid fa-eye-slash',
+	'back': 'fa-solid fa-arrow-left',
+	'next': 'fa-solid fa-arrow-right',
 });
 
 /** The Font Awesome class list for an icon name, or the generic circle for an unknown name. */
@@ -176,6 +180,8 @@ export function icon(name, ...extra) {
 // A heading without an explicit icon gets the concept icon its words name (first match wins), else the generic settings icon.
 // Keywords are English: page code passes the untranslated title.
 const TITLE_ICONS = [
+	[/^dashboard$/i, 'dashboard'], [/^wall display$/i, 'monitor'], [/^activity$/i, 'logs'], [/^connections$/i, 'exchange'],
+	[/^templates$/i, 'copy'], [/^policies$/i, 'rule'], [/^add and approve$/i, 'review'], [/^deployment factory$/i, 'install'],
 	[/web ?configurator|web console|webgui|https/i, 'web-console'], [/revocation|\bcrl\b/i, 'revocation'], [/certificate|\bca\b|authorit/i, 'certificate'],
 	[/secure shell|\bssh/i, 'ssh'], [/login protection|sshguard|brute/i, 'login-protection'], [/serial/i, 'serial'], [/console/i, 'console-menu'],
 	[/ldap|radius|authentication/i, 'authentication'], [/privilege/i, 'privileges'], [/password/i, 'password'],
@@ -202,3 +208,47 @@ export function iconForTitle(title) {
 }
 
 export const iconNames = Object.freeze(Object.keys(ICONS));
+
+// ---- The icon of an action (planning/page-design.md section 7, "Actions"): one icon per verb, whatever the page or language. A button, a
+// row action or a link-button whose label starts with one of these words gets its icon from this table (shared/ui.js iconifyAction).
+const ACTIONS = [
+	['save', 'save'], ['apply', 'apply'], ['add', 'add'], ['create', 'add'], ['new', 'add'], ['install', 'install'], ['update', 'updates'],
+	['upgrade', 'updates'], ['edit', 'edit'], ['configure', 'edit'], ['change', 'edit'], ['rename', 'edit'], ['delete', 'delete'],
+	['remove', 'delete'], ['expire', 'delete'], ['copy', 'copy'], ['duplicate', 'copy'], ['clone', 'copy'], ['enable', 'power'],
+	['disable', 'power'], ['activate', 'power'], ['deactivate', 'power'], ['turn on', 'power'], ['turn off', 'power'], ['start', 'play'],
+	['stop', 'stop'], ['run', 'play'], ['test', 'play'], ['resume', 'play'], ['send', 'play'], ['ping', 'play'], ['trace', 'play'],
+	['capture', 'play'], ['pause', 'pause'], ['restart', 'sync'], ['reboot', 'sync'], ['sync', 'sync'], ['reload', 'refresh'],
+	['refresh', 'refresh'], ['retry', 'refresh'], ['try again', 'refresh'], ['renew', 'refresh'], ['reset', 'reset'], ['download', 'download'],
+	['export', 'download'], ['upload', 'upload'], ['import', 'upload'], ['restore', 'restore'], ['view', 'view'], ['show', 'view'],
+	['details', 'view'], ['open', 'view'], ['review', 'view'], ['inspect', 'view'], ['browse', 'view'], ['approve', 'check'], ['accept', 'check'],
+	['allow', 'check'], ['confirm', 'check'], ['done', 'check'], ['finish', 'check'], ['ok', 'check'], ['yes', 'check'], ['select all', 'check'],
+	['continue', 'next'], ['next', 'next'], ['back', 'back'], ['previous', 'back'], ['cancel', 'close'], ['close', 'close'], ['dismiss', 'close'],
+	['reject', 'close'], ['deny', 'close'], ['decline', 'close'], ['no', 'close'], ['clear', 'close'], ['move up', 'arrow-up'], ['move down', 'arrow-down'],
+	['connect', 'connect'], ['disconnect', 'disconnect'], ['search', 'search'], ['filter', 'filter'], ['lookup', 'search'], ['generate', 'bolt'], ['sign in', 'user'],
+	['log in', 'user'], ['sign out', 'sign-out'], ['revoke', 'revocation'], ['kill', 'stop'], ['compare', 'exchange'], ['toggle', 'power'],
+	['roll back', 'restore'], ['rollback', 'restore'], ['check', 'refresh'], ['wake', 'power'], ['temporarily disable', 'power'], ['enter', 'next'],
+	['perform', 'play'], ['full screen', 'expand'], ['traceroute', 'play'], ['learn more', 'help'], ['github', 'link'], ['promote', 'arrow-up'],
+];
+
+/** The icon name for an action label in English or the account's language, or null when the label is not an action. */
+export function actionIcon(label) {
+	const text = String(label ?? '').trim().toLowerCase().replace(/[…:.]+$/, '').replace(/[:,;]+/g, ' ').replace(/\s+/g, ' ');
+	if (!text || text.length > 60) return null;
+	let found = null;
+	for (const [word, name] of ACTIONS) {
+		const spoken = [word, translate(word)];
+		for (const form of spoken) {
+			if (!form) continue;
+			// "Delete IGMP entry" starts with its verb; a German label may end with it ("Eintrag löschen").
+			if (text === form || text.startsWith(form + ' ') || (form !== word && text.endsWith(' ' + form))) {
+				if (found === null || form.length > found.length) found = {length: form.length, name};
+			}
+		}
+	}
+	return found?.name ?? null;
+}
+
+function translate(word) {
+	const text = message(word.charAt(0).toUpperCase() + word.slice(1));
+	return text.toLowerCase() === word ? null : text.toLowerCase();
+}

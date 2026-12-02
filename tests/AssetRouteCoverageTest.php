@@ -14,7 +14,7 @@ require dirname(__DIR__) . '/src/usr/local/FreeSense/autoload.php';
 $root = dirname(__DIR__) . '/src/usr/local/www';
 $missing = [];
 $count = 0;
-foreach (['assets/shell', 'assets/shared', 'assets/locales', 'assets/third-party'] as $directory) {
+foreach (['assets/shell', 'assets/shared', 'assets/third-party'] as $directory) {
 	$iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator("$root/$directory", FilesystemIterator::SKIP_DOTS));
 	foreach ($iterator as $file) {
 		$relative = str_replace('\\', '/', substr($file->getPathname(), strlen($root) + 1));
@@ -34,7 +34,7 @@ if ($missing !== []) {
 foreach (['/assets/third-party/bootstrap/bootstrap.bundle.min.js' => 'text/javascript', '/assets/shared/bootstrap.js' => 'text/javascript',
 	'/assets/shell/icons/check.svg' => 'image/svg+xml',
 	'/assets/shell/icons/close.svg' => 'image/svg+xml', '/assets/shell/icons/indeterminate.svg' => 'image/svg+xml',
-		'/assets/shell/icons/chevron.svg' => 'image/svg+xml'] as $path => $type) {
+		'/assets/shell/icons/chevron.svg' => 'image/svg+xml', '/assets/shell/icons/search.svg' => 'image/svg+xml'] as $path => $type) {
 	$route = ManagementRoute::resolve($path);
 	if ($route === null || $route->publicFile()[1] !== $type) {
 		throw new RuntimeException("Wrong or missing route type for $path");

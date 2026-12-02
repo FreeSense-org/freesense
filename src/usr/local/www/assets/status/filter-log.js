@@ -3,6 +3,7 @@ import {badge, emptyState} from '../shared/ui.js';
 import {diagnosticPage, node} from '../shared/diagnostic-filters.js';
 
 import {validFormat} from '../shared/formats.js';
+import {message as translated} from '../shared/language.js';
 
 const reasons = {rows: 'display limit', records: 'line limit', bytes: 'scan byte limit', time: 'time limit', response: 'response size limit'};
 
@@ -56,7 +57,7 @@ export async function filterLogPage(content, api, signal, table, facts, permissi
 		if (data.rows.length) {
 			if (data.display.raw) {
 				const lines = node('pre', data.rows.map(row => row.raw ?? '[Raw line unavailable for this event]').join('\n'));
-				lines.setAttribute('aria-label','Raw firewall log');
+				lines.setAttribute('aria-label',translated('Raw firewall log'));
 				results.append(lines);
 			} else {
 				const placement = data.display.descriptions;
@@ -64,12 +65,12 @@ export async function filterLogPage(content, api, signal, table, facts, permissi
 				results.append(table(headers,data.rows.map(row => cells(row,devices,permissions.dnsLookup,placement))));
 			}
 		} else if (data.scanned === 0 && !data.partial && !data.truncated) {
-			results.append(emptyState('No firewall events have been recorded in the current log.'));
+			results.append(emptyState(translated('No firewall events have been recorded in the current log.')));
 		} else if (data.malformed && data.malformed === data.scanned) {
-			results.append(emptyState('No readable firewall decisions in the inspected entries.'));
+			results.append(emptyState(translated('No readable firewall decisions in the inspected entries.')));
 		} else if (!data.scanned && data.partial) {
 			results.append(node('p', 'Waiting for a complete firewall log entry.'));
-		} else results.append(emptyState('No matching firewall events in the inspected log entries.'));
+		} else results.append(emptyState(translated('No matching firewall events in the inspected log entries.')));
 		const notes = [];
 		if (data.display.entries > data.display.limit) notes.push(
 			'Configured display count: ' + data.display.entries + '. Each request can show up to ' + data.display.limit + ' recent events.');

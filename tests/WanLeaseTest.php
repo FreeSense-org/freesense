@@ -19,8 +19,16 @@ $matches = static fn(string $text, int $time): bool => WanLease::observation($te
 if (!$matches($lease, $now) || $matches($lease, $now + 1800)) {
 	throw new RuntimeException('The current lease must expire at its exact UTC boundary.');
 }
+// FreeBSD's dhclient writes the month and the day without a leading zero; the time keeps two digits.
+foreach (['2026/1/1', '2026/1/01', '2026/01/1'] as $date) {
+	if (!$matches(str_replace('2026/01/01', $date, $lease), $now) || $matches(str_replace('2026/01/01', $date, $lease), $now + 1800)) {
+		throw new RuntimeException("A lease dated $date was not read with its exact expiry.");
+	}
+}
 foreach ([['"em0"', '"em1"'], ['198.51.100.2;', '198.51.100.5;'], ['255.255.255.0', '255.255.255.128'],
 	['198.51.100.1;', '198.51.100.3;'], ['198.51.100.1;', '198.51.100.1,198.51.100.3;'], ['2026/01/01', '2026/02/31'],
+	['2026/01/01', '2026/2/31'], ['2026/01/01', '2026/13/1'], ['2026/01/01', '2026/1/0'], ['2026/01/01', '2026/001/1'],
+	['01:00:00;', '24:00:00;'],
 	['01:00:00;', '01:00:00;' . "\n  expire 4 2031/01/01 01:00:00;"]] as [$from, $to]) {
 	if ($matches($lease . "\n" . str_replace($from, $to, $lease), $now)) {
 		throw new RuntimeException('An invalid last lease was accepted using a previous lease.');
@@ -66,6 +74,12 @@ if (fileowner(__FILE__) === 0 || (function_exists('posix_geteuid') && posix_gete
 				}
 				throw new RuntimeException('An untrusted lease file was accepted.');
 			};
+			// The routing observer reads the same file for the learned gateway.
+			file_put_contents($path, str_replace('4 2026/01/01 01:00:00', '4 2099/1/2 03:04:05', $lease) . "\n");
+			if (WanLease::current('em0', $dir) !== ['address' => '198.51.100.2', 'prefix' => 24, 'gateway' => '198.51.100.1']) {
+				throw new RuntimeException('The current lease with an unpadded date was not read.');
+			}
+			file_put_contents($path, $data);
 			chmod($path, 0666);
 			$refuse();
 			chmod($path, 0600);

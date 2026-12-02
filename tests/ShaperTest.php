@@ -206,12 +206,12 @@ try {
 	$shaped = ShaperPolicy::fromDocument($store->document());
 	$runtime->prepare($shaped, [], "$dir/rules");
 	$runtime->retire($shaped);
-	shaperCheck($ran[0] === '/sbin/kldload -n dummynet' && in_array('/sbin/dnctl -q pipe 2 config bw 10Mb droptail', $ran, true)
+	shaperCheck($ran[0] === '/sbin/kldload -n dummynet' && in_array('/sbin/dnctl pipe 2 config bw 10Mb droptail', $ran, true)
 		&& !array_any($ran, static fn(string $line): bool => str_contains($line, 'pfctl -q -A')), 'Limiters without queues: ' . implode("\n", $ran));
 	$ran = [];
 	$runtime->prepare(null, [], "$dir/rules");
 	$runtime->retire(null);
-	shaperCheck($ran === ['/sbin/dnctl -q queue delete 1', '/sbin/dnctl -q pipe delete 2'], 'Only own limiters are removed: ' . implode("\n", $ran));
+	shaperCheck($ran === ['/sbin/dnctl queue delete 1', '/sbin/dnctl pipe delete 2'], 'Only own limiters are removed: ' . implode("\n", $ran));
 	$facts->queues = [['interface' => 'em1', 'name' => 'old', 'bandwidth' => 1]];
 	$ran = [];
 	shaperRefuses(static fn() => (new ShaperRuntime($facts, static fn(array $argv): array => [1, ''], "$dir/limiters.json"))->prepare(null, [], "$dir/rules"), 'queues were refused');

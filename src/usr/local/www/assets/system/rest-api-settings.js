@@ -3,7 +3,7 @@
 // the Request log page action. Long pinned help sits in a popover; one line stays visible.
 import {message} from '../shared/language.js';
 import {icon} from '../shared/icons.js';
-import {settingsForm} from '../shared/settings-form.js';
+import {serviceToggle, settingsForm} from '../shared/settings-form.js';
 import {actionLink, banner, el, fieldHelp, hint, pageActions, statTile} from '../shared/ui.js';
 
 const operation = 'saveRestApiSettings';
@@ -129,8 +129,9 @@ export async function render(ctx) {
 		target.append(banner(message('Your account does not allow changing the REST API settings.')));
 		return;
 	}
-	settingsForm(target, {operation, descriptor, values: state, title: message('Settings'), submit: 'Save', api, signal, sections,
+	const settings = settingsForm(target, {operation, descriptor, values: state, title: message('Settings'), submit: 'Save', api, signal, sections,
 		alwaysSubmit: ['enable', 'guiapi', 'allowhttp'], saved: receipt => ctx.reload(receipt.message)});
+	serviceToggle(signal, {...settings, name: 'REST API', enabled: state.enable});
 	annotate(target.querySelector('form'), state);
 	const note = el('p');
 	note.className = 'form-text';

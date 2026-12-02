@@ -1,0 +1,27 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Fleet\PinnedConnection;
+use FreeSense\System\CommandOutput;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+$method = $argv[1] ?? '';
+if (!(($method === 'cloudflare' && $argc === 5 && preg_match('/\A[1-9][0-9]{3,4}\z/', $argv[4]))
+	|| (in_array($method,['direct','tailscale'],true) && $argc === 5) || ($method === 'reset' && $argc === 4))) {
+	fwrite(STDERR, "Usage: freesense-fleet-connection cloudflare AUTHORITY SHA256 LOCAL_PORT | (direct|tailscale) CALLBACK_AUTHORITY SHA256 NODE_IPV4 | reset AUTHORITY SHA256\n");
+	exit(64);
+}
+try {
+	if (trim(CommandOutput::read(['/usr/bin/id', '-u'], 64)->stdout) !== '0') throw new RuntimeException('Use the local administrator console.');
+	$route = match ($method) {
+		'cloudflare' => PinnedConnection::route('cloudflare',port:(int)$argv[4]),
+		'reset' => PinnedConnection::route('wireguard'),
+		default => PinnedConnection::route($method,$argv[4]),
+	};
+	PinnedConnection::save(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense',$argv[2],$argv[3],$route);
+	echo "Fleet connection preference saved.\n";
+} catch (Throwable $e) {
+	fwrite(STDERR, $e->getMessage() . "\n");
+	exit(1);
+}

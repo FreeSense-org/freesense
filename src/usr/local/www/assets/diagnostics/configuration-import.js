@@ -83,7 +83,7 @@ export async function configurationImportPage(content, api, signal) {
 		accept.type = 'checkbox';
 		accept.dataset.computed = 'without_unsupported';
 		if (report.needsContinue) {
-			labeled(form, message('Continue without the listed settings'), accept);
+			labeled(form, message('Continue without the listed settings'), accept, {pick: true});
 			form.append(hint(message('The settings listed as not applied are left out.')));
 		}
 		const submit = style(el('button', message('Replace the configuration')), 'button');

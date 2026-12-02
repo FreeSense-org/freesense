@@ -98,9 +98,9 @@ export async function render(ctx) {
 	recordList(content, {
 		signal,
 		rows: data.rows.map(row => ({...row, disabled: !row.enabled})),
-		search: t('Search Dynamic DNS clients'), noun: t('Dynamic DNS client'), nouns: t('Dynamic DNS clients'),
+		title: t('Dynamic DNS Clients'), search: t('Search Dynamic DNS clients'), noun: t('Dynamic DNS client'), nouns: t('Dynamic DNS clients'),
 		empty: t('No Dynamic DNS clients yet.'),
-		buttons: operations.saveDynamicDnsClient ? [button(t('Add client'), () => open({}), '')] : [],
+		create: operations.saveDynamicDnsClient ? {label: t('Add client'), open: () => open({})} : null,
 		text: row => [row.interface, row.service, row.hostname, row.cached ?? '', row.description].join(' '),
 		columns: [
 			{title: t('Status'), cell: stateBadge},

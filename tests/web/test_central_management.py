@@ -1,7 +1,7 @@
 """System > Central Management (Fleet node) in Chromium: status, the join stepper, the manual path, approval and leaving (synthetic data).
 
-The command descriptors come from the real PHP PackageRegistration reading fleet.json of the Fleet package (PHP 8.6 in Docker); the page
-module is the package's own page.js. Nothing here is a real enrollment token: every key and link is made up.
+The command descriptors come from the real PHP PackageRegistration reading the System Fleet node manifest (PHP 8.6 in Docker); the page
+module is the System node's own page.js. Nothing here is a real enrollment token: every key and link is made up.
 """
 # Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
 import hashlib
@@ -13,13 +13,13 @@ from pathlib import Path
 
 from playwright.sync_api import expect
 import ui_helpers  # noqa: F401  (installs the form-grid sweep; see ui_helpers.py)
-from ui_helpers import workspace_mount
+from ui_helpers import german_texts, workspace_mount
 
 from advanced_fixture import STAGE, AdvancedBrowserCase, AdvancedFixture
 
 PAGE = "/system/central-management"
 API = "/api/v1/packages/fleet"
-FLEET = STAGE.parent / "freesense-packages/sysutils/FreeSense-pkg-Fleet/files/usr/local"
+FLEET = STAGE / "src/usr/local"
 ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 DATA = "Q" * 19
 KEY = "FLT-QQQQ-QQQQ-QQQQ-QQQQ-QQQ" + ALPHABET[hashlib.sha256(DATA.encode()).digest()[0] >> 3]
@@ -38,7 +38,7 @@ def fresh_state():
 def values(s):
     if s["state"] == "enrolled":
         return {"state": "enrolled", "management": "Transport pending", "fingerprint": FINGERPRINT, "node": NODE, "controller": "https://fleet.example.net:8443",
-                "role": "monitor", "transport": "direct"}
+                "role": "monitor", "transport": "direct", "origin": s.get("origin", "Disabled")}
     if s["state"] in ("awaiting approval", "completing"):
         return {"state": s["state"], "code": CODE}
     if s["seed"]:
@@ -76,6 +76,11 @@ class Fixture(AdvancedFixture):
         elif op in ("cancel", "discard"):
             s["state"] = "not enrolled"
             self.ok(values(s))
+        elif op in ("originEnable", "originDisable"):
+            s["origin"] = "Listening" if op == "originEnable" else "Disabled"
+            self.ok(values(s))
+        elif op == "transport":
+            self.ok(values(s))
         elif op == "leave":
             s["state"] = "not enrolled"
             self.ok(values(s))
@@ -89,7 +94,7 @@ class Fixture(AdvancedFixture):
 
 def registered_commands():
     code = ('require "/check/freesense/src/usr/local/FreeSense/autoload.php"; '
-            '$r = FreeSense\\Http\\Packages\\PackageRegistration::installed("/check/freesense-packages/sysutils/FreeSense-pkg-Fleet/files/usr/local"); '
+            '$r = FreeSense\\Http\\Packages\\PackageRegistration::installed("/check/freesense/src/usr/local"); '
             'echo json_encode($r["fleet"]->commands);')
     out = subprocess.run(["docker", "run", "--rm", "--pull=never", "--network", "none", "-v", f"{workspace_mount(STAGE.parent)}:/check:ro", "-w", "/check",
                           "php:8.6.0-cli", "php", "-r", code], check=True, capture_output=True, text=True).stdout
@@ -99,7 +104,10 @@ def registered_commands():
 class CentralManagementTests(AdvancedBrowserCase):
     handler = Fixture
     pages = {PAGE}
-    commands = {f"{API}/{name}": f"package.fleet.{name}" for name in ("check", "join", "resume", "cancel", "discard", "leave")}
+    commands = {f"{API}/{name}": f"package.fleet.{name}" for name in ("check", "join", "resume", "cancel", "discard", "leave", "transport")}
+    commands.update({f"{API}/origin-enable": "package.fleet.originEnable", f"{API}/origin-disable": "package.fleet.originDisable"})
+    commands.update({f"{API}/{path}": f"package.fleet.{name}" for path, name in (("origin-enable-managed", "originEnableManaged"),
+        ("network-configure", "networkConfigure"), ("network-disable", "networkDisable"), ("dns-release", "dnsRelease"))})
     permissions = {"packages": True}
     name = "central-management"
 
@@ -107,9 +115,9 @@ class CentralManagementTests(AdvancedBrowserCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.server.descriptors = registered_commands()
-        page = FLEET / "www/assets/packages/fleet/page.js"
-        cls.server.assets["/assets/packages/fleet/page.js"] = ("text/javascript; charset=utf-8", page)
-        cls.server.session_extra = {"packagePages": [{"id": "fleet", "title": "Central Management", "path": PAGE, "module": "fleet"}]}
+        page = FLEET / "www/assets/system/central-management.js"
+        cls.server.assets["/assets/system/central-management.js"] = ("text/javascript; charset=utf-8", page)
+        cls.server.session_extra = {"packagePages": [{"id": "fleet", "title": "Central Management", "path": PAGE}]}
 
     def setUp(self):
         self.server.state = fresh_state()
@@ -253,7 +261,7 @@ class CentralManagementTests(AdvancedBrowserCase):
         expect(self.page.locator("[data-fleet-membership]")).to_contain_text("Not enrolled")
         self.assertEqual(self.ops(), ["cancel"])
         self.server.state["state"] = "enrolled"
-        self.page.get_by_role("button", name="Refresh", exact=True).click()
+        self.page.locator("[data-fleet-membership]").get_by_role("button", name="Refresh", exact=True).click()
         expect(self.page.get_by_role("button", name="Leave the fleet")).to_be_visible()
         self.page.once("dialog", lambda dialog: dialog.dismiss())
         self.page.get_by_role("button", name="Leave the fleet").click()
@@ -263,16 +271,25 @@ class CentralManagementTests(AdvancedBrowserCase):
         expect(self.page.locator("[data-fleet-membership]")).to_contain_text("Not enrolled")
         self.assertEqual(self.ops(), ["cancel", "leave"])
 
+    def test_origin_enable_and_disable(self):
+        self.server.state["state"] = "enrolled"
+        self.open()
+        self.page.get_by_role("button", name="Enable local listener").click()
+        expect(self.page.get_by_role("button", name="Disable local listener")).to_be_visible()
+        self.page.get_by_role("button", name="Disable local listener").click()
+        expect(self.page.get_by_role("button", name="Enable local listener")).to_be_visible()
+        self.assertEqual(self.ops(), ["originEnable", "originDisable"])
+
     def test_descriptors_hide_secrets_and_use_the_shared_formats(self):
         fields = {op: self.server.descriptors[f"package.fleet.{op}"]["fields"] for op in ("check", "join")}
         for op in fields:
             self.assertTrue(fields[op]["invitation"]["sensitive"] and fields[op]["join_key"]["sensitive"])
             self.assertEqual((fields[op]["invitation"]["format"], fields[op]["join_key"]["format"]), ("fleetInvitation", "fleetJoinKeyOrEmpty"))
-        self.assertEqual(sorted(self.server.descriptors), [f"package.fleet.{op}" for op in ("cancel", "check", "discard", "join", "leave", "resume")])
+        self.assertEqual(set(self.server.descriptors), set(self.commands.values()))
 
     def test_every_translatable_text_has_a_german_entry(self):
-        source = (FLEET / "www/assets/packages/fleet/page.js").read_text(encoding="utf-8")
-        german = (STAGE / "src/usr/local/www/assets/locales/de.js").read_text(encoding="utf-8")
+        source = (FLEET / "www/assets/system/central-management.js").read_text(encoding="utf-8")
+        german = german_texts()
         texts = set(re.findall(r"\bt\('((?:[^'\\]|\\.)*)'\)", source)) | set(re.findall(r"\bt\(completing \? HELP\.completing : '((?:[^'\\]|\\.)*)'\)", source))
         texts |= set(re.findall(r"\['([A-Z][^']*)', '(?:neutral|info|warn|pass|block)'\]", source))
         texts |= set(re.findall(r"(?:tunnel|tailscale|direct|paste|check|key|review|join|approve|done): '([A-Z][^']*)'", source))
@@ -280,7 +297,7 @@ class CentralManagementTests(AdvancedBrowserCase):
         texts |= set(re.findall(r"action\('([^']+)'", source)) | set(re.findall(r"confirmation: '([^']+)'", source)) | set(re.findall(r"busy: '([^']+)'", source))
         texts |= set(re.findall(r"\['((?:Controller|Node ID|Role|Management connection|Controller fingerprint|Factory mode|Invitation transport))'", source))
         self.assertGreater(len(texts), 30)
-        missing = [text for text in sorted(texts) if '"' + text.replace("\\'", "'").replace('"', '\\"') + '":' not in german]
+        missing = [text for text in sorted(texts) if text.replace("\\'", "'") not in german]
         self.assertEqual(missing, [])
 
 

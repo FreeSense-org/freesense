@@ -141,7 +141,8 @@ class AuditComponentTests(AdvancedBrowserCase):
     def test_gateway_history_line_is_visible_in_dark(self):
         self.mount("""async (ui, forms, host) => { document.documentElement.dataset.mode = 'dark'; document.documentElement.dataset.bsTheme = 'dark';
             const {gatewaySparklines} = await import('/assets/status/gateways.js');
-            host.append(gatewaySparklines({gateways: {WAN: {delay: [4, 6, 5, 7]}}})); }""")
+            host.append(gatewaySparklines({t: [1, 2, 3, 4], gateways: {WAN: {delay: [4, 6, 5, 7]}}})); }""")
+        expect(self.harness.locator("canvas").first).to_be_visible()
         red, green, blue = self.harness.locator("canvas").evaluate("""canvas => { const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
             for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 200) return [data[i], data[i + 1], data[i + 2]];
             return [0, 0, 0]; }""")

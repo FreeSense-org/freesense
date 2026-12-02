@@ -37,6 +37,15 @@ final readonly class ManagementResponse {
 		return new self(200, $body, $file[1], $file[1] === 'font/woff2' ? ['Cache-Control' => 'public, max-age=604800'] : []);
 	}
 
+	/** The body of a JSON response, or null for an asset, an attachment or an empty answer. */
+	public function jsonBody(): ?array {
+		return $this->type === 'application/json' && is_array($this->body) ? $this->body : null;
+	}
+
+	public function withBody(array $body): self {
+		return new self($this->status, $body, $this->type, $this->headers);
+	}
+
 	/** Only a response from the fixed protected reader can take this path. */
 	public function packet(): array {
 		if ($this->body instanceof FileAttachment) {
@@ -63,7 +72,7 @@ final readonly class ManagementResponse {
 		$headers = array_replace($headers, $this->headers);
 		if ($cgi) {
 			$reason = match ($this->status) {
-				200 => 'OK', 400 => 'Bad Request', 401 => 'Unauthorized', 403 => 'Forbidden', 404 => 'Not Found',
+				200 => 'OK', 304 => 'Not Modified', 400 => 'Bad Request', 401 => 'Unauthorized', 403 => 'Forbidden', 404 => 'Not Found',
 				405 => 'Method Not Allowed', 413 => 'Content Too Large', 414 => 'URI Too Long',
 				415 => 'Unsupported Media Type', 422 => 'Unprocessable Content', default => 'Service Unavailable',
 			};

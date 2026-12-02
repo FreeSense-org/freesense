@@ -5,7 +5,7 @@
 import {registerForm} from '../shared/commands.js';
 import {message} from '../shared/language.js';
 import {settingsForm} from '../shared/settings-form.js';
-import {asIconButton, badge, button, countLabel, el, emptyState, errorOutput, fieldHelp, helpNote, hint, iconButton, labeled, modal, pager,
+import {addButton, asIconButton, badge, button, countLabel, el, emptyState, errorOutput, fieldHelp, helpNote, hint, iconButton, labeled, modal, pager,
 	rowActions, toolbar, toolbarFill, formCancel, modalFooter} from '../shared/ui.js';
 import {table} from '../shared/page-parts.js';
 
@@ -190,7 +190,7 @@ function containerPicker(form, descriptor, test, api, signal) {
 				box.value = name;
 				box.checked = current.has(name) || [...current].some(item => name.toLowerCase().startsWith(item.toLowerCase() + ','));
 				const wrapper = el('div');
-				labeled(wrapper, name, box);
+				labeled(wrapper, name, box, {pick: true});
 				return wrapper.firstElementChild;
 			}) : [hint(message('No containers were found. Check the connection with the Test action.'))]));
 			save.disabled = report.containers.length === 0;
@@ -348,10 +348,10 @@ function listing(content, state, operations, api, signal, refresh) {
 	const count = countLabel(message('authentication server'), message('authentication servers'));
 	bar.append(count, toolbarFill());
 	const context = {state, operations};
-	if (operations.saveLdapAuthServer || operations.saveRadiusAuthServer) {
-		bar.append(button(message('Add'), () => openEditor(content, {
-			...context, type: operations.saveLdapAuthServer ? 'ldap' : 'radius', server: null, duplicate: false}, api, signal, refresh), ''));
-	}
+	const create = operations.saveLdapAuthServer || operations.saveRadiusAuthServer;
+	const add = kind => addButton(message('Add'), () => openEditor(content, {
+		...context, type: operations.saveLdapAuthServer ? 'ldap' : 'radius', server: null, duplicate: false}, api, signal, refresh), kind);
+	if (create) bar.append(add());
 	const results = el('div');
 	const pages = el('div');
 	content.append(bar, results, pages);
@@ -380,9 +380,9 @@ function listing(content, state, operations, api, signal, refresh) {
 			const used = server.usedBy.length ? badge(message('In use'), 'info') : '-';
 			return [server.name, badge(typeLabels[server.type], 'neutral'), server.host, used, actions];
 		});
-		results.replaceChildren(table([message('Server Name'), message('Type'), message('Host Name'), message('Used by'), 'Actions'], shown,
-			{sortable: [0, 1, 2], empty: state.servers.length ? message('No matching authentication servers.') : message('No authentication servers yet.'),
-			emptyDetail: state.servers.length ? undefined : message('Add an LDAP or RADIUS server to let users sign in with their directory account.')}));
+		results.replaceChildren(state.servers.length ? table([message('Server Name'), message('Type'), message('Host Name'), message('Used by'), 'Actions'], shown,
+			{sortable: [0, 1, 2], empty: message('No matching authentication servers.')}) : emptyState(message('No authentication servers yet.'),
+			message('Add an LDAP or RADIUS server to let users sign in with their directory account.'), create ? add('secondary') : undefined));
 		pages.replaceChildren(pager(filters.page, last, target => { filters.page = target; display(); }));
 	}
 	search.addEventListener('input', () => { filters.page = 1; display(); });

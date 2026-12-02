@@ -51,7 +51,7 @@ final readonly class L2tpSettings {
 			if ($child->tagName === 'radius') {
 				foreach ($child->childNodes as $item) {
 					if ($item instanceof DOMElement) {
-						$out['radius'][$item->tagName] = $item->textContent === '' ? true : $item->textContent;
+						$out['radius'][$item->tagName] = PppoeServers::radiusValue($item);
 					}
 				}
 			} elseif ($child->tagName === 'user') {

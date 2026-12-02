@@ -4,9 +4,10 @@
 // match the saved settings (the pinned page applied on save). Passwords and secrets are never sent to the browser: an empty
 // password keeps the stored one. Controls come from shared/ui.js.
 import {registerForm} from '../shared/commands.js';
+import {message} from '../shared/language.js';
 import {settingsForm} from '../shared/settings-form.js';
-import {asIconButton, badge, banner, button, countLabel, el, emptyState, errorOutput, iconButton, labeled, modal, rowActions, tab, tabs,
-	toolbar, toolbarFill} from '../shared/ui.js';
+import {addButton, pageAdd, asIconButton, badge, banner, countLabel, el, emptyState, errorOutput, iconButton, labeled, modal, rowActions, tabbedPanels,
+	toolbar, toolbarFill, formCancel} from '../shared/ui.js';
 import {table} from '../shared/page-parts.js';
 
 const page = '/services/pppoe-server';
@@ -30,30 +31,9 @@ function interfaceEditor(interfaces) {
 		const select = el('select');
 		for (const [role, label] of Object.entries(interfaces)) select.add(new Option(label, role));
 		select.value = typeof value === 'string' && value ? value : Object.keys(interfaces)[0] ?? '';
-		labeled(holder, 'Interface', select);
+		labeled(holder, message('Interface'), select);
 		return {group: holder.firstElementChild, read: () => select.value};
 	};
-}
-
-function tabbedPanels(form) {
-	const panels = new Map([...form.querySelectorAll('[data-form-panel]')].map(panel => [panel.querySelector('[data-panel-title]')?.textContent, panel]));
-	const strip = tabs('PPPoE server sections');
-	const links = [];
-	const show = name => {
-		for (const section of SECTIONS) {
-			const panel = panels.get(section.title);
-			if (panel) panel.hidden = section.tab !== name;
-		}
-		links.forEach(link => link.toggleAttribute('aria-current', link.textContent === name));
-	};
-	for (const section of SECTIONS) {
-		const link = tab(section.tab, '#pppoe-' + section.tab.toLowerCase());
-		link.addEventListener('click', event => { event.preventDefault(); show(section.tab); });
-		links.push(link);
-		strip.append(link);
-	}
-	form.prepend(strip);
-	show('Server');
 }
 
 function openEditor(content, data, row, operation, descriptor, api, signal, reload) {
@@ -78,16 +58,19 @@ function openEditor(content, data, row, operation, descriptor, api, signal, relo
 	});
 	form.addEventListener('click', () => queueMicrotask(mask));
 	mask();
-	tabbedPanels(form);
-	form.querySelector('[data-form-actions]')?.prepend(button('Cancel', () => editor.close()));
+	const panels = new Map([...form.querySelectorAll('[data-settings-section]')].map(panel => [panel.querySelector('[data-panel-title]')?.textContent, panel]));
+	tabbedPanels(form, {label: message('PPPoE server sections'), tabs: SECTIONS.filter(section => panels.has(section.title)).map(section => ({
+		key: section.tab.toLowerCase(), title: message(section.tab), icon: section.icon, panels: [panels.get(section.title)],
+	}))});
+	formCancel(form, () => editor.close());
 	editor.open();
 }
 
 function deleteForm(row, state, descriptor, api, signal, reload) {
 	const form = el('form');
-	const submit = el('button', 'Delete');
+	const submit = el('button', message('Delete'));
 	submit.type = 'submit';
-	submit.setAttribute('aria-label', 'Delete PPPoE server ' + row.id);
+	submit.setAttribute('aria-label', message('Delete PPPoE server ') + row.id);
 	asIconButton(submit, 'delete', 'danger');
 	form.append(submit, errorOutput());
 	registerForm(form, {descriptor, signal, computed: {revision: () => state.revision, id: () => row.id},
@@ -110,14 +93,14 @@ export async function render(ctx) {
 		openEditor(target, data, data.row, row ? 'editPppoeServer' : 'createPppoeServer', ops[row ? 'editPppoeServer' : 'createPppoeServer'], api, signal, reload);
 	};
 	const bar = toolbar();
-	const search = labeled(bar, 'Search PPPoE servers', el('input'));
+	const search = labeled(bar, message('Search PPPoE servers'), el('input'));
 	search.type = 'search';
 	const count = countLabel('server');
 	bar.append(toolbarFill(), count);
-	if (ops.createPppoeServer) bar.append(button('Add', () => open(null), ''));
+	if (ops.createPppoeServer) pageAdd(signal, bar, addButton(message('Add'), () => open(null)));
 	if (ops.applyPppServers) {
 		const apply = el('form');
-		const submit = el('button', 'Apply Changes');
+		const submit = el('button', message('Apply Changes'));
 		submit.type = 'submit';
 		apply.append(submit, errorOutput());
 		registerForm(apply, {descriptor: ops.applyPppServers, signal, computed: {revision: () => state.revision}, async execute(body) {

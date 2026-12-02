@@ -3,8 +3,11 @@ declare(strict_types=1);
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 namespace FreeSense\Http\Packages;
 
+use DOMDocument;
+use FreeSense\Http\Backup\FullAdministrator;
 use FreeSense\Http\FileAttachment;
 use FreeSense\Http\FormConditions;
+use FreeSense\Http\FormError;
 use FreeSense\Http\FormInput;
 use FreeSense\Http\ManagementResponse;
 use FreeSense\Http\ManagementRoute;
@@ -13,15 +16,20 @@ use FreeSense\Http\UploadField;
 use FreeSense\Http\UploadedFile;
 use FreeSense\Auth\ApiIdentity;
 use FreeSense\Config\JsonInput;
+use FreeSense\Language\Catalogues;
 use FreeSense\Validation\InvalidField;
 use InvalidArgumentException;
 
 /* Bind a packaged manifest to its private PHP provider. Discovery never loads provider code. */
 final readonly class PackageRegistration {
+	/** Every top-level property a manifest may carry. */
+	private const array PROPERTIES = ['id', 'title', 'provider', 'pageGrant', 'area', 'operations', 'menu', 'menuTitle', 'menuGroup', 'pagePath', 'module',
+		'tab', 'fileDownload', 'fullAdminDownload', 'archiveName', 'queryFields', 'fullAdminQueryFields', 'serviceLabel', 'dashboardWidget'];
+
 	private function __construct(public string $id, public string $title, private string $provider,
 		private string $grant, private string $area, public array $commands, public ?string $menu, public ?string $menuTitle,
 		public ?string $pagePath, public ?string $module, public ?array $widget, public bool $fileDownload, private ?string $archiveName,
-		public array $queryFields, public ?string $serviceLabel, public ?string $menuGroup = null) {}
+		public array $queryFields, public ?string $serviceLabel, public ?string $menuGroup = null, private ?array $tab = null, private bool $fullAdminDownload = false, private array $fullAdminQueryFields = []) {}
 
 	/** @return array<string,self> */
 	public static function installed(string $prefix): array {
@@ -53,7 +61,28 @@ final readonly class PackageRegistration {
 				}
 			}
 		}
+		// A package's own language files are checked here as well; a bad file is refused (Catalogues skips it) and named,
+		// and neither the registrations nor the other languages of the package are affected.
+		foreach (self::languageProblems($prefix) as $path => $reason) {
+			error_log("Invalid FreeSense package language file $path: $reason");
+		}
 		return $result;
+	}
+
+	/**
+	 * The language files shipped by installed packages (`lang/<package-id>/<code>.json`, every owner but core) that cannot
+	 * be used: path => reason. A refused file costs its package that one language only.
+	 * @return array<string,string>
+	 */
+	public static function languageProblems(string $prefix): array {
+		$catalogues = new Catalogues($prefix . '/share/FreeSense/lang');
+		$problems = [];
+		foreach ($catalogues->owners() as $owner) {
+			if ($owner !== Catalogues::CORE) {
+				$problems += $catalogues->validateOwner($owner);
+			}
+		}
+		return $problems;
 	}
 
 	private static function read(string $id, string $file): self {
@@ -63,6 +92,10 @@ final readonly class PackageRegistration {
 				|| !preg_match('/\Apage-[a-z0-9-]+\z/', $doc->pageGrant ?? '') || !preg_match('/\Apackages\.[a-z][a-z0-9.-]*\z/', $doc->area ?? '')
 				|| (property_exists($doc, 'menu') && !in_array($doc->menu, ['Services', 'VPN', 'Status', 'System'], true)) || !(($doc->operations ?? null) instanceof \stdClass)) {
 			throw new \RuntimeException('Invalid package management metadata.');
+		}
+		// A misspelled property is an error, not a silent default: language files are found by package id, never by a manifest entry.
+		if (array_diff(array_keys(get_object_vars($doc)), self::PROPERTIES) !== []) {
+			throw new \RuntimeException('Unknown package registration property.');
 		}
 		if (property_exists($doc, 'menuTitle') && (!isset($doc->menu) || !is_string($doc->menuTitle)
 			|| strlen($doc->menuTitle) > 48 || !preg_match('/\S/u', $doc->menuTitle) || preg_match('/[\p{C}\p{Zl}\p{Zp}]/u', $doc->menuTitle))) {
@@ -81,8 +114,20 @@ final readonly class PackageRegistration {
 				|| ($id !== $module && !str_starts_with($id, $module . '-'))))) {
 			throw new \RuntimeException('Invalid package page route or browser module.');
 		}
+		$tab = null;
+		if (property_exists($doc, 'tab')) {
+			$t = $doc->tab;
+			if ($page === null || !($t instanceof \stdClass) || !is_string($t->group ?? null)
+				|| !preg_match('/\A[a-z][a-z0-9-]{0,31}\z/', $t->group) || !is_string($t->label ?? null)
+				|| !preg_match('/\A[[:alnum:]][[:alnum:] -]{0,47}\z/', $t->label)
+				|| !is_int($t->order ?? null) || $t->order < 0 || $t->order > 255) {
+				throw new \RuntimeException('Invalid package navigation tab.');
+			}
+			$tab = ['group'=>$t->group, 'label'=>$t->label, 'order'=>$t->order];
+		}
 		$fileDownload = property_exists($doc, 'fileDownload') ? $doc->fileDownload : false;
-		if (!is_bool($fileDownload)) {
+		$fullAdminDownload = property_exists($doc, 'fullAdminDownload') ? $doc->fullAdminDownload : false;
+		if (!is_bool($fileDownload) || !is_bool($fullAdminDownload) || ($fullAdminDownload && !$fileDownload)) {
 			throw new \RuntimeException('Invalid package file reader registration.');
 		}
 		$archiveName = $doc->archiveName ?? null;
@@ -168,20 +213,29 @@ final readonly class PackageRegistration {
 				$queryFields[$name] = ScalarInput::validateDescriptor(get_object_vars($definition));
 			}
 		}
+		$fullAdminQueryFields = $doc->fullAdminQueryFields ?? [];
+		if (!is_array($fullAdminQueryFields) || !array_is_list($fullAdminQueryFields)
+			|| array_any($fullAdminQueryFields,static fn(mixed $key): bool => !is_string($key) || !isset($queryFields[$key]))) {
+			throw new \RuntimeException('Invalid privileged query field registration.');
+		}
 		$serviceLabel = $doc->serviceLabel ?? null;
 		if (property_exists($doc, 'serviceLabel') && (!is_string($serviceLabel) || strlen($serviceLabel) > 96
 			|| !preg_match('/\S/u', $serviceLabel) || !\FreeSense\Validation\TextFormat::PrintableLine->accepts($serviceLabel))) {
 			throw new \RuntimeException('A package service label must be printable text of at most 96 bytes.');
 		}
 		return new self($id, $doc->title, $doc->provider, $doc->pageGrant, $doc->area, $commands, $doc->menu ?? null, $doc->menuTitle ?? null, $page,
-			$module, $widget, $fileDownload, $archiveName, $queryFields, $serviceLabel, $doc->menuGroup ?? null);
+			$module, $widget, $fileDownload, $archiveName, $queryFields, $serviceLabel, $doc->menuGroup ?? null, $tab, $fullAdminDownload, $fullAdminQueryFields);
 	}
 
 	public function query(string $raw): array {
 		return ScalarInput::query(ManagementRoute::decodeQuery($raw, array_keys($this->queryFields)), $this->queryFields);
 	}
 
-	public function values(array $query): array {
+	public function values(array $query, ?DOMDocument $document = null, ?ApiIdentity $identity = null): array {
+		if (array_intersect($this->fullAdminQueryFields, array_keys($query)) !== []
+			&& ($document === null || $identity === null || !FullAdministrator::allows($document,$identity))) {
+			throw new FormError(403, 'forbidden', 'Only an administrator with all pages may compare full configurations.');
+		}
 		$provider = $this->provider();
 		if ($this->queryFields === []) {
 			return $provider->values();
@@ -222,7 +276,7 @@ final readonly class PackageRegistration {
 
 	public function navigation(): array {
 		return array_filter(['id' => $this->id, 'title' => $this->title, 'path' => $this->pagePath, 'menu' => $this->menu,
-			'menuTitle' => $this->menuTitle, 'menuGroup' => $this->menuGroup, 'module' => $this->module], static fn($value): bool => $value !== null);
+			'menuTitle' => $this->menuTitle, 'menuGroup' => $this->menuGroup, 'module' => $this->module, 'tab' => $this->tab], static fn($value): bool => $value !== null);
 	}
 
 	public function downloadPath(): ?string {
@@ -233,7 +287,8 @@ final readonly class PackageRegistration {
 		return $this->archiveName === null ? null : "/api/v1/packages/{$this->id}/files/archive";
 	}
 
-	public function downloads(): array {
+	public function downloads(DOMDocument $document, ApiIdentity $identity): array {
+		if ($this->fullAdminDownload && !FullAdministrator::allows($document, $identity)) return [];
 		$descriptors = [];
 		if ($this->fileDownload) $descriptors['download'] = ['path' => $this->downloadPath(), 'maxBytes' => FileAttachment::MAX_BYTES];
 		if ($this->archiveName !== null) $descriptors['archive'] = ['path' => $this->archivePath(), 'filename' => $this->archiveName,
@@ -241,7 +296,10 @@ final readonly class PackageRegistration {
 		return $descriptors;
 	}
 
-	public function readFile(string $raw, bool $archive = false): ManagementResponse {
+	public function readFile(DOMDocument $document, ApiIdentity $identity, string $raw, bool $archive = false): ManagementResponse {
+		if ($this->fullAdminDownload && !FullAdministrator::allows($document, $identity)) {
+			return ManagementResponse::error(403, 'forbidden', 'Only an administrator with all pages may download a full configuration.');
+		}
 		try {
 			$query = ManagementRoute::decodeQuery($raw, ['filename']);
 		} catch (InvalidArgumentException) {

@@ -15,14 +15,14 @@ namespace FreeSense\Console;
 final readonly class ConsoleSession {
 	public const array PHYSICAL_ONLY = ['3', 't', 'u'];
 
-	private function __construct(public string $device, public bool $physical, public bool $video) {}
+	private function __construct(public string $device, public bool $physical, public bool $video, private ConsoleText $text) {}
 
 	/** @return ?self null for an argument that names no console */
-	public static function fromArgument(string $argument): ?self {
+	public static function fromArgument(string $argument, ConsoleText $text = new ConsoleText()): ?self {
 		return match ($argument) {
-			'ttyv0' => new self('/dev/ttyv0', true, true),
-			'ttyu0' => new self('/dev/cuau0', true, false),
-			'session' => new self('/dev/tty', false, false),
+			'ttyv0' => new self('/dev/ttyv0', true, true, $text),
+			'ttyu0' => new self('/dev/cuau0', true, false, $text),
+			'session' => new self('/dev/tty', false, false, $text),
 			default => null,
 		};
 	}
@@ -35,7 +35,7 @@ final readonly class ConsoleSession {
 	/** The message for a choice this console does not run, or null when it does. */
 	public function refusal(string $choice): ?string {
 		return !$this->physical && in_array(strtolower($choice), self::PHYSICAL_ONLY, true)
-			? 'This action needs the physical console (video or serial).' : null;
+			? $this->text->t('This action needs the physical console (video or serial).') : null;
 	}
 
 	/**

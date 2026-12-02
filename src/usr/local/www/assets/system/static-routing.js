@@ -59,10 +59,10 @@ export function routingLink(label, path) {
 }
 
 function removeButton(label, id, revision, operation, descriptor, api, signal, saved) {
-	const form = el('form'), button = el('button','Delete'), error = el('p');
+	const form = el('form'), button = el('button',message('Delete')), error = el('p');
 	button.type = 'submit';
 	button.disabled = true;
-	button.setAttribute('aria-label','Delete ' + label);
+	button.setAttribute('aria-label',message('Delete ') + label);
 	asIconButton(button,'delete','danger');
 	error.setAttribute('role','alert');
 	error.dataset.formError = '';
@@ -86,7 +86,7 @@ function editor(content, gateway, state, group, page, ops, api, signal, permissi
 				...Object.entries(monitorDefaults).map(([key, value]) => [monitorLabels[key], row[key] ?? value])] :
 				[['Destination network',row.destination],['Gateway',state.choices[row.gateway] ?? row.gateway]];
 			content.append(table(['Setting','Value'],[...fields,['Enabled',row.enabled?'Yes':'No'],['Description',row.description ?? '']]));
-		} else content.append(el('p','Open a saved entry using its edit link.'));
+		} else content.append(el('p',message('Open a saved entry using its edit link.')));
 		return;
 	}
 	const key = gateway ? 'role' : 'gateway';
@@ -110,7 +110,7 @@ function editor(content, gateway, state, group, page, ops, api, signal, permissi
 	const fieldEditors = {byName:{enabled(enabled) {
 		const holder = el('div'), input = el('input');
 		input.type = 'checkbox'; input.checked = !enabled; input.dataset.computed = 'enabled';
-		labeled(holder,'Disabled',input);
+		labeled(holder,message('Disabled'),input);
 		return {group:holder.firstElementChild,read:()=>!input.checked};
 	}}};
 	settingsForm(content,{operation,descriptor:{...descriptor,fields,choiceLabels},values,
@@ -190,7 +190,7 @@ export async function staticRoutingPage(content, api, signal, gateway, listing, 
 	const headers = gateway ? ['Name','Default','Interface','Gateway','Monitor IP','Description'] : ['Destination','Gateway','Interface','Description'];
 	if (rows.length) content.append(table([...headers,'Status',...(actions?['Actions']:[])],rows));
 	else content.append(emptyState(gateway?'No gateways are configured.':'No static routes are configured.'));
-	if (!state.confirmed) content.append(el('p','The last confirmed configuration is unavailable.'));
+	if (!state.confirmed) content.append(el('p',message('The last confirmed configuration is unavailable.')));
 	if (gateway && ops.saveDefaultGateways && state.defaultChoices) {
 		const spec = ops.saveDefaultGateways;
 		const names = family => ['', ...state.defaultChoices[family]];

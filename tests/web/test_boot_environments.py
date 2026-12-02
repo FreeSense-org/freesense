@@ -298,7 +298,7 @@ class BootEnvironmentSettingsBrowserTests(AdvancedBrowserCase):
 
     def test_settings_tab_shows_the_12_upgrade_protection_fields(self):
         self.sign_in(SETTINGS)
-        expect(self.page.get_by_role("group", name=re.compile("^Upgrade Protection"))).to_be_visible()
+        expect(self.page.locator("[data-panel-title]", has_text=re.compile("^Upgrade Protection"))).to_be_visible()
         expect(self.page.get_by_label("Create boot environments automatically during upgrades")).to_be_checked()
         expect(self.page.get_by_label("Automatically roll back failed first boots")).to_be_checked()
         expect(self.page.get_by_label("Environments to keep")).to_have_value("3")

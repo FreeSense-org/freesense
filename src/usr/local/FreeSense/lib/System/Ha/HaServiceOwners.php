@@ -139,7 +139,8 @@ final class HaServiceOwners {
 		return static function () use ($message, $commands): string {
 			$failed = false;
 			foreach ($commands as $argv) {
-				$failed = CommandOutput::read(['/usr/bin/timeout', '-k', '5', '120', ...$argv], 65536)->exitCode !== 0 || $failed;
+				// -f: without it FreeBSD's timeout also waits for, and then kills, the daemon the command started.
+				$failed = CommandOutput::read(['/usr/bin/timeout', '-f', '-k', '5', '120', ...$argv], 65536)->exitCode !== 0 || $failed;
 			}
 			if ($failed) {
 				throw new RuntimeException('The service command failed.');

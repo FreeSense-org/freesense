@@ -22,6 +22,7 @@ final readonly class SystemRoutes implements FeatureRoutes {
 			'/status/services' => ManagementRoute::Shell,
 			'/api/v1/status/services' => ManagementRoute::ServiceInventory,
 			'/assets/status/services.js' => ManagementRoute::ServiceInventoryScript,
+			'/assets/system/central-management.js' => ManagementRoute::CentralManagementScript,
 		];
 	}
 
@@ -36,6 +37,7 @@ final readonly class SystemRoutes implements FeatureRoutes {
 			[ManagementRoute::SystemWidgetScript, 'www/assets/status/system.js','text/javascript'],
 			[ManagementRoute::StorageWidgetScript, 'www/assets/status/storage.js','text/javascript'],
 			[ManagementRoute::ServiceInventoryScript, 'www/assets/status/services.js','text/javascript'],
+			[ManagementRoute::CentralManagementScript, 'www/assets/system/central-management.js','text/javascript'],
 		];
 	}
 
@@ -43,7 +45,7 @@ final readonly class SystemRoutes implements FeatureRoutes {
 	public function grants(): array {
 		return [
 			[ApiPermission::SystemStatus, ManagementRoute::SystemInfo, ManagementRoute::SystemMetrics],
-			[null, ManagementRoute::SystemWidgetScript, ManagementRoute::StorageWidgetScript, ManagementRoute::ServiceInventoryScript],
+			[null, ManagementRoute::SystemWidgetScript, ManagementRoute::StorageWidgetScript, ManagementRoute::ServiceInventoryScript, ManagementRoute::CentralManagementScript],
 			[ApiPermission::Notices, ManagementRoute::Notices, ManagementRoute::NoticeCount],
 			[ApiPermission::ServiceInventory, ManagementRoute::ServiceInventory],
 		];
@@ -62,6 +64,7 @@ final readonly class SystemRoutes implements FeatureRoutes {
 			...PerformanceForm::cases(),
 			...NotificationForm::cases(),
 			...AdminAccessForm::cases(),
+			...FleetChangeForm::cases(),
 			...RestApiSettingsForm::cases(),
 			...RestApiListenerForm::cases(),
 			...RestApiLogForm::cases(),

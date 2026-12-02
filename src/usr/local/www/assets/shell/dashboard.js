@@ -1,5 +1,5 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
-import {style, button, el, errorOutput, statTile, modal, drawer, popupMenu} from '../shared/ui.js';
+import {addButton, emptyState, style, button, el, errorOutput, statTile, modal, drawer, popupMenu, toSwitch} from '../shared/ui.js';
 import {message} from '../shared/language.js';
 import {registerForm, runRegisteredForm} from '../shared/commands.js';
 import {icon as glyph} from '../shared/icons.js';
@@ -37,8 +37,9 @@ function svgNode(name,attributes={}) {
 	return node;
 }
 
+// A link to another page is a button with an icon (the shared look), never underlined text.
 function pageLink(name,path) {
-	const link = el('a',name); link.href = path; link.dataset.page = ''; return link;
+	const link = el('a',name); link.href = path; link.dataset.page = ''; link.className = 'btn-outline theme-secondary btn-sm fs-wlink'; link.prepend(glyph('next'),' '); return link;
 }
 
 function tag(text,tone='') {
@@ -93,7 +94,7 @@ function interfaceRows(entries,ctx) {
 function trafficContent(row,entries,ctx) {
 	const order = name => { const index = ['wan','lan'].indexOf(name.toLowerCase()); return index < 0 ? 9 : index; };
 	const names = entries.filter(item=>item.counters?.in_bytes != null).map(item=>item.name).sort((a,b)=>order(a)-order(b));
-	if (!names.length) return el('p','No interface counters are available.');
+	if (!names.length) return el('p',message('No interface counters are available.'));
 	const selected = names.includes(ctx.tabs.get(row.id)) ? ctx.tabs.get(row.id) : names.includes(row.iface) ? row.iface : names[0];
 	const region = el('div'); region.className = 'fs-traffic';
 	const head = el('div'); head.className = 'fs-traffic-head';
@@ -121,6 +122,10 @@ function trafficContent(row,entries,ctx) {
 	const svg = svgNode('svg',{viewBox:'0 0 100 40',preserveAspectRatio:'none',class:'fs-spark',role:'img','aria-label':selected+' '+message('traffic')});
 	svg.append(line(history,'rx','1',40),line(history,'tx','2',40));
 	chart.append(svg); region.append(chart);
+	// The line always spans the width, so say how much time it covers.
+	const covered = Math.round(history.at(-1).at - history[0].at);
+	const note = el('p', message('Showing the last {seconds} s', {seconds: covered})); note.className = 'fs-traffic-span';
+	region.append(note);
 	return region;
 }
 
@@ -131,10 +136,10 @@ function widgetContent(row,data,ctx) {
 		for (const [grant,name,path] of links) if (permissions[grant]) {
 			const link = pageLink(name,path); link.className = 'fs-qa'; link.prepend(glyph(quickIcons[grant] ?? 'info')); nav.append(link);
 		}
-		return nav.childElementCount ? nav : el('p','No management shortcuts are available for this credential.');
+		return nav.childElementCount ? nav : el('p',message('No management shortcuts are available for this credential.'));
 	}
-	if (!data) { const wait = el('p','Reading status…'); wait.className = 'fs-wempty'; return wait; }
-	if (data.failed) { const bad = el('p','Status is unavailable. Refresh to try again.'); bad.className = 'fs-wempty'; return bad; }
+	if (!data) { const wait = el('p',message('Reading status…')); wait.className = 'fs-wempty'; return wait; }
+	if (data.failed) { const bad = el('p',message('Status is unavailable. Refresh to try again.')); bad.className = 'fs-wempty'; return bad; }
 	if (row.type === 'system') return data.render(data.info,data.live,row.size === 'lg' || row.detail === 'full',ctx.streaming());
 	if (data.packageBody) return data.packageBody;
 	if (row.type === 'gateways') {
@@ -148,7 +153,7 @@ function widgetContent(row,data,ctx) {
 				statTile(message('Latency'),latencies.length ? Number((latencies.reduce((a,b)=>a+b,0)/latencies.length).toFixed(2))+' ms' : '—',{icon:glyph('gauge'),tone:'info'}));
 			region.append(kpis,table(['Gateway','State','Latency','Jitter','Loss'], gateways.map(item=>[
 				item.name,item.state,measure(item.latency_ms,' ms'),measure(item.deviation_ms,' ms'),measure(item.loss_percent,'%')])));
-		} else region.append(el('p','No gateways are configured.'));
+		} else region.append(el('p',message('No gateways are configured.')));
 		if (data.plots && row.showHistory) region.append(data.plots);
 		region.append(pageLink('View gateway status','/status/gateways'));
 		return region;
@@ -156,7 +161,7 @@ function widgetContent(row,data,ctx) {
 	if (row.type === 'interfaces') {
 		const only = row.only ? row.only.split(',') : null;
 		const entries = data.filter(item => (!only || only.includes(item.name)) && (row.showDown || item.link?.state === 'up'));
-		if (!entries.length) return el('p','No interfaces to show.');
+		if (!entries.length) return el('p',message('No interfaces to show.'));
 		return interfaceRows(entries,ctx);
 	}
 	if (row.type === 'traffic') return trafficContent(row,data,ctx);
@@ -172,8 +177,8 @@ function widgetContent(row,data,ctx) {
 			row.type === 'wol' ? '/services/wake-on-lan' : '/services/dynamic-dns'));
 		return box;
 	}
-	if (data.state === 'stopped') return el('p','The DHCPv4 server is stopped.');
-	if (!data.leases?.length) return el('p','No leases on this page.');
+	if (data.state === 'stopped') return el('p',message('The DHCPv4 server is stopped.'));
+	if (!data.leases?.length) return el('p',message('No leases on this page.'));
 	const list = el('div'), kpis = el('div'); kpis.className = 'fs-kpis';
 	kpis.append(statTile(message('Leases'),data.leases.length,{icon:glyph('leases'),tone:'info'}),
 		statTile(message('Reserved'),data.leases.filter(item=>item.reserved).length,{icon:glyph('key'),tone:'neutral'}));
@@ -381,9 +386,9 @@ export async function dashboardPage(content,api,signal,permissions,table,startsL
 			try {
 				const [history,module] = await Promise.all([
 					api.request(registry.reads.gatewayHistory.path,{signal:requestSignal,query:new URLSearchParams({range:'1h'})}),import('../status/gateways.js')]);
-				if (!requestSignal.aborted) gatewayHistory={at:Date.now(),plots:module.gatewaySparklines(history)};
+				if (!requestSignal.aborted) gatewayHistory={at:Date.now(),plots:module.gatewaySparklines(history,requestSignal)};
 			} catch {
-				if (!requestSignal.aborted) gatewayHistory={at:Date.now(),plots:el('p','Gateway history is unavailable.')};
+				if (!requestSignal.aborted) gatewayHistory={at:Date.now(),plots:el('p',message('Gateway history is unavailable.'))};
 			}
 		}
 		return {current,plots:gatewayHistory?.plots};
@@ -503,7 +508,7 @@ export async function dashboardPage(content,api,signal,permissions,table,startsL
 		for (const [key,setting] of Object.entries(meta.settings)) {
 			const label = message(setting.label), choices = setting.source === 'interfaces' ? known : (setting.choices ?? []);
 			if (setting.kind === 'bool') {
-				const box = el('input'); box.type = 'checkbox'; box.checked = row[key]; box.dataset.setting = key;
+				const box = toSwitch(el('input')); box.type = 'checkbox'; box.checked = row[key]; box.dataset.setting = key;
 				const field = el('label'); field.className = 'fs-wdialog-check'; field.append(box,el('span',label)); fields.append(field);
 				readers.push(()=>{ row[key] = box.checked; });
 			} else if (setting.kind === 'names') {
@@ -628,8 +633,9 @@ export async function dashboardPage(content,api,signal,permissions,table,startsL
 	function render() {
 		actions.replaceChildren(); editbar.replaceChildren(); grid.replaceChildren(); observer.disconnect();
 		dash.classList.toggle('fs-dash-editing',editing); dash.classList.toggle('fs-live-paused',!live);
+		const addWidget = kind => addButton(message('Add widget'), () => { renderCatalogue(); catalogueDrawer.open(); }, kind);
 		if (operations.saveDashboardLayout) {
-			actions.append(action(message('Add widget'),'add',()=>{ renderCatalogue(); catalogueDrawer.open(); },''));
+			actions.append(addWidget());
 			const edit = action(message('Edit layout'),'edit',()=>{
 				if (editing) { if (!unsaved) { editing = false; render(); } } else { editing = true; render(); }
 			});
@@ -664,10 +670,12 @@ export async function dashboardPage(content,api,signal,permissions,table,startsL
 			if (count && text) { count.textContent = text; count.hidden = false; }
 			if (!row.collapsed) article.querySelector('.fs-widget-body').replaceChildren(body(row));
 		}
-		if (!widgets.length) grid.append(
-			Object.assign(
-			el('p',operations.saveDashboardLayout ? 'The dashboard is empty. Use Add widget to place some.' : 'No widgets are displayed.'),{
-			className:'fs-dash-empty'}));
+		if (!widgets.length) {
+			const empty = emptyState(message('No widgets are displayed.'), undefined, operations.saveDashboardLayout ? addWidget('secondary') : undefined);
+			empty.classList.add('fs-dash-empty');
+			grid.append(empty);
+			observer.observe(empty);
+		}
 		if (focusAfter) focusButton(focusAfter);
 		refreshVisible();
 	}

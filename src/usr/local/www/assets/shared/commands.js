@@ -168,6 +168,8 @@ function validateRules(rows, spec, field) {
 					if (!validFormat(value.slice(1), 'aliasName') || !spec.aliasNames?.includes(value.slice(1))) {
 						fail('Choose a saved address alias for ' + name + '.');
 					}
+				} else if (spec.aliasNames?.includes(value)) {
+					fail('Enter @' + value + ' to use the address alias.');
 				} else if (!validFormat(value, family) && !validFormat(value, family + 'Network')) {
 					fail('Invalid ' + name + ' ' + (family === 'ipv6' ? 'IPv6' : 'IPv4') + ' host or network.');
 				}
@@ -304,13 +306,14 @@ function validateValue(name, value, spec) {
 		if (typeof value !== 'string' || !value.isWellFormed()) reject(name, 'Enter valid text.');
 		const length = encoder.encode(value).length, characters = Array.from(value).length;
 		if (length < (spec.minBytes ?? 0) || length > spec.maxBytes || characters < (spec.minChars ?? 0) ||
-			(spec.maxChars !== undefined && characters > spec.maxChars)) reject(name, 'Text does not meet the allowed byte or character length.');
+			(spec.maxChars !== undefined && characters > spec.maxChars)) reject(name, value === '' ? 'This field is required.' : 'Text does not meet the allowed byte or character length.');
 		if (spec.reserved?.includes(value.toLowerCase())) reject(name, 'Choose an unreserved name.');
 		if (spec.directoryRoot && (!(value === spec.directoryRoot || value.startsWith(spec.directoryRoot + '/')) ||
 			!value.slice(1).split('/').every(part => validFormat(part,'filename')))) {
 			reject(name, 'Choose the managed directory or a named subdirectory beneath it.');
 		}
 		if (spec.format && !validFormat(value, spec.format)) {
+			if (value === '') reject(name, 'This field is required.');
 			if (spec.format === 'emailOrEmpty') reject(name, 'Enter a valid email address, or leave it empty.');
 			if (spec.format === 'printableLine') reject(name, 'Enter a single line of printable text.');
 			if (spec.format === 'accountName') reject(name, 'Enter a user name of up to 32 letters, digits, dots, underscores or hyphens, not starting with a hyphen.');
@@ -336,6 +339,10 @@ function validateValue(name, value, spec) {
 		break;
 	}
 	case 'list':
+		if (Array.isArray(value) && value.length < spec.minItems) {
+			reject(name, spec.minItems === 1 ? 'Select at least one entry.' : 'Select at least ' + spec.minItems + ' entries.');
+		}
+		if (Array.isArray(value) && value.length > spec.maxItems) reject(name, 'Select no more than ' + spec.maxItems + ' entries.');
 		if (!Array.isArray(value) || value.length < spec.minItems || value.length > spec.maxItems ||
 			!['enum', 'string', 'integer', 'boolean', 'revision', 'record'].includes(spec.items?.type)) reject(name, 'Invalid selection count or item type.');
 		for (const [index, item] of value.entries()) {
@@ -452,15 +459,25 @@ function failureText(form, button, error) {
 		for (const line of lines) line.classList.add('visually-hidden');
 		return lines.map(line => line.textContent).join(' ') || serverMessage(error.message);
 	}
-	if (count) return count === 1 ? translated('1 field needs attention.') : translated('{n} fields need attention.').replace('{n}', String(count));
+	if (count) return translated('{count} fields need attention.', {count});
 	const saves = button.textContent.toLowerCase().includes(translated('Save').toLowerCase());
 	return saves ? translated('Nothing was saved. See the message on the form.') : translated('The action failed. See the message on the form.');
+}
+
+// A long form or dialog can hold the first bad field far from the button that was pressed: bring it into view.
+function revealError(form) {
+	const target = [...form.querySelectorAll('[aria-invalid="true"], [data-error-for]:not(:empty)')].find(element => element.offsetParent !== null);
+	if (!target) return;
+	if (target.hasAttribute('aria-invalid')) target.focus({preventScroll: true});
+	target.scrollIntoView({block: 'center'});
 }
 
 // The error toast of a form's last failed submission; a new submission retracts it, so a later success never shows beside it.
 const failureToasts = new WeakMap();
 
-export async function runRegisteredForm(form) {
+// `change(values)` may alter the collected values before they are sent (a header action that flips one setting), `confirm` is a
+// text or function(values) for a question before sending, `reason` puts the server's reason in the error toast.
+export async function runRegisteredForm(form, {change, confirm, reason = false} = {}) {
 	const definition = registrations.get(form);
 	if (!definition || pending.has(form)) return;
 	const button = form.querySelector('[type=submit]');
@@ -472,14 +489,18 @@ export async function runRegisteredForm(form) {
 	try {
 		const values = await collect(form, definition);
 		if (definition.signal?.aborted || !form.isConnected) return;
-		const message = definition.confirmation?.(values) || definition.descriptor.confirmation;
+		change?.(values);
+		const message = (typeof confirm === 'function' ? confirm(values) : confirm) || definition.confirmation?.(values) || definition.descriptor.confirmation;
 		if (message && !window.confirm(serverMessage(message))) return;
 		await definition.execute(values);
 	} catch (error) {
 		if (form.isConnected && !definition.signal?.aborted) {
 			showErrors(form, error);
-			const toast = notify(failureText(form, button, error), {kind: 'error'});
+			const why = reason ? Object.values(error?.fields ?? {}).find(text => typeof text === 'string' && text) ?? error?.message : '';
+			const toast = notify(why ? serverMessage(why) : failureText(form, button, error), {kind: 'error'});
 			if (toast) failureToasts.set(form, toast);
+			// A tick later, so a tabbed editor has opened the tab of the bad field.
+			if (Object.keys(error?.fields ?? {}).length) setTimeout(() => revealError(form), 0);
 		}
 	} finally {
 		pending.delete(form);

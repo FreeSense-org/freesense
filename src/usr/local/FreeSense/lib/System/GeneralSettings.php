@@ -17,8 +17,6 @@ use FreeSense\Config\XmlFields;
 final readonly class GeneralSettings {
 	public const string DEFAULT_TIMEZONE = 'Etc/UTC';
 	public const string DEFAULT_LANGUAGE = 'en_US';
-	/** Shipped system languages (D1a-15). Other stored values are kept but cannot be newly selected. */
-	public const array LANGUAGES = ['en_US' => 'English', 'de_DE' => 'Deutsch'];
 	public const array DNS_RESOLUTION = [
 		'' => 'Use local DNS (127.0.0.1), fall back to remote DNS Servers (Default)',
 		'local' => 'Use local DNS (127.0.0.1), ignore remote DNS Servers',

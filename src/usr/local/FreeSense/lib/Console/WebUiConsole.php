@@ -13,28 +13,31 @@ final readonly class WebUiConsole {
 	private WebUiLifecycle $lifecycle;
 
 	/** @param Closure(string ...): string $service The management service command runner of ManagementPairing. */
-	public function __construct(ConfigurationStore $store, Closure $review, Closure $apply, private Closure $service, ?Closure $confirmed = null) {
+	public function __construct(ConfigurationStore $store, Closure $review, Closure $apply, private Closure $service, ?Closure $confirmed = null,
+		private ConsoleText $text = new ConsoleText()) {
 		$this->lifecycle = new WebUiLifecycle($store, $review, $apply, $confirmed ?? static fn (): ?array => null);
 	}
 
 	public function handle(Closure $ask): string {
-		$choice = $ask($this->status() . "\nType ENABLE, RESTART or DISABLE to change the WebUI. An empty line cancels.");
+		$t = $this->text;
+		$choice = $ask($this->status() . "\n" . $t->t('Type {enable}, {restart} or {disable} to change the WebUI. An empty line cancels.', ['enable' => 'ENABLE', 'restart' => 'RESTART', 'disable' => 'DISABLE']));
 		if ($choice === 'RESTART') {
-			return $this->run('restart', 'WebUI restarted. Compare the certificate fingerprint on your computer.');
+			return $this->run('restart', $t->t('WebUI restarted. Compare the certificate fingerprint on your computer.'));
 		}
 		if (in_array($choice, ['ENABLE', 'DISABLE'], true)) {
 			$phrase = $choice . ' LAN WEBUI';
-			if ($ask("Type $phrase to confirm.") !== $phrase) {
-				return 'WebUI change cancelled.';
+			if ($ask($t->t('Type {word} to confirm.', ['word' => $phrase])) !== $phrase) {
+				return $t->t('WebUI change cancelled.');
 			}
 			$report = $choice === 'ENABLE' ? $this->lifecycle->enable(null) : $this->lifecycle->disable();
 			// A restart reconfigures the listener for what remains approved, and stops it when nothing is.
-			return $report . ' ' . $this->run('restart', $choice === 'ENABLE' ? 'HTTPS service started.' : 'HTTPS service updated.');
+			return $t->message($report) . ' ' . $this->run('restart', $choice === 'ENABLE' ? $t->t('HTTPS service started.') : $t->t('HTTPS service updated.'));
 		}
-		return 'WebUI unchanged.';
+		return $t->t('WebUI unchanged.');
 	}
 
 	public function status(): string {
+		$t = $this->text;
 		try {
 			$lines = [];
 			foreach (explode("\n", ($this->service)('webui-status')) as $line) {
@@ -42,15 +45,15 @@ final readonly class WebUiConsole {
 				$lines[$key] = $value;
 			}
 		} catch (Throwable) {
-			return 'WebUI status is unavailable. Check local configuration.';
+			return $t->t('WebUI status is unavailable. Check local configuration.');
 		}
-		$text = ['WebUI  ' . ($lines['detail'] ?? 'unknown')];
+		$text = [$t->t('WebUI') . '  ' . $t->message($lines['detail'] ?? $t->t('unknown'))];
 		if (($lines['url'] ?? '') !== '') {
-			$text[] = 'Address  ' . $lines['url'];
-			$text[] = 'Certificate SHA-256  ' . (($lines['fingerprint'] ?? '') !== '' ? $lines['fingerprint'] : 'created at first start');
-			$text[] = 'Service  ' . (($lines['running'] ?? 'no') === 'yes' ? 'running' : 'stopped')
-				. '  |  Firewall permit  ' . match ($lines['permit'] ?? 'unknown') {
-					'confirmed' => 'confirmed', 'unconfirmed' => 'not confirmed (review and confirm the firewall policy)', default => 'unknown' };
+			$text[] = $t->t('Address') . '  ' . $lines['url'];
+			$text[] = $t->t('Certificate SHA-256') . '  ' . (($lines['fingerprint'] ?? '') !== '' ? $lines['fingerprint'] : $t->t('created at first start'));
+			$text[] = $t->t('Service') . '  ' . (($lines['running'] ?? 'no') === 'yes' ? $t->t('running') : $t->t('stopped'))
+				. '  |  ' . $t->t('Firewall permit') . '  ' . match ($lines['permit'] ?? 'unknown') {
+					'confirmed' => $t->t('confirmed'), 'unconfirmed' => $t->t('not confirmed (review and confirm the firewall policy)'), default => $t->t('unknown') };
 		}
 		return implode("\n", $text);
 	}
@@ -59,7 +62,7 @@ final readonly class WebUiConsole {
 		try {
 			($this->service)($verb);
 		} catch (Throwable) {
-			return 'The service command failed. Review the status above, then try again.';
+			return $this->text->t('The service command failed. Review the status above, then try again.');
 		}
 		return $success;
 	}

@@ -4,7 +4,7 @@
 import {registerForm} from '../shared/commands.js';
 import {message as t} from '../shared/language.js';
 import {editorDialog, listToolbar, rowCommand} from '../shared/settings-form.js';
-import {actionLink, badge, banner, button, el, emptyState, errorOutput, formActions, hint, iconButton, labeled, panel, rowActions,
+import {addButton, actionLink, badge, banner, el, emptyState, errorOutput, formActions, hint, iconButton, labeled, panel, rowActions,
 	tableWrap} from '../shared/ui.js';
 import {checkInput, field, flag, head, load, numberInput, rate, selectInput, text, textInput, unitSelect} from './shaper-common.js';
 
@@ -138,7 +138,7 @@ export async function render(ctx) {
 		const choice = selectInput(available.map(entry => [entry.role, entry.name]));
 		const holder = el('div');
 		labeled(holder, t('Interface to shape'), choice);
-		return [holder.firstElementChild, button(t('Add shaper'), () => interfaceEditor(ctx, view, available.find(entry => entry.role === choice.value), saved), '')];
+		return [holder.firstElementChild, addButton(t('Add shaper'), () => interfaceEditor(ctx, view, available.find(entry => entry.role === choice.value), saved))];
 	};
 	const tools = [];
 	if (writable && available.length) tools.push(...add());

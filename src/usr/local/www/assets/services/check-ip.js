@@ -4,7 +4,7 @@
 import {message as t, serverMessage} from '../shared/language.js';
 import {recordList} from '../shared/record-list.js';
 import {editorDialog, rowCommand, settingsForm} from '../shared/settings-form.js';
-import {badge, button, el, iconButton, panel} from '../shared/ui.js';
+import {badge, el, iconButton, panel} from '../shared/ui.js';
 import {withHelp} from './dynamic-dns.js';
 
 const PAGE = '/services/dynamic-dns/check-ip';
@@ -44,7 +44,7 @@ export async function render(ctx) {
 		signal, rows,
 		search: t('Search check IP services'), noun: t('check IP service'), nouns: t('check IP services'),
 		empty: t('No Check IP services yet.'),
-		buttons: operations.saveCheckIpService ? [button(t('Add service'), () => open(null), '')] : [],
+		create: operations.saveCheckIpService ? {label: t('Add service'), open: () => open(null)} : null,
 		text: row => [row.name, row.url, row.descr].join(' '),
 		columns: [
 			{title: t('Name'), cell: row => row.name},
@@ -70,7 +70,7 @@ export async function render(ctx) {
 		},
 	});
 	const about = panel(t('Server response format'), true, {icon: 'info'});
-	about.append(el('p', t('The server must return the client IP address as a string in this format:')), el('pre', 'Current IP Address: x.x.x.x'),
+	about.append(el('p', t('The server must return the client IP address as a string in this format:')), el('pre', t('Current IP Address: x.x.x.x')),
 		el('p', t('The first enabled service in the list is used for Dynamic DNS clients and for RFC 2136 entries with "Use public IP".')),
 		el('p', t('Sample server, nginx with Lua:')),
 		el('pre', 'location = /ip {\n\tdefault_type text/html;\n\tcontent_by_lua \'\n\t\tngx.say("<html><head><title>Current IP Check</title></head><body>Current IP Address: ")\n\t\tngx.say(ngx.var.remote_addr)\n\t\tngx.say("</body></html>")\n\t\';\n}'),

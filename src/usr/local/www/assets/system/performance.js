@@ -90,8 +90,7 @@ function nicLink(form) {
 	style(link, 'button.secondary');
 	const group = el('div');
 	group.append(link, hint(message('Offloads and driver tuning (flow control, interrupt moderation, queues) are set per network adapter on Interfaces > NIC Settings.')));
-	const buffers = [...form.querySelectorAll('[data-settings-section]')].find(item => item.querySelector('[data-panel-title]')?.textContent === message('Network Buffers'));
-	buffers?.after(group);
+	field(form, 'nmbclusters')?.closest('[data-settings-section]')?.append(group);
 }
 
 function notices(content, state) {

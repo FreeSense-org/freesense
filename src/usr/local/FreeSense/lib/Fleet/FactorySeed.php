@@ -9,7 +9,7 @@ use RuntimeException;
 /* Validate a v1 deployment-factory handoff without connecting, decrypting or logging its credentials. */
 final readonly class FactorySeed {
 	private function __construct(public string $mode, public string $authority, public string $fingerprint, public string $transport,
-		private string $id, #[\SensitiveParameter] private string $bearer, #[\SensitiveParameter] private array $record) {}
+		public ?string $role, private string $id, #[\SensitiveParameter] private string $bearer, #[\SensitiveParameter] private array $record) {}
 
 	public static function parse(#[\SensitiveParameter] string $json, int $now): self {
 		try {
@@ -26,7 +26,7 @@ final readonly class FactorySeed {
 		$link = self::link($seed['link'] ?? null);
 		$mode = $seed['mode'] ?? null;
 		if (!is_array($seed) || ($seed['version'] ?? null) !== 1 || !in_array($mode, ['attended','pin','unattended'], true)
-			|| $link === null
+			|| (isset($seed['role']) && !in_array($seed['role'],['monitor','managed'],true)) || $link === null
 			|| (array_key_exists('expires', $seed) && (!is_int($seed['expires']) || $seed['expires'] < $now))
 			|| (($mode === 'unattended') !== array_key_exists('key', $seed))
 			|| (($mode === 'pin') !== array_key_exists('sealed_key', $seed))) {
@@ -46,7 +46,7 @@ final readonly class FactorySeed {
 				throw new RuntimeException('Invalid Fleet seed transport material.');
 			}
 		}
-		return new self($mode, $link[1], $link[4], ['t'=>'tunnel','s'=>'tailscale','d'=>'direct'][$link[5]], $link[2], $link[3], $seed);
+		return new self($mode, $link[1], $link[4], ['t'=>'tunnel','s'=>'tailscale','d'=>'direct'][$link[5]], $seed['role'] ?? null, $link[2], $link[3], $seed);
 	}
 
 	public function withInvitation(callable $operation): mixed {
@@ -85,12 +85,14 @@ final readonly class FactorySeed {
 
 	/** Read a pasted invitation: exactly one join link and an optional "Key:" line. Returns the link and the typed key text, or null. */
 	public static function invitation(#[\SensitiveParameter] string $text): ?array {
+		// The controller's fleet-join.conf can be pasted as it is: JSON writes each slash of the link as \/.
+		$text = str_replace('\/', '/', $text);
 		if (strlen($text) > 2048 || preg_match('/[^\x09\x0a\x0d\x20-\x7e]/', $text) === 1
 			|| preg_match_all('~https://[^\s"\'<>]+~', $text, $links) !== 1 || self::link($links[0][0]) === null) {
 			return null;
 		}
 		$key = null;
-		if (preg_match('/^[ \t]*Key[ \t]*:[ \t]*(\S[^\r\n]*?)[ \t]*\r?$/mi', $text, $line) === 1) {
+		if (preg_match('/^[ \t]*(?:Join[ \t]+)?Key[ \t]*:[ \t]*(\S[^\r\n]*?)[ \t]*\r?$/mi', $text, $line) === 1) {
 			if (self::keyData($line[1]) === null) return null;
 			$key = $line[1];
 		}

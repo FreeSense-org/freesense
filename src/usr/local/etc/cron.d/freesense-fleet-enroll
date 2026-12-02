@@ -1,0 +1,2 @@
+# Resume an explicitly enabled Factory handoff after networking and time synchronization.
+* * * * * root test ! -f /cf/conf/fleet/seed.json || /usr/local/sbin/freesense-fleet automatic >/dev/null

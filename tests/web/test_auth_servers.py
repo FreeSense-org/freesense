@@ -202,7 +202,7 @@ class AuthBrowserTests(AdvancedBrowserCase):
     # ---- Editors -------------------------------------------------------------------------------------------------------
     def test_add_ldap_uses_the_template_and_toggles_the_dependent_rows(self):
         self.servers()
-        self.page.get_by_role("button", name="Add", exact=True).click()
+        self.page.locator("[data-toolbar]").get_by_role("button", name="Add", exact=True).click()
         dialog = self.page.get_by_role("dialog")
         expect(dialog.get_by_role("heading", name="Add LDAP server")).to_be_visible()
         expect(dialog.get_by_label("Type", exact=True)).to_have_value("ldap")
@@ -228,7 +228,7 @@ class AuthBrowserTests(AdvancedBrowserCase):
 
     def test_ldap_panels_are_an_accordion_with_the_first_open(self):
         self.servers()
-        self.page.get_by_role("button", name="Add", exact=True).click()
+        self.page.locator("[data-toolbar]").get_by_role("button", name="Add", exact=True).click()
         dialog = self.page.get_by_role("dialog")
         panels = dialog.locator("details[data-form-panel]")
         self.assertEqual(panels.locator("> summary").all_text_contents(), ["Search", "Bind credentials", "Attributes", "Advanced"])
@@ -239,7 +239,7 @@ class AuthBrowserTests(AdvancedBrowserCase):
 
     def test_save_a_new_ldap_server(self):
         self.servers()
-        self.page.get_by_role("button", name="Add", exact=True).click()
+        self.page.locator("[data-toolbar]").get_by_role("button", name="Add", exact=True).click()
         dialog = self.page.get_by_role("dialog")
         dialog.get_by_label("Descriptive name").fill("HQ LDAP")
         dialog.get_by_label("Hostname or IP address").fill("ldap3.example.net")
@@ -257,7 +257,7 @@ class AuthBrowserTests(AdvancedBrowserCase):
 
     def test_a_field_error_keeps_the_dialog_open(self):
         self.servers()
-        self.page.get_by_role("button", name="Add", exact=True).click()
+        self.page.locator("[data-toolbar]").get_by_role("button", name="Add", exact=True).click()
         dialog = self.page.get_by_role("dialog")
         dialog.get_by_label("Descriptive name").fill("Corp LDAP")
         dialog.get_by_label("Hostname or IP address").fill("ldap3.example.net")
@@ -270,7 +270,7 @@ class AuthBrowserTests(AdvancedBrowserCase):
 
     def test_switching_the_type_shows_the_radius_form(self):
         self.servers()
-        self.page.get_by_role("button", name="Add", exact=True).click()
+        self.page.locator("[data-toolbar]").get_by_role("button", name="Add", exact=True).click()
         dialog = self.page.get_by_role("dialog")
         dialog.get_by_label("Type", exact=True).select_option("radius")
         expect(dialog.get_by_role("heading", name="Add RADIUS server")).to_be_visible()
@@ -393,7 +393,7 @@ class AuthBrowserTests(AdvancedBrowserCase):
         for width in (360, 1280):
             self.page.set_viewport_size({"width": width, "height": 900})
             self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), width, f"list overflow at {width}")
-        self.page.get_by_role("button", name="Add", exact=True).click()
+        self.page.locator("[data-toolbar]").get_by_role("button", name="Add", exact=True).click()
         self.page.set_viewport_size({"width": 360, "height": 800})
         dialog = self.page.get_by_role("dialog")
         self.assertLessEqual(dialog.evaluate("node => node.scrollWidth - node.clientWidth"), 1)

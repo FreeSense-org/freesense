@@ -6,8 +6,9 @@
 import {applyChanges} from '../shared/apply-changes.js';
 import {registerForm} from '../shared/commands.js';
 import {settingsForm} from '../shared/settings-form.js';
-import {button, el, errorOutput, hint, modal, style, formCancel} from '../shared/ui.js';
+import {addButton, pageAdd, el, errorOutput, formActions, formCancel, hint, modal, style} from '../shared/ui.js';
 import {table} from '../shared/page-parts.js';
+import {message as translated} from '../shared/language.js';
 
 const endpoint = '/api/v1/interfaces/assignments';
 const linkLabels = {up: 'link up', down: 'no link', admin_down: 'down', missing: 'not present'};
@@ -24,10 +25,10 @@ function usageText(row) {
 
 function deleteForm(row, state, descriptor, api, signal, reload) {
 	const form = el('form');
-	const submit = el('button', 'Delete');
+	const submit = el('button', translated('Delete'));
 	submit.type = 'submit';
 	style(submit, 'button.secondary', 'button.small');
-	submit.setAttribute('aria-label', 'Delete ' + row.label);
+	submit.setAttribute('aria-label', translated('Delete ') + row.label);
 	if (!row.deletable) {
 		submit.disabled = true;
 		submit.title = row.usage.length ? 'In use: ' + usageText(row) : 'This interface cannot be deleted.';
@@ -58,7 +59,7 @@ function openAdd(target, state, descriptor, api, signal, reload) {
 	const heading = dialog.querySelector('h2');
 	heading.id = 'assign-dialog-' + (++serial);
 	editor.labelBy(heading);
-	form.append(hint('The new interface is named ' + state.nextRole.toUpperCase() + ' and starts enabled without an address.'));
+	form.append(hint(translated('The new interface is named ') + state.nextRole.toUpperCase() + ' and starts enabled without an address.'));
 	formCancel(form, () => editor.close());
 	editor.open();
 }
@@ -94,12 +95,12 @@ export async function render(ctx) {
 		link.href = '/interfaces/settings?if=' + row.role;
 		if (permissions?.wan) link.dataset.page = '';
 		name.append(link);
-		if (!row.enabled) name.append(' ', el('span', 'Disabled'));
+		if (!row.enabled) name.append(' ', el('span', translated('Disabled')));
 		name.append(hint(row.role));
 		let port;
 		if (save) {
 			const select = el('select');
-			select.setAttribute('aria-label', 'Network port for ' + row.label);
+			select.setAttribute('aria-label', translated('Network port for ') + row.label);
 			const names = new Set();
 			for (const choice of state.ports) { select.add(new Option(portLabel(choice), choice.name)); names.add(choice.name); }
 			if (row.device && !names.has(row.device)) select.add(new Option(row.device + ' (not present)', row.device));
@@ -118,24 +119,24 @@ export async function render(ctx) {
 		const actions = el('div');
 		style(actions, 'actions');
 		if (permissions?.wan) {
-			const edit = el('a', 'Edit');
+			const edit = el('a', translated('Edit'));
 			edit.href = '/interfaces/settings?if=' + row.role;
 			edit.dataset.page = '';
-			edit.setAttribute('aria-label', 'Edit ' + row.label);
+			edit.setAttribute('aria-label', translated('Edit ') + row.label);
 			actions.append(edit);
 		}
 		if (ops.deleteInterface && row.role !== 'wan' && row.role !== 'lan') actions.append(deleteForm(row, state, ops.deleteInterface, api, signal, reload));
 		return [name, port, addresses, row.usage.length ? usageText(row) : 'Not used', actions];
 	});
 	if (rows.length) target.append(table(['Interface', 'Network port', 'Addresses', 'Used by', 'Actions'], rows));
-	else target.append(el('p', 'No interfaces are assigned.'));
+	else target.append(el('p', translated('No interfaces are assigned.')));
 
 	if (save && selects.size) {
 		const form = el('form');
-		const submit = el('button', 'Save');
+		const submit = el('button', translated('Save'));
 		submit.type = 'submit';
-		style(submit, 'button');
-		form.append(submit, ' ', note, errorOutput('ports'), errorOutput());
+		note.setAttribute('role', 'status');
+		form.append(note, errorOutput('ports'), formActions(submit));
 		target.append(form);
 		registerForm(form, {descriptor: save, signal,
 			computed: {revision: () => state.revision, ports: () => [...selects].map(([role, {select}]) => ({role, device: select.value}))},
@@ -146,11 +147,11 @@ export async function render(ctx) {
 	}
 	if (ops.addOptAssignment) {
 		if (state.availableDevices.length) {
-			target.append(button('Add interface', () => openAdd(target, state, ops.addOptAssignment, api, signal, reload), ''));
+			pageAdd(signal, target, addButton(translated('Add interface'), () => openAdd(target, state, ops.addOptAssignment, api, signal, reload)));
 		} else {
-			target.append(hint('No network ports are available to assign.'));
+			target.append(hint(translated('No network ports are available to assign.')));
 		}
 	}
-	target.append(hint('Ports that are members of a LAGG are not listed. Wireless interfaces must be created on the Wireless tab before they can be assigned.'));
-	target.append(hint('Port changes are saved to the configuration and take effect at next start.'));
+	target.append(hint(translated('Ports that are members of a LAGG are not listed. Wireless interfaces must be created on the Wireless tab before they can be assigned.')));
+	target.append(hint(translated('Port changes are saved to the configuration and take effect at next start.')));
 }

@@ -24,14 +24,14 @@ final readonly class PrivateServiceState {
 		}
 	}
 
-	public function exclusive(Closure $operation): mixed {
+	public function exclusive(Closure $operation, bool $wait = true): mixed {
 		$lock = fopen($this->directory . '/service.lock', 'ce');
 		if ($lock === false) {
 			throw new RuntimeException('Could not open the service state lock.');
 		}
 		try {
-			if (!flock($lock, LOCK_EX)) {
-				throw new RuntimeException('Could not lock service state.');
+			if (!flock($lock, $wait ? LOCK_EX : LOCK_EX | LOCK_NB)) {
+				throw new RuntimeException($wait ? 'Could not lock service state.' : 'Another service operation is in progress. Try again.');
 			}
 			return $operation();
 		} finally {

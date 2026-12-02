@@ -2,7 +2,7 @@
 // The one place that knows how the WebUI looks. Pages ask for roles (a field, a secondary button, an error line); this map
 // turns each role into the classes of the active component set. Another look is a different map plus a different theme.css.
 // Pages and shared code never write component class names themselves.
-import {icon, icon as glyph, iconForTitle} from './icons.js';
+import {actionIcon, icon, icon as glyph, iconForTitle} from './icons.js';
 import {Dialog, Drawer, Menu, Popover, Tooltip} from './bootstrap.js';
 import {message as translated} from './language.js';
 
@@ -61,7 +61,14 @@ export function button(label, activate, kind = 'secondary') {
 	control.type = 'button';
 	style(control, kind ? 'button.' + kind : 'button', 'button.small');
 	if (!kind) control.classList.remove(theme['button.small']);
-	control.addEventListener('click', activate);
+	if (activate) control.addEventListener('click', activate);
+	return control;
+}
+
+/** A list creation command; use the secondary variant for the same action in an empty state. */
+export function addButton(label, activate, kind = '') {
+	const control = button(label, activate, kind);
+	control.prepend(icon('add'), document.createTextNode(' '));
 	return control;
 }
 
@@ -77,22 +84,34 @@ export function control(node) {
 	if (node instanceof HTMLSelectElement) return style(node, 'select');
 	if (node instanceof HTMLTextAreaElement) return style(node, 'input');
 	if (node instanceof HTMLInputElement) {
-		if (node.type === 'hidden') return node;
+		// A switch is drawn by its wrapper (switchRow); the checkbox look would sit on top of it.
+		if (node.type === 'hidden' || node.getAttribute('role') === 'switch') return node;
 		return style(node, node.type === 'checkbox' ? 'check' : node.type === 'radio' ? 'radio' : 'input');
 	}
 	return node;
 }
 
 let serial = 0;
-export function labeled(container, label, field) {
+// A checkbox that is an on/off setting is shown as a switch (role="switch"; the look is the input's own, see appearance.css), with
+// the label beside it. `pick: true` keeps the plain checkbox for one choice of a list or a row selection.
+export function toSwitch(input) {
+	input.setAttribute('role', 'switch');
+	input.removeAttribute('class');
+	return input;
+}
+
+export function labeled(container, label, field, {pick = false} = {}) {
 	const wrapper = el('div');
 	const isCheck = field instanceof HTMLInputElement && ['checkbox', 'radio'].includes(field.type);
+	const isSwitch = isCheck && field.type === 'checkbox' && !pick;
 	field.id ||= 'field-' + (++serial);
 	const text = el('label', label);
 	text.htmlFor = field.id;
+	if (isSwitch) toSwitch(field);
 	control(field);
 	if (isCheck) {
 		wrapper.dataset.field = ''; style(wrapper, 'checkField'); style(text, 'checkLabel');
+		if (isSwitch) wrapper.dataset.switch = '';
 		wrapper.append(field, text);
 	} else {
 		wrapper.dataset.field = ''; style(wrapper, 'field'); style(text, 'label');
@@ -115,7 +134,7 @@ export function inputGroup(...controls) {
 // keep their own read()/validation. `columns` are the visible headings (none for a single unlabeled column); the row cells keep
 // their own (visually hidden) labels so assistive technology and tests still address "Name 2". `actionSlots` is how many icon
 // buttons a row carries (remove, plus move up/down where order matters).
-export function repeater(label, {columns = [], addLabel = translated('Add'), addName = translated('Add item'), actionSlots = 1, help, activate} = {}) {
+export function repeater(label, {columns = [], addLabel = translated('Add'), addName = translated('Add item'), actionSlots = 1, help, activate, emptyText = translated('Nothing added yet.')} = {}) {
 	const group = el('div');
 	group.setAttribute('role', 'group');
 	group.dataset.repeat = '';
@@ -137,15 +156,13 @@ export function repeater(label, {columns = [], addLabel = translated('Add'), add
 	list.dataset.repeatList = '';
 	const foot = el('div');
 	foot.dataset.repeatFoot = '';
-	const add = el('button');
-	add.type = 'button';
-	style(add, 'button.secondary', 'button.small');
-	add.append(icon('add'), document.createTextNode(' ' + addLabel));
+	const add = addButton(addLabel, activate, 'secondary');
 	add.setAttribute('aria-label', addName);
-	if (activate) add.addEventListener('click', activate);
 	foot.append(add);
 	if (help) foot.append(hint(help));
-	body.append(head, list, foot);
+	const none = el('p', emptyText);
+	none.dataset.repeatEmpty = '';
+	body.append(head, list, none, foot);
 	group.append(name, body);
 	// Where the column headings are hidden (narrow screens, theme.css) every cell names itself from data-caption.
 	if (columns.length > 1) new MutationObserver(records => {
@@ -173,7 +190,7 @@ export function iconButton(name, label, activate, kind = 'secondary') {
 	control.append(icon(name));
 	control.setAttribute('aria-label', label);
 	control.title = label;
-	new Tooltip(control, {placement: 'top', trigger: 'hover focus'});
+	new Tooltip(control, {placement: 'top', trigger: 'hover focus', customClass: 'fs-icon-tooltip'});
 	if (kind === 'danger') control.dataset.danger = '';
 	if (activate) control.addEventListener('click', activate);
 	return control;
@@ -190,6 +207,71 @@ export function asIconButton(control, name, kind = 'secondary') {
 	if (!control.title) control.title = label;
 	if (kind === 'danger') control.dataset.danger = '';
 	return control;
+}
+
+// Every action control shows an icon (planning/page-design.md section 7, "Actions"). A button or link-button gets the icon of its
+// verb in front of its text; a text action in a table row (Edit, Delete, Copy, Enable ...) becomes the icon button of the row, named
+// with the row ("Edit WAN"), grouped with its sisters in one right-aligned `.fs-actions`. Plain links in a sentence stay text.
+// The watcher in diagnostic-filters.js calls this for every control that enters the page, so no page has to remember it.
+const iconless = '.route-sort, [data-chip], [aria-pressed], [aria-expanded], [aria-haspopup], [aria-current], th, [data-rest-api-explorer], [data-unstyled], .fs-select, [role="tab"], [role="menuitem"], [role="option"], [role="combobox"], [data-tabs-more], .popover, .fs-toast, [data-help-popover], summary, [data-pill-tabs], [data-tabs], [data-page-tabs], [data-accordion-tools], nav';
+export function iconifyAction(node) {
+	if (node.dataset.iconified !== undefined || node.matches('.fs-icon-btn') || node.closest(iconless)) return;
+	if (node.querySelector(':scope > i, :scope > svg, :scope > .fa-solid')) return;
+	const inCell = Boolean(node.closest('td'));
+	const buttonLook = node.matches('button, .btn, .btn-solid, .btn-outline');
+	const text = node.textContent.trim();
+	// A link that stands alone in its block ("Configure gateways", "View gateway status") is a "go to that page" control: a button.
+	if (!buttonLook && !inCell && node.matches('a[data-page]') && text && !node.closest('nav, [data-breadcrumb], .menu, [data-page-header], [data-page-actions]')
+		&& (node.parentElement?.id === 'content' || node.parentElement?.textContent.trim() === text)) {
+		node.dataset.iconified = '';
+		node.className = 'btn-outline theme-secondary btn-sm';
+		node.prepend(icon(actionIcon(text) ?? 'next'), document.createTextNode(' '));
+		return;
+	}
+	if (!buttonLook && !inCell) return; // a link in a sentence or the menu stays text
+	// The name of the row in its first column stays a link (an interface called SYNC is not the verb).
+	if (!buttonLook && inCell && node.closest('td') === node.closest('tr')?.cells[0]) return;
+	const name = actionIcon(text);
+	if (!name) return;
+	node.dataset.iconified = '';
+	if (!inCell || node.closest('[data-form-actions], dialog')) {
+		node.prepend(icon(name), document.createTextNode(' '));
+		return;
+	}
+	// A row action: the icon button of the row, named with the row.
+	const first = node.closest('tr')?.querySelector('th, td');
+	const row = (first?.matches(':has(input[type="checkbox"])') ? first.nextElementSibling : first)?.textContent.trim().split(String.fromCharCode(10))[0].slice(0, 40) ?? '';
+	const bare = text.split(/\s+/).length <= 2 && !node.hasAttribute('aria-label') && !text.toLowerCase().includes(row.toLowerCase());
+	const label = node.getAttribute('aria-label') || (bare && row ? text + ' ' + row : text);
+	for (const cls of [...node.classList]) if (cls === 'btn' || cls.startsWith('btn-') || cls.startsWith('theme-')) node.classList.remove(cls);
+	style(node, 'iconButton');
+	node.replaceChildren(icon(name));
+	node.setAttribute('aria-label', label);
+	node.title = label;
+	if (name === 'delete') node.dataset.danger = '';
+	const cell = node.closest('td');
+	// The actions sit in one wrapper the page made: it becomes the row's action group once all of them are icon buttons.
+	const wrapper = node.parentElement?.matches('form') ? node.parentElement.parentElement : node.parentElement;
+	if (wrapper !== cell && wrapper.matches('div, span') && [...wrapper.children].every(child => child.matches('.fs-icon-btn, form:has(> .fs-icon-btn)'))) {
+		wrapper.className = '';
+		style(wrapper, 'rowActions');
+		dangerLast(wrapper);
+		return;
+	}
+	const group = [...cell.children].filter(child => child.matches('.fs-icon-btn, form:has(> .fs-icon-btn), .fs-actions'));
+	if (group.length && !cell.querySelector(':scope > .fs-actions')) {
+		const holder = rowActions();
+		group[0].before(holder);
+		holder.append(...group);
+	}
+	const holder = cell.querySelector(':scope > .fs-actions');
+	if (holder) dangerLast(holder);
+}
+
+// The destructive action of a row is its last one.
+function dangerLast(holder) {
+	const danger = child => child.matches('[data-danger]') || child.querySelector('[data-danger]') ? 1 : 0;
+	holder.append(...[...holder.children].sort((a, b) => danger(a) - danger(b)));
 }
 
 // A link that looks like a row-action icon button (edit, view). `label` is its accessible name.
@@ -240,10 +322,46 @@ export function countLabel(unit, units = unit + 's') {
 	return output;
 }
 
-// The message shown instead of an empty table: one line, optional second line, optional action button.
-export function emptyState(text, detail, action) {
+// A search field with a magnifier inside the box (Bootstrap form adornment). `label` is its accessible name.
+// Returns {box, input}.
+export function searchField(label, placeholder) {
+	const box = el('label');
+	box.className = 'form-control form-adorn';
+	box.dataset.search = '';
+	const mark = el('span');
+	mark.className = 'form-adorn-icon';
+	mark.setAttribute('aria-hidden', 'true');
+	mark.append(icon('search'));
+	const input = el('input');
+	input.type = 'search';
+	input.className = 'form-ghost';
+	input.setAttribute('aria-label', label);
+	input.placeholder = placeholder;
+	box.append(mark, input);
+	return {box, input};
+}
+
+// A state pill with a dot for a page header. tone: pass, warn, block or neutral. The text says the state; the dot backs it up.
+export function statusPill(text, tone = 'neutral') {
+	const pill = el('span', text);
+	pill.dataset.statusPill = tone;
+	return pill;
+}
+
+// The message shown instead of an empty table: one line, optional second line, optional action button. `iconName` puts the
+// concept icon in a tile above it.
+export function emptyState(text, detail, action, iconName) {
 	const box = style(el('div'), 'empty');
 	box.dataset.empty = '';
+	// The tile shows the concept icon the caller names, else the page's own icon from its header.
+	const tile = el('span');
+	tile.dataset.emptyIcon = '';
+	const pageIcon = document.querySelector('#workspace [data-page-icon]');
+	if (iconName) tile.append(icon(iconName));
+	else if (pageIcon) tile.append(Object.assign(el('i'), {className: pageIcon.className}));
+	else tile.append(icon('table'));
+	tile.firstChild.setAttribute('aria-hidden', 'true');
+	box.append(tile);
 	box.append(el('strong', text));
 	if (detail) box.append(el('span', detail));
 	if (action) box.append(action);
@@ -280,6 +398,14 @@ export function hint(text) {
 	return style(el('p', text), 'hint');
 }
 
+// A status or explanatory line that belongs to a field or a panel (a value kept, free memory, "Saved. ..."): a small icon, then the text, in the
+// control column under the field it belongs to. tone: 'info' (default) or 'warn'.
+export function note(text, tone = 'info') {
+	const line = el('p', text);
+	line.dataset.note = tone;
+	return line;
+}
+
 // Help that fits one line stays visible (110 characters at most); longer help moves into a `?` popover (click, Enter/Space,
 // Esc closes). The text is set as plain text, never markup.
 export const helpLimit = 110;
@@ -300,6 +426,11 @@ export function fieldHelp(row, text, title = '') {
 	// The ? stays outside the <label> (its name must not join the field's label); CSS sets it at the end of the label column.
 	const note = helpNote(translated(text), translated('Help'));
 	if (note.dataset.helpPopover !== undefined) note.dataset.fieldHelp = '';
+	else {
+		note.id ||= 'help-' + (++serial);
+		const field = row.querySelector('input, select, textarea');
+		if (field) field.setAttribute('aria-describedby', [field.getAttribute('aria-describedby'), note.id].filter(Boolean).join(' '));
+	}
 	row.append(note);
 	return note;
 }
@@ -316,7 +447,7 @@ export function modalFooter(...buttons) {
 export function formCancel(form, close, label = translated('Cancel')) {
 	const cancel = button(label, close);
 	cancel.classList.remove(theme['button.small']); // as high as the submit button beside it
-	form.querySelector('[data-form-actions]').prepend(cancel);
+	form.querySelector('[data-form-actions] [type="submit"]').before(cancel);
 	return cancel;
 }
 
@@ -422,6 +553,45 @@ export function pageActions(signal, ...nodes) {
 	return holder;
 }
 
+// A list's creation control sits first in the list's own toolbar (the page header keeps the page's own primary action).
+export function pageAdd(signal, fallback, control) {
+	fallback.prepend(control);
+}
+
+// The page introduction of the 2.0 look, in the shell header: the concept icon beside the title and a one-line description under
+// it (`iconClass` is the menu entry's Font Awesome classes, or `icon` a registered icon name). The shell calls it for every page and
+// the nodes leave with the page (`signal`). Pages never call it themselves; they add their state with pageStatus().
+export function pageIntro(signal, {icon: iconName, iconClass, description} = {}) {
+	const header = document.querySelector('#workspace [data-page-header]');
+	const heading = header?.querySelector('h1');
+	if (!heading || signal.aborted) return;
+	const added = [];
+	if (iconName || iconClass) {
+		const mark = iconClass ? Object.assign(el('i'), {className: iconClass}) : icon(iconName);
+		mark.setAttribute('aria-hidden', 'true');
+		mark.dataset.pageIcon = '';
+		heading.before(mark);
+		added.push(mark);
+	}
+	if (description) {
+		const lead = el('p', description);
+		lead.dataset.pageLead = '';
+		heading.after(lead);
+		added.push(lead);
+	}
+	signal.addEventListener('abort', () => { for (const node of added) node.remove(); }, {once: true});
+}
+
+// A page's state in the header: a status pill (statusPill), the page's primary action and a divider before Refresh and Help.
+// Refresh comes before Help in the DOM, so the keyboard order matches what is seen.
+export function pageStatus(signal, {status, action} = {}) {
+	if (signal.aborted || !(status || action)) return;
+	const divider = el('span');
+	divider.dataset.pageDivider = '';
+	divider.setAttribute('aria-hidden', 'true');
+	pageActions(signal, ...[status, action, divider].filter(Boolean));
+}
+
 // A link that looks like a header button and navigates in place.
 export function actionLink(label, href, iconName) {
 	const link = el('a');
@@ -432,12 +602,19 @@ export function actionLink(label, href, iconName) {
 	return link;
 }
 
+/** A list creation action whose destination can also be opened directly or in a new tab. */
+export function addLink(label, href, kind = '') {
+	const link = actionLink(label, href, 'add');
+	link.className = kind ? theme['button.' + kind] + ' ' + theme['button.small'] : theme.button;
+	return link;
+}
+
 // A form panel (1.2 look): fieldset with a heading bar (legend), or details with the title as summary when `disclosure`.
 // Without a title it is a plain body panel. Rows inside are [data-field] label/input grids (see app.css).
 // A settings panel (page-design section 5): header with the concept icon, the title and an optional `?` popover; a muted
 // one-line description under it. Help of one line becomes the description; longer help goes into the popover, and its first
 // sentence becomes the description when that fits one line. `iconName` overrides the icon the title names.
-export function panel(title, disclosure = false, {icon: iconName, description, help} = {}) {
+export function panel(title, disclosure = false, {icon: iconName, description, help, note} = {}) {
 	const box = disclosure ? el('details') : el('fieldset');
 	box.dataset.formPanel = '';
 	if (title !== undefined) {
@@ -445,12 +622,18 @@ export function panel(title, disclosure = false, {icon: iconName, description, h
 		bar.dataset.panelHeader = '';
 		const glyph = icon(iconName ?? iconForTitle(title));
 		glyph.dataset.panelIcon = '';
-		const name = el('span', title);
+		const name = el('span', translated(title));
 		name.dataset.panelTitle = '';
 		bar.append(glyph, name);
-		let line = description ?? '';
+		if (note) {
+			const aside = el('span');
+			aside.dataset.panelNote = '';
+			aside.append(icon('info'), el('span', translated(note)));
+			bar.append(aside);
+		}
+		let line = description === undefined ? '' : translated(description);
 		if (help) {
-			const text = String(help);
+			const text = translated(String(help));
 			if (text.length <= helpLimit) line ||= text;
 			else {
 				const first = text.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? '';
@@ -467,6 +650,20 @@ export function panel(title, disclosure = false, {icon: iconName, description, h
 			box.append(lead);
 		}
 	}
+	return box;
+}
+
+// Remember whether a collapsible panel is open, per page (`key`) and panel (`name`), in this browser.
+export function rememberPanel(box, key, name, open = true) {
+	const slot = 'fs-accordion:' + key;
+	const read = () => {
+		try { return JSON.parse(localStorage.getItem(slot) ?? '{}') ?? {}; } catch { return {}; }
+	};
+	const saved = read()[name];
+	box.open = typeof saved === 'boolean' ? saved : open;
+	box.addEventListener('toggle', () => {
+		try { localStorage.setItem(slot, JSON.stringify({...read(), [name]: box.open})); } catch { /* storage unavailable */ }
+	});
 	return box;
 }
 
@@ -508,7 +705,7 @@ export function card(title, {icon, status} = {}) {
 	const header = el('header');
 	header.dataset.cardHeader = '';
 	header.append(iconChip(typeof icon === 'string' ? glyph(icon) : icon ?? glyph(iconForTitle(title))));
-	const heading = el('h2', title);
+	const heading = el('h2', translated(title));
 	header.append(heading);
 	if (status) {
 		const dot = el('span');
@@ -961,7 +1158,7 @@ export function nestedTable({label, columns, childColumns = columns, children, k
 				toggle.dataset.nestedToggle = '';
 				toggle.setAttribute('aria-expanded', String(shown));
 				toggle.setAttribute('aria-controls', childIds.join(' '));
-				const name = () => translated(toggle.getAttribute('aria-expanded') === 'true' ? 'Hide {n} entries' : 'Show {n} entries', {n: kids.length});
+				const name = () => translated(toggle.getAttribute('aria-expanded') === 'true' ? 'Hide {count} entries' : 'Show {count} entries', {count: kids.length});
 				toggle.append(icon('chevron-right'));
 				toggle.setAttribute('aria-label', name());
 				toggle.addEventListener('click', () => {
@@ -1028,7 +1225,10 @@ export function liveTable({label, columns, load, key, interval = 10, signal, emp
 				const fresh = cellValue(column, row);
 				const before = td.textContent;
 				// Replace only what changed, so a focused button in an unchanged cell keeps the focus.
-				if (fresh.nodeType === Node.TEXT_NODE ? before !== fresh.textContent || td.children.length : !td.firstChild?.isEqualNode?.(fresh)) {
+				// Compared by what the page made, not by what the watcher later added (an action's icon), so a refresh keeps the focus.
+				const signature = fresh.nodeType === Node.TEXT_NODE ? 't:' + fresh.textContent : 'h:' + fresh.outerHTML;
+				if (td.dataset.liveSignature !== signature) {
+					td.dataset.liveSignature = signature;
 					td.replaceChildren(fresh);
 					if (existing.has(id) && before !== td.textContent) { td.dataset.changed = ''; setTimeout(() => delete td.dataset.changed, 1200); }
 				}
@@ -1152,6 +1352,13 @@ export function tabbedPanels(form, {label, tabs: list, hash = false, selected}) 
 			pane.hidden = !active;
 			buttons.get(name).setAttribute('aria-selected', String(active));
 			buttons.get(name).tabIndex = active ? 0 : -1;
+		}
+		// Reveal the selected tab without moving the page or the enclosing dialog.
+		if (buttons.has(key) && strip.scrollWidth > strip.clientWidth) {
+			const tab = buttons.get(key).getBoundingClientRect();
+			const bounds = strip.getBoundingClientRect();
+			if (tab.left < bounds.left) strip.scrollLeft += tab.left - bounds.left;
+			else if (tab.right > bounds.right) strip.scrollLeft += tab.right - bounds.right;
 		}
 		if (hash && user) history.replaceState(history.state, '', '#' + key);
 	}

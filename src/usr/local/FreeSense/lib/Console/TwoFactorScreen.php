@@ -19,7 +19,7 @@ use Throwable;
 final readonly class TwoFactorScreen {
 	public const string CONFIRM = 'DISABLE';
 
-	public function __construct(private ConfigurationStore $store, private ?SshTwoFactorService $ssh = null) {}
+	public function __construct(private ConfigurationStore $store, private ?SshTwoFactorService $ssh = null, private ConsoleText $text = new ConsoleText()) {}
 
 	/** @return list<string> the users who have it on or must set it up */
 	public function users(): array {
@@ -33,18 +33,20 @@ final readonly class TwoFactorScreen {
 
 	/** @param Closure(string):?string $ask */
 	public function run(Closure $ask): string {
+		$t = $this->text;
 		$users = $this->users();
-		if ($users === []) return 'No user has two-factor authentication.';
-		$lines = ['Turn off two-factor authentication'];
+		if ($users === []) return $t->t('No user has two-factor authentication.');
+		$lines = [$t->t('Turn off two-factor authentication')];
 		foreach ($users as $index => $name) $lines[] = ($index + 1) . '  ' . $name;
-		$reply = $ask(implode("\n", $lines) . "\nEnter a number. An empty line cancels.");
-		if ($reply === null || !ctype_digit($reply) || !isset($users[(int)$reply - 1])) return 'Cancelled. Nothing was changed.';
+		$reply = $ask(implode("\n", $lines) . "\n" . $t->t('Enter a number. An empty line cancels.'));
+		if ($reply === null || !ctype_digit($reply) || !isset($users[(int)$reply - 1])) return $t->t('Cancelled. Nothing was changed.');
 		$user = $users[(int)$reply - 1];
 		$accounts = new TwoFactorAccounts($this->store->document());
 		$groups = $accounts->requiringGroups($user);
-		$warning = $groups === [] ? '' : "\nIt also removes the requirement from the group(s) " . implode(', ', $groups) . ' for all their members.';
-		if ($ask('Turn off two-factor authentication for "' . $user . '".' . $warning . "\nType " . self::CONFIRM . ' to continue. Anything else cancels.') !== self::CONFIRM) {
-			return 'Cancelled. Nothing was changed.';
+		$warning = $groups === [] ? '' : "\n" . $t->plural('It also removes the requirement from the groups {groups} for all their members.', count($groups), ['groups' => implode(', ', $groups)],
+			'It also removes the requirement from the group {groups} for all its members.');
+		if ($ask($t->t('Turn off two-factor authentication for "{user}".', ['user' => $user]) . $warning . "\n" . $t->t('Type {word} to continue. Anything else cancels.', ['word' => self::CONFIRM])) !== self::CONFIRM) {
+			return $t->t('Cancelled. Nothing was changed.');
 		}
 		$factors = new TwoFactor($this->store->directory);
 		$this->store->editDocument(static function (DOMDocument $document) use ($factors, $user): void {
@@ -55,6 +57,6 @@ final readonly class TwoFactorScreen {
 			foreach ($groups as $group) $accounts->mark('group', $group, false);
 		});
 		$failed = ($this->ssh ?? SshTwoFactorService::standard())?->tryApply($this->store);
-		return 'Two-factor authentication is off for "' . $user . '". The password alone signs in.' . ($failed === null ? '' : ' ' . $failed);
+		return $t->t('Two-factor authentication is off for "{user}". The password alone signs in.', ['user' => $user]) . ($failed === null ? '' : ' ' . $t->message($failed));
 	}
 }

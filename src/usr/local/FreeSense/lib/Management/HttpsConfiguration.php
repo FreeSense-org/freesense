@@ -16,6 +16,7 @@ final class HttpsConfiguration {
 		if (!hash_equals($tls->fingerprint, $endpoint->fingerprint)) {
 			throw new RuntimeException('The saved management certificate fingerprint differs from the local identity.');
 		}
+		// The workers run as www: the folders they spool larger request bodies into cannot sit inside the root-only control folder.
 		$private = $run . '/control';
 		// The pinned header, for the webConfigurator listener. Server level: no location of it adds headers of its own.
 		$hsts = $endpoint instanceof ListenerEndpoint && $endpoint->webui && $endpoint->hsts
@@ -54,9 +55,9 @@ final class HttpsConfiguration {
 		http {
 		    access_log off;
 		    server_tokens off;
-		    client_body_temp_path $private/body;
-		    fastcgi_temp_path $private/response;
-		    proxy_temp_path $private/proxy;
+		    client_body_temp_path $run/http-body;
+		    fastcgi_temp_path $run/http-response;
+		    proxy_temp_path $run/http-proxy;
 		    client_max_body_size 1;
 		    fastcgi_buffering off;
 		    map \$http_host \$live_host { default 0; $authority }

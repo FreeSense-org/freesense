@@ -1,7 +1,10 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
-import {registerForm} from '../shared/commands.js';
-import {badge, emptyState, toolbar} from '../shared/ui.js';
+import {registerForm, runRegisteredForm} from '../shared/commands.js';
+import {actionLink, badge, emptyState, pageActions, statTile, toolbar, toolbarFill} from '../shared/ui.js';
+import {areaChart} from '../shared/live-chart.js';
+import {icon} from '../shared/icons.js';
 import {diagnosticPage, node} from '../shared/diagnostic-filters.js';
+import {message as translated} from '../shared/language.js';
 
 const label = state => state[0].toUpperCase() + state.slice(1);
 const measure = (value,unit) => value === null ? '—' : Number(value.toFixed(2)) + unit;
@@ -62,7 +65,7 @@ export async function gatewayGroupStatusPage(content,api,signal,permissions,tabl
 				if (gateway.sampled_at !== null) {
 					const time = node('time',new Date(gateway.sampled_at*1000).toLocaleString());
 					time.dateTime = new Date(gateway.sampled_at*1000).toISOString();
-					time.title = 'Last gateway observation'; state.append(time);
+					time.title = translated('Last gateway observation'); state.append(time);
 				}
 				return ['Tier '+member.tier+(member.selected ? ' · Selected' : ''),name,gateway.address,
 					gateway.role.toUpperCase()+' ('+gateway.device+')',gateway.source ?? '—',state];
@@ -79,15 +82,19 @@ export async function gatewayGroupStatusPage(content,api,signal,permissions,tabl
 
 export async function gatewayStatusPage(content,api,signal,permissions,table,facts) {
 	if (permissions.gateways || permissions.gatewayEditor) {
-		const link=node('a','Configure gateways');
-		link.href='/system/routing/gateways'+(permissions.gateways ? '' : '/edit'); link.dataset.page='';
-		content.append(link);
+		pageActions(signal, actionLink(translated('Configure gateways'),'/system/routing/gateways'+(permissions.gateways ? '' : '/edit'),'settings'));
 	}
 	const options={key:'gatewayStatus',page:'/status/gateways',legend:'Filter gateways',loading:'Reading gateway observations…',
 		followInterval:15000,labels:{state:'Monitor state',filter:'Search gateways'}};
 	await diagnosticPage(content,api,signal,options,(result,devices,summary,results,progress) => {
 		const counts=Object.entries(result.counts).filter(([state,count]) => ['online','degraded','down'].includes(state) || count);
-		summary.replaceChildren(facts(counts.map(([state,count])=>[label(state),count])));
+		// The same stat tiles as the dashboard widget: icon tile, value, label.
+		const tiles=node('div',undefined,'fs-kpis');
+		for (const [state,count] of counts) {
+			tiles.append(statTile(label(state),String(count),{tone:{online:'pass',degraded:'warn',down:'block'}[state] ?? 'neutral',
+				icon:icon({online:'check',degraded:'warning',down:'error'}[state] ?? 'stop')}));
+		}
+		summary.replaceChildren(tiles);
 		results.replaceChildren();
 		if (result.gateways.length) results.append(table(['Name','Interface','Gateway','Monitor','Round-trip time',
 			'RTT deviation','Packet loss','Status','Description'],result.gateways.map(rowCells)));
@@ -99,45 +106,17 @@ export async function gatewayStatusPage(content,api,signal,permissions,table,fac
 
 const intervals = {'10m':'10 minutes','1h':'1 hour','24h':'24 hours','7d':'7 days','30d':'30 days'};
 
-function plot(values, title, unit, width, height) {
-	const canvas = node('canvas');
-	canvas.width = width; canvas.height = height; canvas.dataset.sparkline = '';
-	const known = values.filter(Number.isFinite);
-	const caption = known.length
-		? title+' ranges from '+measure(Math.min(...known),unit)+' to '+measure(Math.max(...known),unit)+'. '+known.length+' measured intervals out of '+values.length+'.'
-		: title+' has no measurements in this window.';
-	canvas.setAttribute('role','img'); canvas.setAttribute('aria-label',caption); canvas.title=caption;
-	const ctx=canvas.getContext('2d');
-	const top = Math.max(1,...known);
-	let previous = null;
-	// A canvas takes no light-dark() or var(): read the colour the browser resolved for a styled element instead.
-	const ink = node('span'); ink.style.color='var(--accent)'; document.body.append(ink);
-	ctx.strokeStyle=ctx.fillStyle=getComputedStyle(ink).color; ink.remove();
-	ctx.lineWidth=2;
-	for (const [i,value] of values.entries()) {
-		if (!Number.isFinite(value)) { previous=null; continue; }
-		const x=2+(width-4)*i/Math.max(1,values.length-1), y=height-2-(height-4)*value/top;
-		if (previous) {
-			ctx.beginPath(); ctx.moveTo(...previous); ctx.lineTo(x,y); ctx.stroke();
-		} else ctx.fillRect(x-1,y-1,2,2);
-		previous=[x,y];
-	}
-	return canvas;
-}
-
-export function gatewaySparklines(data) {
-	const rows=node('div');
+// The dashboard widget: one compact chart per gateway, label left, current value right, the area under it.
+export function gatewaySparklines(data, signal) {
+	const rows=node('div',undefined,'fs-gw-charts');
 	const entries=Object.entries(data.gateways);
 	if (!entries.length) rows.append(node('p','No gateway history in this window.'));
-	for (const [name,series] of entries) {
-		const row=node('div'); row.append(node('strong',name),plot(series.delay,name+' RTT',' ms',120,26));
-		rows.append(row);
-	}
+	for (const [name,series] of entries) rows.append(areaChart({title:name,unit:' ms',times:data.t,values:series.delay,compact:true,signal}).element);
 	return rows;
 }
 
 async function gatewayHistoryPanel(content,api,signal) {
-	const panel=node('section'), result=node('div'), feedback=node('p');
+	const panel=node('section'), result=node('div'), feedback=node('p',undefined,'form-text');
 	feedback.setAttribute('role','status');
 	panel.dataset.gatewayHistory='detail';
 	panel.append(node('h2','Gateway quality history'));
@@ -147,47 +126,54 @@ async function gatewayHistoryPanel(content,api,signal) {
 		if (signal.aborted) return;
 		const descriptor=reads?.gatewayHistory;
 		if (!descriptor) throw new Error('Gateway history is unavailable.');
-		const form=node('form'), select=node('select'), button=node('button','View history');
+		// Range and gateway in one toolbar row; a change applies at once.
+		const form=node('form'), select=node('select'), gateway=node('select');
 		select.name='range'; select.id='gateway-history-range';
 		for (const choice of descriptor.fields.range.choices) select.add(new Option(intervals[choice],choice));
 		select.value=descriptor.fields.range.default;
-		const label=node('label','History range'); label.htmlFor=select.id;
-		button.type='submit'; const error=node('small','','error'); error.dataset.errorFor='range';
+		const label=node('label','History range','visually-hidden'); label.htmlFor=select.id;
+		gateway.id='gateway-history-name';
+		const gatewayLabel=node('label','Gateway history for','visually-hidden'); gatewayLabel.htmlFor=gateway.id;
+		const error=node('small','','error'); error.dataset.errorFor='range';
 		const message=node('p','','error'); message.dataset.formError='';
-		form.append(label,select,error,button,message);
-		panel.append(form);
-		panel.append(result,feedback);
-		function render(data) {
-			result.replaceChildren();
-			const names=Object.keys(data.gateways);
-			if (!names.length) { feedback.textContent='No gateway history in this window.'; return; }
-			feedback.textContent='Intervals of '+data.step/60+' minutes ending '+new Date(data.t.at(-1)*1000).toLocaleString()+'.';
-			const gateway=node('select'), title=node('label','Gateway history for'); gateway.id='gateway-history-name'; title.htmlFor=gateway.id;
-			for (const name of names) gateway.add(new Option(name,name));
-			const charts=node('div');
-			function draw() {
-				charts.replaceChildren();
-				for (const [key,label,unit] of [['delay','Round-trip time',' ms'],['stddev','RTT deviation',' ms'],['loss','Packet loss','%']]) {
-					const figure=node('figure'), values=data.gateways[gateway.value][key], latest=values.at(-1);
-					figure.append(node('figcaption',label+' · '+(latest===null ? 'No latest measurement' : measure(latest,unit))),
-						plot(values,gateway.value+' '+label,unit,280,48));
-					charts.append(figure);
-				}
+		const submit=node('button','View history'); submit.type='submit'; submit.hidden=true;
+		const bar=toolbar(label,select,gatewayLabel,gateway,toolbarFill());
+		form.append(bar,error,submit,message);
+		panel.append(form,result,feedback);
+		const charts=node('div',undefined,'fs-gw-grid');
+		result.append(charts);
+		let data=null;
+		function draw() {
+			charts.replaceChildren();
+			if (!data || !gateway.value) return;
+			for (const [key,title,unit] of [['delay','Round-trip time',' ms'],['stddev','RTT deviation',' ms'],['loss','Packet loss','%']]) {
+				const series=data.gateways[gateway.value][key];
+				charts.append(areaChart({title,unit,times:data.t,values:series,height:150,signal,
+					colorVar:{delay:'--fs-series-1',stddev:'--fs-series-2',loss:'--fs-series-5'}[key]}).element);
 			}
-			gateway.addEventListener('change',draw);
-			result.append(title,gateway,charts); draw();
+		}
+		function render(next) {
+			data=next;
+			const names=Object.keys(data.gateways);
+			const keep=gateway.value;
+			gateway.replaceChildren(...names.map(name=>new Option(name,name)));
+			if (names.includes(keep)) gateway.value=keep;
+			if (!names.length) { feedback.textContent=translated('No gateway history in this window.'); draw(); return; }
+			const minutes=data.step/60;
+			feedback.textContent=translated('One value per ')+(minutes===1 ? 'minute' : minutes+' minutes')+', up to '+new Date(data.t.at(-1)*1000).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})+'.';
+			draw();
 		}
 		let generation=0;
 		async function load(range) {
 			const request=++generation;
-			const data=await api.request(descriptor.path,{query:new URLSearchParams({range}),signal});
-			if (!signal.aborted && request===generation) render(data);
+			const next=await api.request(descriptor.path,{query:new URLSearchParams({range}),signal});
+			if (!signal.aborted && request===generation) render(next);
 		}
 		registerForm(form,{descriptor,signal,async execute(values) { await load(values.range); }});
+		gateway.addEventListener('change',draw);
+		select.addEventListener('change',() => { runRegisteredForm(form); });
 		await load(select.value);
-
 	} catch (failure) {
 		if (!signal.aborted) { result.replaceChildren(); feedback.textContent=failure.message; panel.append(feedback); }
 	}
 }
-

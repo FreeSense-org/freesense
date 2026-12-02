@@ -37,7 +37,7 @@ function testButton(fieldset, label, operation, api, signal) {
 	fieldset.append(
 		run,
 		hint(
-		'A test notification will be sent even if the service is marked as disabled. The last SAVED values will be used, not necessarily the values entered here.'),
+		message('A test notification will be sent even if the service is marked as disabled. The last SAVED values will be used, not necessarily the values entered here.')),
 		result);
 }
 
@@ -46,7 +46,7 @@ async function notificationsPage(content, api, signal, saved) {
 	if (signal.aborted) return;
 	const descriptor = registry.operations.saveNotifications;
 	if (!descriptor) {
-		content.append(el('h2', 'Notifications'), el('p', 'Your key does not allow changing the notification settings.'));
+		content.append(el('h2', message('Notifications')), el('p', message('Your key does not allow changing the notification settings.')));
 		return;
 	}
 	const sections = [

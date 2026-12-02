@@ -69,17 +69,19 @@ class ImportBrowserTests(AdvancedBrowserCase):
         for part in ("a" * 64, "<version>24.5</version>", 'name="without_unsupported"\r\n\r\ntrue'):
             self.assertIn(part, sent["body"])
 
-    def test_report_lines_and_device_messages_are_german(self):
+    def test_report_lines_are_shown_as_the_server_sends_them(self):
+        # The server translates its report lines (ServerMessageTranslationTest.php runs the sample lines of
+        # fixtures/import-german-lines.json against de_DE.json); the browser keeps no sentence patterns.
         lines = json.loads((Path(__file__).parents[1] / "fixtures/import-german-lines.json").read_text(encoding="utf-8"))
         self.sign_in(IMPORT)
-        translated = self.page.evaluate("""async lines => {
+        shown = self.page.evaluate("""async lines => {
             const language = await import('/assets/shared/language.js');
             await language.setLanguage('de_DE');
-            const result = lines.map(([line]) => language.serverMessage(line));
+            const result = [language.serverMessage === language.message, ...lines.map(([line]) => language.serverMessage(line))];
             await language.setLanguage('en_US');
             return result;
         }""", lines)
-        self.assertEqual(translated, [german for _, german in lines])
+        self.assertEqual(shown, [True, *[english for english, _ in lines]])
 
     def test_url_aliases_list_and_editor_fit_the_page(self):
         for width in (1280, 360):

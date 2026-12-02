@@ -15,10 +15,8 @@ final readonly class FirstBootProvisioning {
 
 	/** Return operator-visible state after checking the actual private seed. */
 	public static function status(string $directory): ?string {
-		if (class_exists(\FreeSense\Packages\Fleet\Status::class)) {
-			$summary = \FreeSense\Packages\Fleet\Status::consoleSummary($directory);
-			if ($summary !== null) return $summary;
-		}
+		$summary = \FreeSense\Packages\Fleet\Status::consoleSummary($directory);
+		if ($summary !== null) return $summary;
 		$receipt = $directory . '/provision-complete';
 		if (!self::exists($receipt)) {
 			return null;

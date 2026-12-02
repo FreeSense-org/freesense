@@ -312,10 +312,15 @@ final readonly class PppoeServers {
 		$out = [];
 		foreach ($node->childNodes as $child) {
 			if ($child instanceof DOMElement) {
-				$out[$child->tagName] = $child->childElementCount > 0 ? self::readTree($child) : ($child->textContent === '' ? true : $child->textContent);
+				$out[$child->tagName] = $child->childElementCount > 0 ? self::readTree($child) : self::radiusValue($child);
 			}
 		}
 		return $out;
+	}
+
+	/** A radius flag is set by its empty element; any other empty element is an empty value. */
+	public static function radiusValue(DOMElement $element): string|bool {
+		return $element->textContent === '' && in_array($element->tagName, ['enable', 'accounting', 'radiusissueips'], true) ? true : $element->textContent;
 	}
 
 	private static function writeTree(DOMElement $node, array $tree): void {

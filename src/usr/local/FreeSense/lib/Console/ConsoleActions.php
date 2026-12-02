@@ -43,6 +43,7 @@ final readonly class ConsoleActions {
 		private ?ConfigurationReplacement $replacement = null,
 		/** Enables or disables Secure Shell (SecureShellSwitch). */
 		private ?Closure $secureShell = null,
+		private ConsoleText $text = new ConsoleText(),
 	) {
 		$this->command = $command ?? CommandOutput::read(...);
 		$this->readStates = $readStates ?? static fn(array $query): array => (new StateTable())->read(StateFilter::fromInput($query));
@@ -51,17 +52,20 @@ final readonly class ConsoleActions {
 	}
 
 	public function prompt(int $number): ?string {
+		$t = $this->text;
 		return match ($number) {
-			2 => 'LAN: DHCP or IPv4/prefix. WAN: wan DEVICE DHCP or wan DEVICE IPv4/prefix GATEWAY (one interface: GATEWAY optional). Saved for next startup.',
-			5 => "Type REBOOT to restart, REROOT to restart FreeBSD without the firmware, or SINGLE USER\n(needs this console) for a maintenance boot.",
-			6 => 'Type POWER OFF to halt the appliance.',
-			7 => 'Enter one IPv4 or IPv6 address.',
-			9 => 'Press Enter for connection states, enter a filter, or type INFO for packet filter statistics.',
-			11 => 'Type RESTART GUI to restart the running web service.',
-			14 => $this->sshConfigured() ? 'Secure Shell is enabled. Type DISABLE SSH to stop it and disable it at startup.'
-				: 'Secure Shell is disabled. Type ENABLE SSH to start it and enable it at startup.',
+			2 => $t->t('LAN: DHCP or IPv4/prefix. WAN: {dhcp} or {static} (one interface: {gateway} optional). Saved for next startup.',
+				['dhcp' => 'wan DEVICE DHCP', 'static' => 'wan DEVICE IPv4/prefix GATEWAY', 'gateway' => 'GATEWAY']),
+			5 => $t->t('Type {reboot} to restart, {reroot} to restart FreeBSD without the firmware, or {single} (needs this console) for a maintenance boot.',
+				['reboot' => 'REBOOT', 'reroot' => 'REROOT', 'single' => 'SINGLE USER']),
+			6 => $t->t('Type {word} to halt the appliance.', ['word' => 'POWER OFF']),
+			7 => $t->t('Enter one IPv4 or IPv6 address.'),
+			9 => $t->t('Press Enter for connection states, enter a filter, or type {word} for packet filter statistics.', ['word' => 'INFO']),
+			11 => $t->t('Type {word} to restart the running web service.', ['word' => 'RESTART GUI']),
+			14 => $this->sshConfigured() ? $t->t('Secure Shell is enabled. Type {word} to stop it and disable it at startup.', ['word' => 'DISABLE SSH'])
+				: $t->t('Secure Shell is disabled. Type {word} to start it and enable it at startup.', ['word' => 'ENABLE SSH']),
 			15 => $this->backupPrompt(),
-			16 => 'Type RESTART PHP-FPM to restart the running PHP-FPM service.',
+			16 => $t->t('Type {word} to restart the running PHP-FPM service.', ['word' => 'RESTART PHP-FPM']),
 			default => null,
 		};
 	}
@@ -87,23 +91,24 @@ final readonly class ConsoleActions {
 	}
 
 	public function run(int $number, string $reply = ''): string {
+		$t = $this->text;
 		return match ($number) {
 			2 => $this->address($reply),
-			3 => 'Use the physical console to see the WebUI address and certificate fingerprint, restart or disable it, and to enroll, rotate or disable the read-only status credential.',
-			18 => 'Use the physical console to set or reset the administrator password.',
-			4 => 'Use the physical console for a factory reset.',
+			3 => $t->t('Use the physical console to see the WebUI address and certificate fingerprint, restart or disable it, and to enroll, rotate or disable the read-only status credential.'),
+			18 => $t->t('Use the physical console to set or reset the administrator password.'),
+			4 => $t->t('Use the physical console for a factory reset.'),
 			5 => $this->power($reply, true),
 			6 => $this->power($reply, false),
 			7 => $this->ping($reply),
 			9 => $this->pfStatus($reply),
 			10 => $this->logTail(),
 			11 => $this->restartGui($reply),
-			13 => 'Use the console menu to update the system.',
+			13 => $t->t('Use the console menu to update the system.'),
 			14 => $this->ssh($reply),
 			15 => $this->restore($reply),
 			16 => $this->restart($reply, 'RESTART PHP-FPM', 'php_fpm'),
-			17 => ($this->fleet)() ?? 'No installer Fleet provisioning receipt is present.',
-			default => 'Choose an available console action.',
+			17 => ($t->message(($this->fleet)() ?? '')) ?: $t->t('No installer Fleet provisioning receipt is present.'),
+			default => $t->t('Choose an available console action.'),
 		};
 	}
 
@@ -119,23 +124,24 @@ final readonly class ConsoleActions {
 	}
 
 	private function restartGui(string $reply): string {
+		$t = $this->text;
 		if ($reply !== 'RESTART GUI') {
-			return 'Service restart cancelled.';
+			return $t->t('Service restart cancelled.');
 		}
 		if (!$this->paired()) {
 			return $this->restart($reply, 'RESTART GUI', 'nginx');
 		}
 		if (!(($this->executable)(ManagementPairing::SERVICE))) {
-			return 'The paired LAN HTTPS service is unavailable.';
+			return $t->t('The paired LAN HTTPS service is unavailable.');
 		}
 		return ($this->command)([ManagementPairing::SERVICE, 'restart'])->exitCode === 0
-			? 'Restarted the paired LAN HTTPS service.' : 'LAN HTTPS restart failed. ' . $this->webUiReason();
+			? $t->t('Restarted the paired LAN HTTPS service.') : $t->t('LAN HTTPS restart failed.') . ' ' . $this->webUiReason();
 	}
 
 	/** The reason the WebUI is not running, from the management service's own status report. */
 	private function webUiReason(): string {
 		$report = ($this->command)([ManagementPairing::SERVICE, 'webui-status']);
-		return preg_match('/^detail=(.{1,200})$/mD', $report->stdout, $match) === 1 ? $match[1] : 'Review option 3 to see the WebUI status.';
+		return preg_match('/^detail=(.{1,200})$/mD', $report->stdout, $match) === 1 ? $this->text->message($match[1]) : $this->text->t('Review option 3 to see the WebUI status.');
 	}
 
 	private function backupPrompt(): ?string {
@@ -143,11 +149,11 @@ final readonly class ConsoleActions {
 		if ($entries === []) {
 			return null;
 		}
-		$lines = ['Recent configuration backups (newest first)'];
+		$lines = [$this->text->t('Recent configuration backups (newest first)')];
 		foreach ($entries as $id => $date) {
 			$lines[] = "$id  $date";
 		}
-		$lines[] = 'Type RESTORE followed by the exact backup ID. Restored settings apply at next startup.';
+		$lines[] = $this->text->t('Type {word} followed by the exact backup ID. Restored settings apply at next startup.', ['word' => 'RESTORE']);
 		return implode("\n", $lines);
 	}
 
@@ -160,34 +166,40 @@ final readonly class ConsoleActions {
 	}
 
 	private function restore(string $reply): string {
+		$t = $this->text;
 		if (!preg_match('/^RESTORE (cfg-[a-f0-9]{16})$/D', $reply, $match)) {
-			return 'Restore requires an exact current backup ID. An authenticated maintenance login can also supply a 1.2 backup to freesense-config restore.';
+			return $t->t('Restore requires an exact current backup ID. An authenticated maintenance login can also supply a 1.2 backup to {command}.', ['command' => 'freesense-config restore']);
 		}
 		$store = $this->configuration();
 		if ($store === null) {
-			return 'Configuration storage is unavailable.';
+			return $t->t('Configuration storage is unavailable.');
 		}
 		try {
 			$warnings = ($this->replacement ?? ConfigurationReplacement::standard($store))->replace(
 				static fn(string $current, ConfigurationHistory $history): string => $history->select($current, $match[1]));
 		} catch (AccountsNotApplied $failure) {
-			return $failure->getMessage();
+			return $t->message($failure->getMessage());
 		} catch (\Throwable) {
-			return 'Restore failed. Check the backup list and configuration history.';
+			return $t->t('Restore failed. Check the backup list and configuration history.');
 		}
-		return 'Configuration restored. Users and passwords changed now; other settings apply at next startup.'
-			. implode('', array_map(static fn(string $warning): string => "\nWARNING: " . $warning, $warnings));
+		return $t->t('Configuration restored. Users and passwords changed now. The appliance applies NIC settings immediately and finishes configuration at the next startup.')
+			. $this->warnings($warnings);
+	}
+
+	/** @param list<string> $warnings */
+	private function warnings(array $warnings): string {
+		return implode('', array_map(fn(string $warning): string => "\n" . $this->text->t('WARNING: {text}', ['text' => $this->text->message($warning)]), $warnings));
 	}
 
 	private function address(string $reply): string {
 		$store = $this->configuration();
 		if ($store === null || !class_exists(LanAddress::class)) {
-			return 'LAN address configuration requires an initialized network configuration store.';
+			return $this->text->t('LAN address configuration requires an initialized network configuration store.');
 		}
 		if (preg_match('/^wan\s+(\S+)\s+(\S+)(?:\s+(\S+))?$/iD', trim($reply), $args)) {
-			return (new WanAddress($store))->save($args[1], $args[2], $args[3] ?? null) . $this->defaultPolicy();
+			return $this->text->message((new WanAddress($store))->save($args[1], $args[2], $args[3] ?? null)) . $this->defaultPolicy();
 		}
-		return (new LanAddress($store))->save($reply) . $this->defaultPolicy();
+		return $this->text->message((new LanAddress($store))->save($reply)) . $this->defaultPolicy();
 	}
 
 	private function defaultPolicy(): string {
@@ -195,88 +207,94 @@ final readonly class ConsoleActions {
 			return '';
 		}
 		try {
-			return ' ' . ($this->baseline)();
+			return ' ' . $this->text->message(($this->baseline)());
 		} catch (\Throwable) {
-			return ' The default firewall policy could not be confirmed. Review Administration tools (12).';
+			return ' ' . $this->text->t('The default firewall policy could not be confirmed. Review Administration tools (12).');
 		}
 	}
 
 	private function power(string $reply, bool $reboot): string {
+		$t = $this->text;
 		if ($reboot && $reply === 'REROOT') {
-			return ($this->command)(['/sbin/reboot', '-r'])->exitCode === 0 ? 'Reroot requested.' : 'Power request failed.';
+			return ($this->command)(['/sbin/reboot', '-r'])->exitCode === 0 ? $t->t('Reroot requested.') : $t->t('Power request failed.');
 		}
 		if ($reboot && $reply === 'SINGLE USER') {
 			if (($this->command)(['/sbin/nextboot', '-o', '-s', '-k', 'kernel'])->exitCode !== 0) {
-				return 'The single user boot could not be selected. Nothing was changed.';
+				return $t->t('The single user boot could not be selected. Nothing was changed.');
 			}
 			$reply = 'REBOOT';
 		}
 		if ($reply !== ($reboot ? 'REBOOT' : 'POWER OFF')) {
-			return 'Power action cancelled.';
+			return $t->t('Power action cancelled.');
 		}
 		$result = ($this->command)(['/sbin/shutdown', $reboot ? '-r' : '-p', 'now']);
-		return $result->exitCode === 0 ? ($reboot ? 'Reboot requested.' : 'Poweroff requested.') : 'Power request failed.';
+		return $result->exitCode === 0 ? ($reboot ? $t->t('Reboot requested.') : $t->t('Poweroff requested.')) : $t->t('Power request failed.');
 	}
 
 	private function ping(string $address): string {
+		$t = $this->text;
 		if (filter_var($address, FILTER_VALIDATE_IP) === false) {
-			return 'Enter a numeric IPv4 or IPv6 address.';
+			return $t->t('Enter a numeric IPv4 or IPv6 address.');
 		}
 		$family = str_contains($address, ':') ? '-6' : '-4';
 		$result = ($this->command)(['/usr/bin/timeout', '-k', '1', '6', '/sbin/ping', $family, '-n', '-c', '3', $address]);
 		$output = self::visible($result->stdout);
-		return ($result->exitCode === 0 ? 'Ping complete.' : 'Ping failed or timed out.') . ($output === '' ? '' : "\n" . $output);
+		return ($result->exitCode === 0 ? $t->t('Ping complete.') : $t->t('Ping failed or timed out.')) . ($output === '' ? '' : "\n" . $output);
 	}
 
 	private function pfStatus(string $reply): string {
+		$t = $this->text;
 		if (!(($this->executable)(SystemInfo::HELPER))) {
-			return 'PF status utility is unavailable.';
+			return $t->t('PF status utility is unavailable.');
 		}
 		if ($reply === 'INFO') {
 			try {
 				$info = PfInfo::fromStatus($this->facts->pfStatus(), time());
 			} catch (\RuntimeException) {
-				return 'PF statistics are unavailable on this appliance.';
+				return $t->t('PF statistics are unavailable on this appliance.');
 			}
 			return self::visible(PfInfo::text($info['facts'], $info['counters']));
 		}
 		try {
 			$view = ($this->readStates)($reply === '' ? ['limit' => 12] : ['limit' => 12, 'filter' => $reply]);
 		} catch (\InvalidArgumentException) {
-			return 'Invalid state filter.';
+			return $t->t('Invalid state filter.');
 		} catch (\RuntimeException) {
-			return 'Connection states are unavailable on this appliance.';
+			return $t->t('Connection states are unavailable on this appliance.');
 		}
-		$lines = ['Connection states  |  Shown ' . count($view['rows']) . '  |  In table ' . ($view['total'] ?? 'unknown')];
+		$lines = [$t->t('Connection states  |  Shown {shown}  |  In table {total}', ['shown' => count($view['rows']), 'total' => $view['total'] ?? $t->t('unknown')])];
 		foreach ($view['rows'] as $row) {
-			$lines[] = "{$row['interface']} {$row['protocol']} {$row['source']} -> {$row['destination']}  {$row['state']}";
+			$lines[] = self::visible("{$row['interface']} {$row['protocol']} {$row['source']} -> {$row['destination']}  {$row['state']}");
 			if ($row['original_source'] !== null || $row['original_destination'] !== null) {
-				$lines[] = '  Original  ' . ($row['original_source'] ?? $row['source']) . ' -> ' . ($row['original_destination'] ?? $row['destination']);
+				$lines[] = '  ' . $t->t('Original') . '  ' . self::visible(($row['original_source'] ?? $row['source']) . ' -> ' . ($row['original_destination'] ?? $row['destination']));
 			}
-			$lines[] = "  Packets in/out {$row['packets_in']}/{$row['packets_out']}  Bytes in/out {$row['bytes_in']}/{$row['bytes_out']}";
+			$lines[] = '  ' . $t->t('Packets in/out {in}/{out}  Bytes in/out {bytes_in}/{bytes_out}',
+				['in' => $row['packets_in'], 'out' => $row['packets_out'], 'bytes_in' => $row['bytes_in'], 'bytes_out' => $row['bytes_out']]);
 		}
 		if ($view['truncated']) {
-			$lines[] = 'Partial result. Narrow the filter to see other connections.';
+			$lines[] = $t->t('Partial result. Narrow the filter to see other connections.');
 		} elseif ($view['rows'] === []) {
-			$lines[] = 'No matching connections.';
+			$lines[] = $t->t('No matching connections.');
 		}
-		return self::visible(implode("\n", $lines));
+		return trim(implode("\n", $lines));
 	}
 
 	private function restart(string $reply, string $confirmation, string $service): string {
+		$t = $this->text;
 		if ($reply !== $confirmation) {
-			return 'Service restart cancelled.';
+			return $t->t('Service restart cancelled.');
 		}
 		if (!(($this->executable)('/usr/local/etc/rc.d/' . $service))) {
-			return "The $service service is not installed.";
+			return $t->t('The {service} service is not installed.', ['service' => $service]);
 		}
-		$argv = ['/usr/bin/timeout', '-k', '2', '30', '/usr/sbin/service', $service];
+		// -f: the restarted daemon must outlive the time limit.
+		$argv = ['/usr/bin/timeout', '-f', '-k', '2', '30', '/usr/sbin/service', $service];
 		foreach (['enabled', 'status'] as $check) {
 			if (($this->command)([...$argv, $check])->exitCode !== 0) {
-				return "The $service service must be enabled and running to restart it.";
+				return $t->t('The {service} service must be enabled and running to restart it.', ['service' => $service]);
 			}
 		}
-		return ($this->command)([...$argv, 'restart'])->exitCode === 0 ? "Restarted $service." : "Restart of $service failed.";
+		return ($this->command)([...$argv, 'restart'])->exitCode === 0 ? $t->t('Restarted {service}.', ['service' => $service]) : $t->t('Restart of {service} failed.', ['service' => $service]);
 	}
 
 	private function sshConfigured(): bool {
@@ -287,44 +305,44 @@ final readonly class ConsoleActions {
 	private function ssh(string $reply): string {
 		$store = $this->configuration();
 		if ($store === null) {
-			return 'Configuration storage is unavailable.';
+			return $this->text->t('Configuration storage is unavailable.');
 		}
 		if ($reply !== ($this->sshConfigured() ? 'DISABLE SSH' : 'ENABLE SSH')) {
-			return 'Secure Shell was not changed.';
+			return $this->text->t('Secure Shell was not changed.');
 		}
-		return ($this->secureShell ?? (new SecureShellSwitch($store))->set(...))($reply === 'ENABLE SSH');
+		return $this->text->message(($this->secureShell ?? (new SecureShellSwitch($store, text: $this->text))->set(...))($reply === 'ENABLE SSH'));
 	}
 
 	private function logTail(): string {
+		$t = $this->text;
 		try {
 			$log = new FilterLog($this->filterLog);
 			$view = $log->read(FilterLogFilter::fromInput(['limit' => 12]));
 		} catch (\RuntimeException) {
-			return 'Firewall log unavailable. Check the collector and log file.';
+			return $t->t('Firewall log unavailable. Check the collector and log file.');
 		}
-		$lines = ['Firewall log  |  Newest first  |  Enter 10 to refresh'];
+		$lines = [$t->t('Firewall log  |  Newest first  |  Enter 10 to refresh')];
 		if ($view['collector']['state'] !== 'running') {
-			$lines[] = 'Collector ' . $view['collector']['state'] . '. Showing retained decisions.';
+			$lines[] = $t->t('Collector {state}. Showing retained decisions.', ['state' => $view['collector']['state']]);
 		}
 		foreach ($view['rows'] as $row) {
 			$rule = $row['rule'] === null ? '' : '  rule ' . $row['rule'];
-			$lines[] = "{$row['time']}  {$row['action']} {$row['direction']} {$row['interface']} {$row['protocol']}{$rule}";
-			$lines[] = "  {$row['source']} -> {$row['destination']}";
+			$lines[] = self::visible("{$row['time']}  {$row['action']} {$row['direction']} {$row['interface']} {$row['protocol']}{$rule}");
+			$lines[] = self::visible("  {$row['source']} -> {$row['destination']}");
 		}
 		if ($view['malformed'] > 0) {
-			$lines[] = 'Malformed records skipped: ' . $view['malformed'];
+			$lines[] = $t->t('Malformed records skipped: {count}', ['count' => $view['malformed']]);
 		}
 		if ($view['truncated'] || $view['partial']) {
-			$lines[] = 'Partial result. Open the Firewall log in the WebUI for filters.';
+			$lines[] = $t->t('Partial result. Open the Firewall log in the WebUI for filters.');
 		} elseif ($view['rows'] === [] && $view['malformed'] === 0) {
-			$lines[] = 'No recent firewall decisions.';
+			$lines[] = $t->t('No recent firewall decisions.');
 		}
-		return self::visible(implode("\n", $lines));
+		return trim(implode("\n", $lines));
 	}
 
+	/** Raw command output and log text: terminal controls and non-ASCII bytes become printable text before display. */
 	private static function visible(string $text): string {
-		// Map terminal controls and non-ASCII bytes to printable text before display.
 		return trim(preg_replace('/[^\x20-\x7E\n]/', '.', substr($text, 0, 8192)) ?? '');
 	}
 }
-

@@ -120,7 +120,8 @@ final readonly class DeviceActivation {
 
 	/** @param list<string> $devices @return list<list<string>> */
 	public static function followers(DOMDocument $doc, array $devices): array {
-		$commands = [];
+		// Rebuilding a virtual link can reset offload flags on its physical parents.
+		$commands = [['/usr/local/sbin/freesense-config', 'apply-nics']];
 		// A PPP link whose port was rebuilt lost its session.
 		try {
 			foreach (PppLink::roles($doc) as $role) {

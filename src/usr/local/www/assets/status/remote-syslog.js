@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
-import {settingsForm} from '../shared/settings-form.js';
+import {serviceToggle, settingsForm} from '../shared/settings-form.js';
 import {el, labeled} from '../shared/ui.js';
+import {message as translated} from '../shared/language.js';
 
 const names = {
 	all:'Everything', system:'System events', filter:'Firewall events', resolver:'DNS resolver',
@@ -17,7 +18,7 @@ function logCategories(values, spec) {
 		const control = el('input');
 		control.type = 'checkbox';
 		control.checked = values.includes(category);
-		labeled(group, names[category], control);
+		labeled(group, names[category], control, {pick: true});
 		controls.set(category, control);
 	}
 	const all = controls.get('all');
@@ -39,16 +40,16 @@ export async function remoteSyslogPage(content, api, signal, saved) {
 		api.request(path, {signal}), api.request('/api/v1/forms', {signal}),
 	]);
 	if (signal.aborted) return;
-	const display = el('a', 'Log display settings');
+	const display = el('a', translated('Log display settings'));
 	display.href = '/status/logs/settings';
 	display.dataset.page = '';
 	content.append(display);
 	const command = operations[operation];
 	if (!command) {
-		content.append(el('p', 'Remote logging is ' + (values.enable ? 'enabled.' : 'disabled.')));
-		content.append(el('p', 'Source address: ' + (sources[values.sourceip] ?? values.sourceip)),
-			el('p', 'Preferred IP protocol: ' + (values.ipproto === 'ipv6' ? 'IPv6' : 'IPv4')),
-			el('p', 'Remote syslog contents: ' + (values.contents.map(category => names[category]).join(', ') || 'None')));
+		content.append(el('p', translated('Remote logging is ') + (values.enable ? 'enabled.' : 'disabled.')));
+		content.append(el('p', translated('Source address: ') + (sources[values.sourceip] ?? values.sourceip)),
+			el('p', translated('Preferred IP protocol: ') + (values.ipproto === 'ipv6' ? 'IPv6' : 'IPv4')),
+			el('p', translated('Remote syslog contents: ') + (values.contents.map(category => names[category]).join(', ') || 'None')));
 		const list = el('ul');
 		for (const target of values.servers) list.append(el('li', target));
 		if (list.hasChildNodes()) content.append(list);
@@ -60,15 +61,16 @@ export async function remoteSyslogPage(content, api, signal, saved) {
 	const descriptor = {...command, fields:{
 		...command.fields, sourceip:{...command.fields.sourceip, type:'enum', choices:Object.keys(labels)},
 	}, choiceLabels:{sourceip:labels, ipproto:{ipv4:'IPv4', ipv6:'IPv6'}}};
-	content.append(el('p', 'Use a hostname or IP address, with an optional port. Put IPv6 addresses in brackets when adding a port.'));
-	settingsForm(content, {operation, descriptor, values, title:'Remote logging', submit:'Save settings',
+	content.append(el('p', translated('Use a hostname or IP address, with an optional port. Put IPv6 addresses in brackets when adding a port.')));
+	const settings = settingsForm(content, {operation, descriptor, values, title:'Remote logging', submit:'Save settings',
 		api, signal, saved, alwaysSubmit:['sourceip'], fieldEditors:{byName:{contents:logCategories}}});
+	serviceToggle(signal, {...settings, name: 'Remote logging', enabled: values.enable === true, staged: true});
 	await activationPanel(content, api, signal, operations.activateRemoteSyslog, values.revision, saved);
 }
 
 async function activationPanel(content, api, signal, command, revision, refresh) {
 	const panel = el('section');
-	panel.append(el('h2', 'Active forwarding'));
+	panel.append(el('h2', translated('Active forwarding')));
 	content.append(panel);
 	let status;
 	try {
@@ -80,7 +82,7 @@ async function activationPanel(content, api, signal, command, revision, refresh)
 	if (signal.aborted) return;
 	const labels = {active:'Active', disabled:'Disabled', drift:'Runtime configuration changed', pending:'Activation pending'};
 	panel.append(el('p', labels[status.state] ?? 'Status unavailable'));
-	if (status.pending) panel.append(el('p', 'The saved draft differs from the active forwarding settings.'));
+	if (status.pending) panel.append(el('p', translated('The saved draft differs from the active forwarding settings.')));
 	if (!command) return;
 	for (const [action, enabled, label, target, confirmation] of [
 		['apply', status.pending || status.state === 'drift', 'Apply saved settings', revision, 'Apply the saved remote logging settings?'],

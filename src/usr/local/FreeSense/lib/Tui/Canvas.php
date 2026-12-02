@@ -23,15 +23,30 @@ final class Canvas {
 		}
 	}
 
-	/** Writes text and returns how many cells it used. Stops at $limit cells. */
+	/**
+	 * Writes text and returns how many cells it used. Stops at $limit cells. Cells are display columns: a combining mark joins
+	 * the cell before it, a wide character takes two cells (the second stays empty), and a character that does not fit is left out.
+	 */
 	public function text(int $x, int $y, string $text, string $style = '', ?int $limit = null): int {
 		$used = 0;
-		foreach (preg_split('//u', $text, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $char) {
-			if ($limit !== null && $used >= $limit) {
+		$last = null;
+		foreach (TextWidth::chars($text) as $char) {
+			$step = TextWidth::charWidth($char);
+			if ($step === 0) {
+				if ($last !== null && $last >= 0 && $last < $this->width && $y >= 0 && $y < $this->height) {
+					$this->chars[$y][$last] .= $char;
+				}
+				continue;
+			}
+			if ($limit !== null && $used + $step > $limit) {
 				break;
 			}
 			$this->put($x + $used, $y, $char, $style);
-			$used++;
+			$last = $x + $used;
+			for ($extra = 1; $extra < $step; $extra++) {
+				$this->put($x + $used + $extra, $y, '', $style);
+			}
+			$used += $step;
 		}
 		return $used;
 	}

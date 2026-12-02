@@ -58,7 +58,7 @@ export async function render(ctx) {
 	if (signal.aborted) return;
 	const descriptor = registry.operations.saveFirewallOptions;
 	if (!descriptor) {
-		target.append(el('h2', 'Firewall & NAT'), el('p', 'Your key does not allow changing the firewall options.'));
+		target.append(el('h2', message('Firewall & NAT')), el('p', message('Your key does not allow changing the firewall options.')));
 		return;
 	}
 	const shown = {...descriptor, choiceLabels: {...descriptor.choiceLabels, optimization, syncookies: cookies, statepolicy: statePolicy, natreflection: reflection}};
@@ -71,5 +71,5 @@ export async function render(ctx) {
 	placeholders(form, {...defaults, maxmss: '1400'});
 	form.append(
 		hint(
-		'Saving changes the configured policy. The options reach the packet filter when you review and activate the firewall policy; nothing is applied from this page.'));
+		message('Saving changes the configured policy. The options reach the packet filter when you review and activate the firewall policy; nothing is applied from this page.')));
 }

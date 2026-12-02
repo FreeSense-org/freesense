@@ -119,7 +119,7 @@ class BackupBrowserTests(AdvancedBrowserCase):
         expect(self.page.get_by_text("Office object storage")).to_be_visible()
         expect(self.page.get_by_text("HTTP 401")).to_be_visible()
         self.shots("remote")
-        self.page.get_by_role("button", name="Add target").click()
+        self.page.locator("[data-toolbar]").get_by_role("button", name="Add target").click()
         dialog = self.page.locator("dialog[open]")
         expect(dialog.get_by_label("Endpoint URL", exact=True)).to_be_visible()
         expect(dialog.get_by_label("Folder URL", exact=True)).to_be_hidden()

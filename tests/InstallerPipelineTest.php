@@ -93,6 +93,7 @@ $files = $target->files('0d1e2f30-4a5b-4c6d-8e7f-0a1b2c3d4e5f');
 checkPipe($files['/etc/rc.conf'][1] === $files['/etc/rc.conf'][1] && str_contains($files['/etc/rc.conf'][1], 'hostname="edge.home.arpa"')
 	&& str_contains($files['/etc/rc.conf'][1], 'zfs_enable="YES"')
 	&& str_contains($files['/etc/rc.conf'][1], 'freesense_config_enable="YES"') && str_contains($files['/etc/rc.conf'][1], 'pf_enable="NO"'), 'rc.conf.');
+checkPipe(str_contains($files['/boot/loader.conf'][1], 'debug.debugger_on_panic="0"'), 'The installed appliance reboots after panic.');
 checkPipe(str_contains($files['/boot/loader.conf'][1], 'zfs_load="YES"') && str_contains($files['/boot/loader.conf'][1], 'console="efi,comconsole"')
 	&& !str_contains($files['/boot/loader.conf'][1], 'vfs.root.mountfrom'), 'loader.conf for ZFS: the root follows the boot environment.');
 checkPipe($files['/etc/fstab'][0] === 0644 && $files['/etc/hostid'][1] === "0d1e2f30-4a5b-4c6d-8e7f-0a1b2c3d4e5f\n", 'fstab and host id.');
@@ -202,6 +203,23 @@ checkPipe(\FreeSense\Installer\PackageInstaller::mediaKey('file:///repo', null, 
 	&& \FreeSense\Installer\PackageInstaller::mediaKey('file:///media/repo', null, $mediaKey . '.missing') === null
 	&& str_contains((new \FreeSense\Installer\PackageInstaller('/mnt', 'file:///media/repo'))->repositoryConfiguration(), 'signature_type: "none"'),
 	'Only the medium repository is verified with the medium key.');
+checkPipe($signed->installedRepositoryFiles() === $signed->keyFiles(), 'A signed medium without an Optional snapshot installs only its key.');
+$digest = str_repeat('b', 64);
+file_put_contents($mediaKey . '.optional', $digest);
+$optionalConfig = $signed->installedRepositoryFiles()[\FreeSense\Installer\PackageInstaller::OPTIONAL_CONFIGURATION];
+checkPipe(str_contains($optionalConfig, "https://pkg2.freesense.org/v2/optional/$digest/amd64/")
+	&& str_contains($optionalConfig, 'signature_type: "pubkey"')
+	&& str_contains($optionalConfig, 'pubkey: "' . \FreeSense\Installer\PackageInstaller::MEDIA_KEY . '"'),
+	'The installed Optional repository uses the published snapshot and the installed signing key.');
+checkPipe((new \FreeSense\Installer\PackageInstaller('/mnt', 'file:///media/repo'))->installedRepositoryFiles() === [],
+	'An unsigned medium installs no remote profile.');
+file_put_contents($mediaKey . '.optional', $digest . "\n");
+try {
+	$signed->installedRepositoryFiles();
+	throw new RuntimeException('An invalid snapshot marker was accepted.');
+} catch (InvalidArgumentException) {
+}
+unlink($mediaKey . '.optional');
 unlink($mediaKey);
 // Installer media: the consoles start the installer, the second terminal keeps a login.
 $mediaTtys = \FreeSense\Installer\InstallerMedia::ttys($ttys);

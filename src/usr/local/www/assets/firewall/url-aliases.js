@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 import {applyChanges} from '../shared/apply-changes.js';
-import {labeled} from '../shared/ui.js';
-import {settingsForm} from '../shared/settings-form.js';
+import {addButton, labeled} from '../shared/ui.js';
+import {listToolbar, settingsForm} from '../shared/settings-form.js';
 import {registerForm} from '../shared/commands.js';
 import {message, serverMessage} from '../shared/language.js';
 
@@ -17,6 +17,13 @@ export async function urlAliasPage({signal, edit, selected, listingAllowed, api,
 	if (typeof draft?.revision !== 'string' || !Array.isArray(draft.aliases)
 		|| !draft.aliases.every(alias => typeof alias.name === 'string' && Array.isArray(alias.urls))) throw new Error(message('Invalid URL aliases.'));
 	const save = forms?.operations?.saveUrlAlias;
+	if (save) content.append(listToolbar(addButton(message('Add alias'), () => {
+		if (select.value !== '') {
+			select.value = '';
+			draw();
+		}
+		editor.querySelector('[name="name"]')?.focus();
+	})));
 	if (draft.aliases.length) {
 		content.append(table(['Name', 'Type', 'Entries', 'Last update', 'Result'].map(text => message(text)), draft.aliases.map(alias => [alias.name,
 			message(TYPES[alias.type] ?? alias.type), String(alias.entries), alias.updated || message('Never'), serverMessage(alias.error || 'OK')])));

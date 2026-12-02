@@ -42,6 +42,10 @@ final readonly class HardwareFacts {
 		return $this->hwpstate !== null || $this->hwpstateDisabled;
 	}
 
+	public function supportsControlLevel(): bool {
+		return $this->hwpstate === 'intel' || ($this->hwpstateDisabled && $this->vendor === 'intel');
+	}
+
 	public function hasPti(): bool {
 		return $this->pti !== null;
 	}

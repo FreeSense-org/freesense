@@ -31,8 +31,7 @@ final readonly class StreamHaPeerTransport implements HaPeerTransport {
 			$remote = 'ssl://' . (str_contains($target->address, ':') ? '[' . $target->address . ']' : $target->address) . ':' . $target->port;
 			$stream = @stream_socket_client($remote, $code, $text, self::TIMEOUT, STREAM_CLIENT_CONNECT, stream_context_create(['ssl' => $ssl]));
 			if ($stream === false) {
-				throw new HaPeerFailure($checked ? 'tls_or_network' : 'unreachable', $checked
-					? 'Could not connect to the other firewall, or its certificate was not accepted.' : 'Could not connect to the other firewall.');
+				throw self::connectFailure($checked, $code, $text);
 			}
 			try {
 				$fingerprint = $this->fingerprint($stream);
@@ -77,6 +76,16 @@ final readonly class StreamHaPeerTransport implements HaPeerTransport {
 				@unlink($bundle);
 			}
 		}
+	}
+
+	/**
+	 * Why no connection came about. A socket or name error leaves a code or a text; a refused certificate leaves neither.
+	 */
+	public static function connectFailure(bool $checked, int $code, string $text): HaPeerFailure {
+		if ($checked && $code === 0 && !str_contains($text, 'getaddrinfo')) {
+			return new HaPeerFailure('certificate', 'The certificate of the other firewall was not accepted. Save its fingerprint, or install a trusted certificate there.');
+		}
+		return new HaPeerFailure('unreachable', 'Could not reach the other firewall. Check the address, the rules, and that its API answers on that interface.');
 	}
 
 	/** @param resource $stream */

@@ -131,6 +131,21 @@ final class Console implements Keyboard {
 			$this->buffer = substr($this->buffer, 1);
 			return 'esc';
 		}
+		$lead = ord($first);
+		if ($lead >= 0xC2 && $lead <= 0xF4) {
+			// A typed letter such as ä arrives as 2 to 4 bytes and is one key. A sequence still arriving waits for its end.
+			$length = $lead >= 0xF0 ? 4 : ($lead >= 0xE0 ? 3 : 2);
+			if (strlen($this->buffer) < $length) {
+				return null;
+			}
+			$char = substr($this->buffer, 0, $length);
+			$this->buffer = substr($this->buffer, 1);
+			if (preg_match('/\A[\p{L}\p{M}\p{N}\p{P}\p{S}]\z/u', $char) !== 1) {
+				return $this->parse();
+			}
+			$this->buffer = substr($this->buffer, $length - 1);
+			return $char;
+		}
 		$this->buffer = substr($this->buffer, 1);
 		return match ($first) {
 			"\r", "\n" => 'enter', "\t" => 'tab', "\x7f", "\x08" => 'backspace', "\x03" => 'esc',

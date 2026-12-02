@@ -18,6 +18,7 @@ from threading import Thread
 from playwright.sync_api import expect, sync_playwright
 import ui_helpers  # noqa: F401  (installs the form-grid sweep; see ui_helpers.py)
 from ui_helpers import signed_in, workspace_mount
+from language_fixture import bundle, is_bundle
 from menu_fixture import with_menu
 
 STAGE = Path(__file__).resolve().parents[2]
@@ -71,6 +72,9 @@ class AdvancedFixture(BaseHTTPRequestHandler):
             return
         if self.headers.get("Authorization") != "Bearer fixture-key":
             self.reply(401, {"error": {"code": "unauthorized", "fields": {"token": "Fixture credential rejected."}}})
+            return
+        if is_bundle(path):
+            self.reply(200, bundle(path))
             return
         self.server.reads.append(path)
         if path == "/api/v1/session":

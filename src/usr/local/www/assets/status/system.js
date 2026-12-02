@@ -2,6 +2,7 @@
 import {el} from '../shared/ui.js';
 import {liveChart} from '../shared/live-chart.js';
 import {subscribe} from '../shared/live.js';
+import {message as translated} from '../shared/language.js';
 
 const number = new Intl.NumberFormat(undefined, {maximumFractionDigits: 1});
 const bytes = value => {
@@ -82,8 +83,8 @@ export function systemWidget(info, live, full, streaming = true) {
 		for (const [label,entry] of [['Memory',live.memory],['Swap',live.swap]]) {
 			if (entry?.total_bytes>0) meter(meters,label,100*entry.used_bytes/entry.total_bytes,bytes(entry.used_bytes)+' of '+bytes(entry.total_bytes));
 		}
-	} else region.append(el('p','Live system measurements are unavailable.'));
-	if (!info) { region.append(el('p','System information is unavailable.')); return region; }
+	} else region.append(el('p',translated('Live system measurements are unavailable.')));
+	if (!info) { region.append(el('p',translated('System information is unavailable.'))); return region; }
 	const facts=el('dl'); facts.className='fs-kv';
 	const row=(label,value)=>{
 		if (value!==null && value!==undefined && value!=='') { const line=el('div'); line.append(el('dt',label),el('dd',value)); facts.append(line); }

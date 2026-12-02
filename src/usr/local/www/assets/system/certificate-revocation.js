@@ -1,10 +1,10 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 // System > Certificates > Revocation. One row per revocation list (and per authority that has none yet); create or import a list,
 // revoke certificates or serial numbers with a reason, reinstate them, export and delete.
-import {el, emptyState} from '../shared/ui.js';
+import {addButton, el, emptyState} from '../shared/ui.js';
 import {message} from '../shared/language.js';
 import {table} from '../shared/page-parts.js';
-import {action, addButton, confirm, day, download, formDialog, listView, load, send, stateBadge, usageCell} from './certificates-common.js';
+import {action, confirm, day, download, formDialog, listView, load, send, stateBadge, usageCell} from './certificates-common.js';
 
 const endpoint = '/api/v1/system/certificates/revocation';
 
@@ -91,7 +91,7 @@ export async function render(ctx) {
 		if (authority.crls.length === 0) lines.push({authority, list: null, id: authority.refid});
 		for (const list of authority.crls) lines.push({authority, list, id: list.refid});
 	}
-	const add = ops.createCertificateRevocationList && data.rows.length ? addButton('Add', event => createDialog(ctx, loaded, null, event.currentTarget).open()) : null;
+	const add = ops.createCertificateRevocationList && data.rows.length ? addButton(message('Add'), event => createDialog(ctx, loaded, null, event.currentTarget).open()) : null;
 	listView(ctx.target, {rows: lines, noun: 'revocation list', add,
 		text: line => [line.authority.descr, line.list?.descr ?? '', ...(line.list?.revoked.map(entry => entry.descr) ?? [])].join(' '),
 		filters: [{id: 'internal', label: 'Internal', test: line => line.list?.method === 'internal'}, {

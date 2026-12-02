@@ -4,7 +4,7 @@
 import {message as t, serverMessage} from '../shared/language.js';
 import {recordList} from '../shared/record-list.js';
 import {editorDialog, rowCommand, settingsForm} from '../shared/settings-form.js';
-import {badge, button, el, iconLink} from '../shared/ui.js';
+import {badge, el, iconLink} from '../shared/ui.js';
 import {SERVICE} from './captive-portal-common.js';
 
 export async function render(ctx) {
@@ -24,7 +24,7 @@ export async function render(ctx) {
 	});
 	recordList(content, {
 		signal, rows: data.rows,
-		buttons: operations.createCaptivePortalZone ? [button(t('Add zone'), add, '')] : [],
+		create: operations.createCaptivePortalZone ? {label: t('Add zone'), open: add} : null,
 		search: t('Search zones'), noun: t('zone'), nouns: t('zones'),
 		empty: t('No captive portal zones yet.'), emptyDetail: t('A zone puts a sign-in page in front of one or more interfaces.'),
 		text: row => [row.zone, row.descr, row.interfaces.join(' ')].join(' '),

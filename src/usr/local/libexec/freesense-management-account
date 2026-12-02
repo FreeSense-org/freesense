@@ -6,18 +6,34 @@ set -eu
 PATH=/sbin:/bin:/usr/sbin:/usr/bin
 export PATH
 [ "$(id -u)" -eq 0 ] || exit 1
+# The user manager owns group IDs from 1998 up (and would rename or remove ours there), and packages use the low ranges.
+free_id() {
+	id=970
+	while [ "$id" -le 999 ]; do
+		if ! getent group "$id" >/dev/null && ! getent passwd "$id" >/dev/null; then echo "$id"; return 0; fi
+		id=$((id + 1))
+	done
+	return 1
+}
+
 ensure_account() {
 	name=$1
 	# Verify local existence separately from NSS so a remote account cannot acquire the worker role.
 	if ! pw groupshow -n "$name" >/dev/null 2>&1; then
 		if getent group "$name" >/dev/null; then exit 1; fi
-		pw groupadd -n "$name"
+		pw groupadd -n "$name" -g "$(free_id)"
 	fi
+	# An install that gave this group an ID in the managed range: move it, and its user with it.
+	gid=$(pw groupshow -n "$name" | awk -F: -v name="$name" '$1==name {print $3}')
+	if [ "$gid" -ge 1998 ]; then pw groupmod -n "$name" -g "$(free_id)"; fi
 	gid=$(pw groupshow -n "$name" | awk -F: -v name="$name" '$1==name && $3>0 && ($4=="" || $4==name) {print $3}')
 	[ -n "$gid" ]
 	if ! pw usershow -n "$name" >/dev/null 2>&1; then
 		if getent passwd "$name" >/dev/null; then exit 1; fi
 		pw useradd -n "$name" -g "$name" -d /nonexistent -s /usr/sbin/nologin -w no -c "FreeSense service $name"
+	elif [ "$(id -g "$name")" != "$gid" ] && pw usershow -n "$name" | grep -q ":FreeSense service $name:/nonexistent:/usr/sbin/nologin$"; then
+		# Only our own service user is put back into its own group.
+		pw usermod -n "$name" -g "$name"
 	fi
 	uid=$(pw usershow -n "$name" | awk -F: -v name="$name" -v gid="$gid" '$1==name && $3>0 && $4==gid && $(NF-1)=="/nonexistent" && $NF=="/usr/sbin/nologin" {print $3}')
 	[ -n "$uid" ] && [ "$(id -u "$name")" = "$uid" ] && [ "$(id -G "$name")" = "$gid" ] || exit 1

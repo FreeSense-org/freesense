@@ -10,6 +10,7 @@ import {el, hint, labeled, panel} from '../shared/ui.js';
 import {facts, table} from '../shared/page-parts.js';
 import {ipv6Panels, ipv6Sections, ipv6Values} from './interface-ipv6.js';
 import {dhcpSections, linkEditors, linkNames, linkPanels, linkSection, linkValues} from './interface-link.js';
+import {message as translated} from '../shared/language.js';
 
 const page = '/interfaces/settings';
 const stateLabels = {up: 'Link up', down: 'No link', admin_down: 'Down', missing: 'Port not present'};
@@ -41,13 +42,13 @@ async function overview(ctx) {
 	const rows = state.interfaces.map(row => {
 		const name = el('div');
 		name.append(link(row.label, page + '?if=' + row.role));
-		if (!row.enabled) name.append(' ', el('span', 'Disabled'));
+		if (!row.enabled) name.append(' ', el('span', translated('Disabled')));
 		const addresses = el('div');
 		for (const text of [row.ipv4, row.ipv6]) if (text) addresses.append(el('div', text));
 		if (!addresses.childElementCount) addresses.append('None');
 		return [name, row.device ?? 'None', stateLabels[row.link] ?? row.link, addresses];
 	});
-	target.append(rows.length ? table(['Interface', 'Network port', 'Link', 'Addresses'], rows) : el('p', 'No interfaces are assigned.'));
+	target.append(rows.length ? table(['Interface', 'Network port', 'Link', 'Addresses'], rows) : el('p', translated('No interfaces are assigned.')));
 	if (permissions?.assignments) target.append(link('Interface Assignments', '/interfaces/assignments'));
 }
 
@@ -63,7 +64,7 @@ function statusFacts(state) {
 function more(text) {
 	const details = el('details');
 	details.dataset.helpMore = '';
-	details.append(el('summary', 'Details'), el('p', text));
+	details.append(el('summary', translated('Details')), el('p', text));
 	return details;
 }
 
@@ -101,15 +102,15 @@ function pppEditor(state) {
 				input.value = ['password', 'secret'].includes(key) ? '' : current[key] ?? '';
 				if (['password', 'secret'].includes(key)) {
 					input.type = 'password'; input.autocomplete = 'new-password';
-					if (current[key === 'password' ? 'hasPassword' : 'hasSecret']) input.placeholder = 'Unchanged';
+					if (current[key === 'password' ? 'hasPassword' : 'hasSecret']) input.placeholder = translated('Unchanged');
 				}
 			}
 			labeled(group, label, input);
 			inputs[key] = input;
 		}
-		inputs.hostuniq.closest('[data-field]').append(hint('A unique host tag value for this PPPoE client. Leave blank unless a value is required by the service provider.'));
-		inputs.idletimeout.closest('[data-field]').append(hint('Seconds without qualifying outgoing packets before the link is brought down; 0 disables this.'));
-		inputs.phone.closest('[data-field]').append(hint('Typically *99# for GSM networks and #777 for CDMA networks.'));
+		inputs.hostuniq.closest('[data-field]').append(hint(translated('A unique host tag value for this PPPoE client. Leave blank unless a value is required by the service provider.')));
+		inputs.idletimeout.closest('[data-field]').append(hint(translated('Seconds without qualifying outgoing packets before the link is brought down; 0 disables this.')));
+		inputs.phone.closest('[data-field]').append(hint(translated('Typically *99# for GSM networks and #777 for CDMA networks.')));
 		const advanced = link(current.id !== undefined ? 'Advanced and MLPPP' : 'Advanced PPP', '/interfaces/ppps' + (current.id !== undefined ? '/edit/' + current.id : ''));
 		group.append(advanced, hint(current.multilink ? 'There are additional links defined for MLPPP. Save first if changes have been made.'
 			: 'Click for additional PPP configuration options. Save first if changes have been made.'));
@@ -123,11 +124,11 @@ function resetEditor(value) {
 	const group = el('div');
 	group.dataset.pppReset = '';
 	const current = value ?? {};
-	const type = labeled(group, 'Periodic reset', el('select'));
+	const type = labeled(group, translated('Periodic reset'), el('select'));
 	for (const [key, text] of [['', 'Disabled'], ['custom', 'Custom'], ['preset', 'Pre-set']]) type.add(new Option(text, key));
 	type.value = current.type ?? '';
-	const inputs = {hour: labeled(group, 'Reset hour (0-23, blank for every)', el('input')), minute: labeled(group, 'Reset minute (0-59, blank for every)', el('input')),
-		date: labeled(group, 'Specific date (mm/dd/yyyy)', el('input'))};
+	const inputs = {hour: labeled(group, translated('Reset hour (0-23, blank for every)'), el('input')), minute: labeled(group, translated('Reset minute (0-59, blank for every)'), el('input')),
+		date: labeled(group, translated('Specific date (mm/dd/yyyy)'), el('input'))};
 	for (const key of Object.keys(inputs)) inputs[key].value = current[key] ?? '';
 	const preset = labeled(group, 'cron based reset', el('select'));
 	for (const [key, text] of [['monthly', 'Reset at each month ("0 0 1 * *")'], ['weekly', 'Reset at each week ("0 0 * * 0")'],
@@ -177,19 +178,19 @@ function settings(target, state, descriptor, ctx, role, operations = {}) {
 	hiddenRole.closest('[data-field]').hidden = true;
 	if (state.lockedEnabled) {
 		input('enable').disabled = true;
-		input('enable').closest('[data-field]').append(hint('WAN and LAN stay enabled.'));
+		input('enable').closest('[data-field]').append(hint(translated('WAN and LAN stay enabled.')));
 	}
 	// D1 (agent dhcp6-client): IPv6 Configuration Type and the DHCP6, SLAAC and Track panels live in interface-ipv6.js.
 	const six = ipv6Panels(form, state, ctx, boxes, operations);
 	const type = input('type');
 	input('cidr').placeholder = '192.0.2.1/24';
-	input('cidr').closest('[data-field]').append(hint('Address and prefix length, for example 192.0.2.1/24.'));
+	input('cidr').closest('[data-field]').append(hint(translated('Address and prefix length, for example 192.0.2.1/24.')));
 	if (state.gatewayEditable) {
 		input('gateway').closest('[data-field]').append(
 			hint(
 			role === 'wan' ? 'The IPv4 address of the next hop on the WAN link.' : 'The next hop of this link. With a gateway the interface is an uplink: outbound NAT translates to it.'));
 	}
-	const engineLimit = {blockbogons: [hint('Saved with the interface; the firewall engine does not block bogon networks yet.')]};
+	const engineLimit = {blockbogons: [hint(translated('Saved with the interface; the firewall engine does not block bogon networks yet.'))]};
 	for (const name of ['blockpriv', 'blockbogons']) {
 		input(name).closest('[data-field]').append(hint(reservedHelp[name][0]), ...(engineLimit[name] ?? []), more(reservedHelp[name][1]));
 	}
@@ -212,7 +213,7 @@ function settings(target, state, descriptor, ctx, role, operations = {}) {
 	type.addEventListener('change', sync);
 	sync();
 	if (state.usage.length) {
-		target.append(hint('Used by: ' + state.usage.map(use => use.area + (use.count > 1 ? ' (' + use.count + ')' : '')).join(', ') + '.'));
+		target.append(hint(translated('Used by: ') + state.usage.map(use => use.area + (use.count > 1 ? ' (' + use.count + ')' : '')).join(', ') + '.'));
 	}
 }
 

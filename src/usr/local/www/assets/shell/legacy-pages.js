@@ -7,7 +7,7 @@ import {applyChanges} from '../shared/apply-changes.js';
 import {style, labeled, fieldHelp} from '../shared/ui.js';
 import {ipv6Bytes} from '../shared/formats.js';
 import {RequestError} from '../shared/commands.js';
-import {editorDialog, listToolbar, multiselectField, settingsForm} from '../shared/settings-form.js';
+import {editorDialog, listToolbar, multiselectField, serviceToggle, settingsForm} from '../shared/settings-form.js';
 import {button, iconButton, rowActions} from '../shared/ui.js';
 import {message as translated} from '../shared/language.js';
 import {dhcpReturnStatus, editableRule, firewallForms, ruleInterfaceLabel, ruleOwner} from '../firewall/rules.js';
@@ -105,7 +105,7 @@ function firewall(ctx, data, editable = false) {
 		const filter = node('select');
 		filter.add(new Option('All interfaces', ''));
 		for (const role of new Set(listed.map(({rule}) => ruleOwner(rule)))) filter.add(new Option(ruleInterfaceLabel(role, data.groupNames), role));
-		labeled(picker, 'Show saved rules on', filter);
+		labeled(picker, translated('Show saved rules on'), filter);
 		const result = node('div');
 		const render = () => result.replaceChildren(table(
 			['Order', 'Interface', 'Action', ...(directions ? ['Traffic direction'] : []), 'Family', 'Protocol', 'Source', 'Destination',
@@ -157,8 +157,9 @@ async function staticIpv6(ctx, edit) {
 	const descriptor = forms?.operations?.saveStaticIpv6;
 	if (descriptor) {
 		content.append(node('p', 'Saving updates the draft. Confirm the firewall policy and start or stop IPv6 forwarding from the console.', 'quiet'));
-		settingsForm(content, {operation: 'saveStaticIpv6', descriptor, values: state, title: 'Static IPv6 routing',
+		const settings = settingsForm(content, {operation: 'saveStaticIpv6', descriptor, values: state, title: 'Static IPv6 routing',
 			submit: 'Save IPv6 settings', api, signal, saved: () => showPage(false, 'IPv6 settings saved.')});
+		serviceToggle(signal, {...settings, field: 'enabled', name: 'Static IPv6 routing', short: 'static IPv6 routing', enabled: state.enabled, staged: true});
 	}
 }
 
@@ -202,7 +203,7 @@ async function dnsResolver(ctx, edit, permissions) {
 				zoneType: 'The local-zone type of the system domain. Transparent is the default.',
 				regovpnclients: 'Register the common name of connected OpenVPN clients.',
 			}).map(([name, help]) => [name, {...serviceForm.fields[name], help}]));
-			settingsForm(content, {operation: 'saveResolverService', descriptor: {...serviceForm, fields: {...serviceForm.fields, ...helped}}, values: state.service,
+			const settings = settingsForm(content, {operation: 'saveResolverService', descriptor: {...serviceForm, fields: {...serviceForm.fields, ...helped}}, values: state.service,
 				alwaysSubmit: Object.keys(serviceForm.fields).filter(name => name !== 'revision'),
 				fieldEditors: {byName: {interfaces: multiselectField(), outgoing: multiselectField()}},
 				sections: [
@@ -214,6 +215,7 @@ async function dnsResolver(ctx, edit, permissions) {
 				],
 				title: 'General settings', submit: 'Save service settings', api, signal,
 				saved: () => showPage(false, 'Resolver service settings saved.')});
+			serviceToggle(signal, {...settings, field: 'enabled', name: 'DNS Resolver', enabled: state.service.enabled ?? state.enabled});
 			// The pinned DHCP Registration and Static DHCP options (services_unbound.php), help under each box.
 			for (
 				const [name, text] of [
@@ -344,14 +346,18 @@ async function packages(ctx) {
 	const grants = Array.isArray(detail.operations) ? detail.operations : [];
 	const operations = grants.filter(op => typeof op === 'string' && op.startsWith('package.' + slug + '.') && Object.hasOwn(forms.operations, op));
 	const registration = registrations.find(page => page.id === slug);
-	if (registration?.module) {
+	const fleetNode = slug === 'fleet' && registration?.path === '/system/central-management';
+	if (fleetNode || registration?.module) {
 		const module = registration.module;
-		if (!/^[a-z][a-z0-9-]{0,47}$/.test(module) || (module !== slug && !slug.startsWith(module + '-'))) throw new Error('Invalid package module.');
-		const {renderPage} = await import('/assets/packages/' + module + '/page.js');
+		if (!fleetNode && (!/^[a-z][a-z0-9-]{0,47}$/.test(module) || (module !== slug && !slug.startsWith(module + '-')))) throw new Error('Invalid package module.');
+		const {renderPage} = fleetNode ? await import('/assets/system/central-management.js') : await import('/assets/packages/' + module + '/page.js');
 		if (signal.aborted) return;
-		await renderPage({target: content, detail, api, signal, settingsForm, facts, table,
+		await renderPage({target: content, detail, api, signal, settingsForm, serviceToggle, facts, table,
+			canOpen: path => registrations.some(item => item.path === path),
 			showLiveStatistics: permissions.interfaces && shell.liveStatisticsAvailable ? () => liveStatistics(signal) : null,
-			operations: Object.fromEntries(operations.map(op => [op, forms.operations[op]])),
+			operations: {...Object.fromEntries(operations.map(op => [op, forms.operations[op]])),
+				...(fleetNode ? Object.fromEntries(['saveFleetUserConsent','suspendFleetChanges','resumeFleetChanges']
+					.filter(id=>Object.hasOwn(forms.operations,id)).map(id=>[id,forms.operations[id]])) : {})},
 			saved: message => showPage(false, message ?? 'Changes saved.'), pages: registrations.filter(page => page.module === module)});
 		return;
 	}
@@ -939,7 +945,7 @@ const overviewThen = [
 	}],
 	[permissions => permissions.gatewayStatus, async (ctx) => {
 		const {content, node} = scope(ctx);
-		const link=node('a','View gateway status'); link.href='/status/gateways'; link.dataset.page=''; content.append(link);
+		const link=node('a','View gateway status'); link.href='/status/gateways'; link.dataset.page=''; link.className='btn-outline theme-secondary btn-sm'; content.append(link);
 	}],
 	[permissions => permissions.dhcpLeases, async (ctx) => {
 		const {content, node} = scope(ctx);

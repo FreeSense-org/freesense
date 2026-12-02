@@ -1,0 +1,34 @@
+{
+	"_meta": {
+		"code": "en_US",
+		"tag": "en-US",
+		"name": "English",
+		"native": "English",
+		"plural": "one_other",
+		"version": 1
+	},
+	"{count} fields need attention.": {
+		"one": "{count} field needs attention.",
+		"other": "{count} fields need attention."
+	},
+	"Hide {count} entries": {
+		"one": "Hide {count} entry",
+		"other": "Hide {count} entries"
+	},
+	"Show {count} entries": {
+		"one": "Show {count} entry",
+		"other": "Show {count} entries"
+	},
+	"{count} updates available": {
+		"one": "{count} update available",
+		"other": "{count} updates available"
+	},
+	"Send a magic packet to all {count} devices?": {
+		"one": "Send a magic packet to the device?",
+		"other": "Send a magic packet to all {count} devices?"
+	},
+	"Revoke all {count} of your personal API keys, including this key, and sign out?": {
+		"one": "Revoke your personal API key (this key) and sign out?",
+		"other": "Revoke all {count} of your personal API keys, including this key, and sign out?"
+	}
+}

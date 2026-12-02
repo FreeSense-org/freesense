@@ -22,6 +22,7 @@ use RuntimeException;
 
 /** The User Manager writes. The service owns validation, persistence, the OS account and rollback. */
 enum AccountsForm: string implements SystemCommand {
+	case FleetConsent = 'saveFleetUserConsent';
 	case SaveUser = 'saveAccountUser';
 	case DeleteUsers = 'deleteAccountUsers';
 	case AddUserCertificate = 'addAccountUserCertificate';
@@ -45,7 +46,7 @@ enum AccountsForm: string implements SystemCommand {
 
 	public function path(): string {
 		return self::PATH . match ($this) {
-			self::SaveUser => '/users/save', self::DeleteUsers => '/users/delete', self::AddUserCertificate => '/users/certificates/add',
+			self::FleetConsent => '/users/fleet-consent', self::SaveUser => '/users/save', self::DeleteUsers => '/users/delete', self::AddUserCertificate => '/users/certificates/add',
 			self::RemoveUserCertificate => '/users/certificates/remove', self::SaveGroup => '/groups/save',
 			self::DeleteGroups => '/groups/delete', self::AddPrivileges => '/privileges/add', self::RemovePrivilege => '/privileges/remove',
 			self::ChangeOwnPassword => '/password',
@@ -54,7 +55,7 @@ enum AccountsForm: string implements SystemCommand {
 
 	public function permission(): ApiPermission {
 		return match ($this) {
-			self::SaveUser, self::DeleteUsers, self::AddUserCertificate, self::RemoveUserCertificate => ApiPermission::EditUserManager,
+			self::FleetConsent, self::SaveUser, self::DeleteUsers, self::AddUserCertificate, self::RemoveUserCertificate => ApiPermission::EditUserManager,
 			self::SaveGroup, self::DeleteGroups => ApiPermission::EditGroupManager,
 			self::AddPrivileges, self::RemovePrivilege => ApiPermission::EditUserPrivileges,
 			self::ChangeOwnPassword => ApiPermission::ChangeOwnPassword,
@@ -83,6 +84,7 @@ enum AccountsForm: string implements SystemCommand {
 		$revision = ['type' => 'revision', 'required' => true];
 		$checks = [];
 		$fields = match ($this) {
+			self::FleetConsent => ['revision'=>$revision,'enabled'=>['type'=>'boolean','required'=>true,'label'=>'Allow Fleet to manage non-administrator accounts']],
 			self::SaveUser => ['revision' => $revision,
 				'existing' => ['type' => 'string', 'required' => true, 'label' => 'Existing user', 'minBytes' => 0, 'maxBytes' => 32],
 				'name' => ['type' => 'string', 'required' => true, 'label' => 'Username', 'minBytes' => 1, 'maxBytes' => 32, 'format' => 'accountName'],
@@ -146,6 +148,15 @@ enum AccountsForm: string implements SystemCommand {
 			throw new FormError(403, 'forbidden', 'Access changed. Sign in again.');
 		}
 		try {
+			if ($this === self::FleetConsent) {
+				return $store->withLockedDocument(static function (DOMDocument $doc) use ($store,$authorize,$values): array {
+					\FreeSense\Http\Backup\FullAdministrator::permit($doc,$authorize,'A full administrator must approve Fleet account access.');
+					$files = new \FreeSense\Fleet\NodeFiles($store->directory);
+					if (!hash_equals(\FreeSense\Fleet\NodeUsers::consentRevision($files,$doc),$values['revision'])) throw new DomainException('The Fleet enrollment or account permission changed.');
+					\FreeSense\Fleet\NodeUsers::consent($files,$doc,$values['enabled']);
+					return ['saved'=>true];
+				});
+			}
 			$this->checkConfirmation($values, $identity);
 			$caller = AccountsView::holder($store->document(), $identity);
 			$service ??= AccountsView::service($store);

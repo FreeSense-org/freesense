@@ -6,6 +6,8 @@ namespace FreeSense\Cloud;
 use Closure;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Config\PrivateFile;
+use FreeSense\Fleet\MonitorAccess;
+use FreeSense\System\PrivateServiceState;
 use FreeSense\System\SetupGuide\SetupGuideMarker;
 use Throwable;
 
@@ -47,7 +49,7 @@ final readonly class CloudProvisioning {
 			throw $refusal;
 		}
 		$this->save($current, $result['xml']);
-		$this->fleetSeed($data, $result['xml']);
+		$this->fleetSeed($data);
 		return ['state' => 'applied', 'message' => 'Set up this cloud instance.', 'notes' => $result['notes']];
 	}
 
@@ -63,14 +65,15 @@ final readonly class CloudProvisioning {
 		($this->system)($next);
 	}
 
-	private function fleetSeed(CloudMetadata $data, string $xml): void {
-		$seed = $this->fleetDirectory . '/seed.json';
-		if ($data->fleetSeed === null || file_exists($seed) || str_contains($xml, '<node_id>')) {
-			return;
-		}
-		if (!is_dir($this->fleetDirectory)) {
-			mkdir($this->fleetDirectory, 0700);
-		}
-		PrivateFile::replace($seed, json_encode($data->fleetSeed, JSON_THROW_ON_ERROR) . "\n");
+	private function fleetSeed(CloudMetadata $data): void {
+		if ($data->fleetSeed === null) return;
+		(new PrivateServiceState($this->fleetDirectory))->exclusive(function () use ($data): void {
+			foreach (['seed.json', 'enrollment.json', 'identity.json'] as $name) {
+				$path = $this->fleetDirectory . '/' . $name;
+				if (file_exists($path) || is_link($path)) return;
+			}
+			if (MonitorAccess::membership($this->store->document()) !== null) return;
+			PrivateFile::replace($this->fleetDirectory . '/seed.json', json_encode($data->fleetSeed, JSON_THROW_ON_ERROR) . "\n");
+		});
 	}
 }

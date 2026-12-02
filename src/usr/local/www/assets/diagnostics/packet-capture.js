@@ -6,7 +6,7 @@ import {registerForm} from '../shared/commands.js';
 import {settingsForm, withHelp} from '../shared/settings-form.js';
 import {message} from '../shared/language.js';
 import {facts} from '../shared/page-parts.js';
-import {badge, banner, button, card, choices, control, el, errorOutput, hint, style, toolbar, toolbarFill} from '../shared/ui.js';
+import {badge, banner, button, card, choices, control, el, errorOutput, hint, style, toolbar, toolbarFill, toSwitch} from '../shared/ui.js';
 
 const page = '/api/v1/diagnostics/packet-capture';
 const text = (...sentences) => sentences.map(sentence => message(sentence)).join(' ');
@@ -94,7 +94,7 @@ function outputCard(ctx, state, running) {
 		const item = el('label');
 		item.htmlFor = id;
 		style(item, 'checkLabel');
-		item.append(control(box), document.createTextNode(' ' + label));
+		item.append(control(toSwitch(box)), document.createTextNode(' ' + label));
 		return {box, item};
 	};
 	const {box: lookup, item: lookupItem} = toggle(message('Name lookup'), 'capture-lookup', false);

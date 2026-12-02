@@ -4,7 +4,7 @@
 import {registerForm} from '../shared/commands.js';
 import {message as t} from '../shared/language.js';
 import {editorDialog, listToolbar, rowCommand} from '../shared/settings-form.js';
-import {badge, button, countLabel, el, emptyState, errorOutput, formActions, iconButton, labeled, panel, repeater, repeatRow, rowActions,
+import {addButton, badge, countLabel, el, emptyState, errorOutput, formActions, iconButton, labeled, panel, repeater, repeatRow, rowActions,
 	tableWrap} from '../shared/ui.js';
 import {checkInput, field, flag, head, load, numberInput, rate, selectInput, text, textInput, unitSelect, writeQuery} from './shaper-common.js';
 
@@ -186,7 +186,7 @@ export async function render(ctx) {
 	const filters = el('div');
 	labeled(filters, t('Search limiters'), search);
 	const count = countLabel(t('limiter'), t('limiters'));
-	const bar = listToolbar(...(writable ? [button(t('New limiter'), () => editor(ctx, view, null, null, 'pipe', saved), '')] : []));
+	const bar = listToolbar(...(writable ? [addButton(t('New limiter'), () => editor(ctx, view, null, null, 'pipe', saved))] : []));
 	bar.prepend(filters.firstElementChild, count);
 	if (writable && data.limiters.length && operations.resetLimiters) {
 		bar.append(rowCommand({icon: 'delete', label: t('Delete all limiters'), command: 'resetLimiters', descriptor: operations.resetLimiters,

@@ -4,8 +4,8 @@
 import {applyChanges} from '../shared/apply-changes.js';
 import {message as t, serverMessage} from '../shared/language.js';
 import {recordList} from '../shared/record-list.js';
-import {editorDialog, multiselectField, rowCommand, settingsForm} from '../shared/settings-form.js';
-import {banner, button, el, hint, iconButton} from '../shared/ui.js';
+import {editorDialog, multiselectField, rowCommand, serviceToggle, settingsForm} from '../shared/settings-form.js';
+import {banner, el, hint, iconButton} from '../shared/ui.js';
 import {withHelp} from './dynamic-dns.js';
 
 const PAGE = '/services/dns-forwarder';
@@ -43,7 +43,7 @@ function general({content, api, signal, data, operations, done}) {
 		return;
 	}
 	const values = Object.fromEntries(Object.keys(descriptor.fields).map(name => [name, data[name]]));
-	settingsForm(content, {operation: 'saveForwarderSettings', descriptor: withHelp(descriptor, HELP), values, api, signal,
+	const settings = settingsForm(content, {operation: 'saveForwarderSettings', descriptor: withHelp(descriptor, HELP), values, api, signal,
 		title: t('General DNS Forwarder Options'), submit: t('Save'), textareas: ['custom_options'],
 		accordion: 'dns-forwarder',
 		fieldEditors: {byName: {interface: multiselectField()}},
@@ -55,6 +55,7 @@ function general({content, api, signal, data, operations, done}) {
 			{title: t('Advanced'), icon: 'sliders', disclosure: true, fields: ['custom_options']},
 		],
 		saved: done});
+	serviceToggle(signal, {...settings, name: 'DNS Forwarder', enabled: data.enable, installed: data.installed, staged: true});
 	const note = hint(t('With the forwarder enabled, the DHCP server hands out the firewall as DNS server. It uses the DNS servers of System > General Setup, or those learned on WAN.'));
 	note.classList.add('mt-5');
 	content.append(note);
@@ -97,7 +98,7 @@ export async function renderHosts(ctx) {
 		signal,
 		rows: [...data.hosts].sort((a, b) => a.host.localeCompare(b.host)),
 		search: t('Search host overrides'), noun: t('host override'), nouns: t('host overrides'), empty: t('No host overrides yet.'),
-		buttons: operations.saveForwarderHost ? [button(t('Add host override'), () => open(null), '')] : [],
+		create: operations.saveForwarderHost ? {label: t('Add host override'), open: () => open(null)} : null,
 		text: row => [row.host, row.domain, row.ip, row.descr, ...row.aliases.map(names)].join(' '),
 		columns: [
 			{title: t('Host'), cell: row => {
@@ -137,7 +138,7 @@ export async function renderDomains(ctx) {
 		signal,
 		rows: [...data.domains].sort((a, b) => a.domain.localeCompare(b.domain)),
 		search: t('Search domain overrides'), noun: t('domain override'), nouns: t('domain overrides'), empty: t('No domain overrides yet.'),
-		buttons: operations.saveForwarderDomain ? [button(t('Add domain override'), () => open(null), '')] : [],
+		create: operations.saveForwarderDomain ? {label: t('Add domain override'), open: () => open(null)} : null,
 		text: row => [row.domain, row.ip, row.source, row.descr].join(' '),
 		columns: [
 			{title: t('Domain'), cell: row => row.domain},

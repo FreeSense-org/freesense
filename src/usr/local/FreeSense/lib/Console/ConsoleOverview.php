@@ -27,6 +27,7 @@ final readonly class ConsoleOverview {
 		private ?Closure $firewall = null,
 		private SystemFacts $facts = new SystemInfo(),
 		private NetworkFacts $routes = new SystemInfo(),
+		private ConsoleText $text = new ConsoleText(),
 	) {
 		// The loader remains fixed for this console session. The arm64 kernel has no x86 bootmethod sysctl.
 		if (in_array($architecture ?? php_uname('m'), ['arm64', 'aarch64'], true)) {
@@ -46,9 +47,9 @@ final readonly class ConsoleOverview {
 				$name = $config->evaluate('string(device)', $node) ?: $config->evaluate('string(if)', $node);
 				$assignments[$name] = strtoupper($node->nodeName);
 			}
-			$configuration = 'Loaded';
+			$configuration = $this->text->t('Loaded');
 		} catch (Throwable) {
-			$configuration = 'Needs attention';
+			$configuration = $this->text->t('Needs attention');
 		}
 		$interfaces = [];
 		foreach ($this->network->collect()->devices as $name => $network) {
@@ -84,7 +85,7 @@ final readonly class ConsoleOverview {
 				}
 			}
 		}
-		$uptime = 'unknown';
+		$uptime = $this->text->t('unknown');
 		try {
 			$booted = $this->facts->uptime()['boot'];
 		} catch (\RuntimeException) {
@@ -92,26 +93,28 @@ final readonly class ConsoleOverview {
 		}
 		if ($booted !== null) {
 			$minutes = max(0, intdiv(time() - $booted, 60));
-			$uptime = intdiv($minutes, 1440) . 'd ' . intdiv($minutes % 1440, 60) . 'h ' . $minutes % 60 . 'm';
+			$uptime = $this->text->t('{days}d {hours}h {minutes}m', ['days' => intdiv($minutes, 1440), 'hours' => intdiv($minutes % 1440, 60), 'minutes' => $minutes % 60]);
 		}
 		try {
 			$fleet = ($this->provisioning)();
+			$fleet = is_string($fleet) && str_contains($fleet, 'Fleet') ? $this->text->message($fleet) : null;
 		} catch (Throwable) {
-			$fleet = 'Fleet provisioning needs attention.';
+			$fleet = $this->text->t('Fleet provisioning needs attention.');
 		}
 		try {
 			$administrator = \FreeSense\Auth\Accounts\AdministratorAccount::state($this->store->document());
 		} catch (Throwable) {
 			$administrator = 'unknown';
 		}
+		$unknown = $this->text->t('unknown');
 		try {
 			$firewall = $this->firewall === null ? null : ($this->firewall)();
 		} catch (Throwable) {
-			$firewall = 'Firewall state unavailable';
+			$firewall = $this->text->t('Firewall state unavailable');
 		}
-		return ['hostname' => gethostname() ?: 'unknown', 'uptime' => $uptime, 'configuration' => $configuration, 'firewall' => $firewall,
+		return ['hostname' => gethostname() ?: $unknown, 'uptime' => $uptime, 'configuration' => $configuration, 'firewall' => $firewall,
 			'firmware' => $this->firmware, 'administrator' => $administrator,
 			'gateways' => $routes, 'interfaces' => $interfaces,
-			'fleet' => is_string($fleet) && str_contains($fleet, 'Fleet') ? $fleet : null];
+			'fleet' => $fleet];
 	}
 }

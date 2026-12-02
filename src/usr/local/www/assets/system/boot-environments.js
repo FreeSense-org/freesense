@@ -5,7 +5,7 @@
 import {registerForm} from '../shared/commands.js';
 import {message} from '../shared/language.js';
 import {settingsForm} from '../shared/settings-form.js';
-import {asIconButton, badge, button, countLabel, el, emptyState, errorOutput, hint, iconButton, labeled, modal, pager, rowActions, toolbar, toolbarFill, formCancel} from '../shared/ui.js';
+import {addButton, asIconButton, badge, countLabel, el, emptyState, errorOutput, hint, iconButton, labeled, modal, pager, rowActions, toolbar, toolbarFill, formCancel} from '../shared/ui.js';
 import {table} from '../shared/page-parts.js';
 
 const pageSize = 25;
@@ -89,7 +89,7 @@ function listing(content, state, operations, api, signal, refresh) {
 	toolbarNode.append(count, toolbarFill());
 	const edit = (operation, row, title, values, extra = {}) => openEditor(content, {operation, descriptor: operations[operation], title, values, ...extra}, api, signal, refresh);
 	if (operations.createBootEnvironment) {
-		toolbarNode.append(button(message('Create'), () => edit('createBootEnvironment', null, message('Create boot environment'), {name: '', source: ''}, {source: names}), ''));
+		toolbarNode.append(addButton(message('Create'), () => edit('createBootEnvironment', null, message('Create boot environment'), {name: '', source: ''}, {source: names}), ''));
 	}
 	const results = el('div');
 	const pages = el('div');

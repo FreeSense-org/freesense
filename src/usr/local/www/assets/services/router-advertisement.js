@@ -5,6 +5,7 @@ import {applyChanges} from '../shared/apply-changes.js';
 import {settingsForm} from '../shared/settings-form.js';
 import {banner, el, fieldHelp, tab, tabs} from '../shared/ui.js';
 import {icon} from '../shared/icons.js';
+import {message as translated} from '../shared/language.js';
 
 const modes = {
 	router: 'Router Only - RA Flags [none], Prefix Flags [router]',
@@ -77,13 +78,13 @@ export async function routerAdvertisementPage(target, api, signal, facts, refres
 	if (current.imported) {
 		section.append(banner('These settings come from the imported configuration. Save and apply them to start advertising.', null, 'info'));
 	} else if (current.mode !== 'disabled' && !current.bindingValid) {
-		section.append(el('p', 'The saved LAN binding has changed. Check the IPv6 configuration and save the advertisement settings again.'));
+		section.append(el('p', translated('The saved LAN binding has changed. Check the IPv6 configuration and save the advertisement settings again.')));
 	} else if (!current.network) {
-		section.append(el('p', 'Configure static IPv6 or a LAN that tracks a DHCPv6 WAN before enabling advertisements.'));
+		section.append(el('p', translated('Configure static IPv6 or a LAN that tracks a DHCPv6 WAN before enabling advertisements.')));
 	} else if (current.mode !== 'disabled' && current.service === 'stopped') {
-		section.append(el('p', 'The saved settings are inactive. Apply the firewall changes above, then apply the advertisements.'));
+		section.append(el('p', translated('The saved settings are inactive. Apply the firewall changes above, then apply the advertisements.')));
 	} else if (current.mode === 'disabled' && current.service === 'running') {
-		section.append(el('p', 'Apply Disabled before removing the firewall permission so clients can receive the final withdrawal.'));
+		section.append(el('p', translated('Apply Disabled before removing the firewall permission so clients can receive the final withdrawal.')));
 	}
 	target.append(section);
 	applyChanges(target, {operations: forms.operations, operation: 'applyFirewallRules', api, signal}).catch(() => {});
@@ -107,7 +108,7 @@ export async function routerAdvertisementPage(target, api, signal, facts, refres
 		settingsForm(target, {operation: 'applyRouterAdvertisement', descriptor: apply, values: {revision: current.applyRevision ?? current.revision},
 			title: 'Apply saved settings', submit: 'Apply', api, signal, saved: () => refresh('Advertisement settings applied.')});
 		if (current.mode !== 'disabled' && current.service !== 'stopped') {
-			target.lastElementChild.append(el('p', 'Apply the firewall changes above before applying the advertisements.'));
+			target.lastElementChild.append(el('p', translated('Apply the firewall changes above before applying the advertisements.')));
 		}
 	}
 }

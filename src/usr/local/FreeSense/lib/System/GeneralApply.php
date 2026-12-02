@@ -34,7 +34,7 @@ final readonly class GeneralApply {
 			$this->step('hosts', fn(): string => $this->hosts($document, $settings)),
 			$this->step('resolver', fn(): string => $this->resolver($document, $settings)),
 			$this->step('routes', fn(): string => $this->routes($settings, $gateways)),
-			$this->step('timezone', fn(): string => $this->timezone($settings)),
+			$this->step('timezone', fn(): string => $this->timezone($settings->timezone)),
 			$this->step('ntp', fn(): string => $this->ntp($document, $settings)),
 		];
 	}
@@ -152,11 +152,26 @@ final readonly class GeneralApply {
 		return ['/sbin/route', '-q', $verb, '-host', ...(str_contains($route['address'], ':') ? ['-inet6'] : []), $route['address'], $route['gateway']];
 	}
 
-	private function timezone(GeneralSettings $settings): string {
+	/** Apply only the two General time settings and verify zone data and the requested service state. */
+	public function applyTime(DOMDocument $document): bool {
+		$system = (new DOMXPath($document))->query('/freesense/system')->item(0);
+		$zone = trim((string)(new DOMXPath($document))->evaluate('string(timezone)',$system)) ?: GeneralSettings::DEFAULT_TIMEZONE;
+		$catalog = new TimezoneCatalog($this->root.TimezoneCatalog::ROOT);
+		if (!$catalog->contains($zone)) throw new StepFailure('The selected time zone is unavailable.');
+		$this->timezone($zone);
+		$source = hash_file('sha256',$this->root.TimezoneCatalog::ROOT.'/'.$zone);
+		$applied = is_file($this->root.'/etc/localtime') ? hash_file('sha256',$this->root.'/etc/localtime') : false;
+		if ($source===false || $applied!==$source) throw new StepFailure('The installed time zone did not match the selected zone.');
+		$service = new NtpService($this->command,$this->root,$this->files);
+		$service->apply($document);
+		return $service->running() === \FreeSense\System\Ntp\NtpSettings::fromDocument($document)->enabled;
+	}
+
+	private function timezone(string $zone): string {
 		// tzsetup(8) fails without the newline.
-		$this->write('/var/db/zoneinfo', $settings->timezone . "\n", 'The timezone file');
+		$this->write('/var/db/zoneinfo', $zone . "\n", 'The timezone file');
 		if ($this->run(['/usr/sbin/tzsetup', '-r'])->exitCode !== 0) throw new StepFailure('The timezone could not be applied.');
-		return "Timezone is {$settings->timezone}.";
+		return "Timezone is {$zone}.";
 	}
 
 	/** The NTP service owns ntpd.conf: it renders the saved time servers together with the Services > NTP settings. */

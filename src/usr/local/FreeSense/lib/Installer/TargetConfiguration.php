@@ -14,12 +14,13 @@ use RuntimeException;
  */
 final readonly class TargetConfiguration {
 	public const string CONFIG_DIRECTORY = '/cf/conf/freesense';
+	public const array PANIC_LOADER = ['debug.debugger_on_panic' => '0'];
 	public const array CONSOLES = ['video', 'serial', 'both'];
 	/** The rc.conf of every appliance apart from its name and what its disks need; the cloud images use it too. */
 	public const array APPLIANCE_RC = ['sshd_enable' => 'NO', 'nuageinit_enable' => 'NO',
 		'firstboot_pkg_upgrade_enable' => 'NO', 'network_interfaces' => 'lo0', 'ifconfig_DEFAULT' => 'NOAUTO', 'ipv6_network_interfaces' => 'none',
 		'ntpd_enable' => 'NO', 'ntpdate_enable' => 'NO', 'local_unbound_enable' => 'NO', 'inetd_enable' => 'NO', 'sendmail_enable' => 'NONE',
-		'dumpdev' => 'NO', 'syslogd_flags' => '-ss', 'freesense_config_enable' => 'YES', 'rc_startmsgs' => 'YES', 'defaultroute_delay' => '0',
+		'syslogd_flags' => '-ss', 'freesense_config_enable' => 'YES', 'rc_startmsgs' => 'YES', 'defaultroute_delay' => '0',
 		'freesense_routing_enable' => 'YES', 'gateway_enable' => 'NO', 'pf_enable' => 'NO',
 		// The scponly package's rc script has no default of its own, and rc warns at every boot without one.
 		'scponlyc_enable' => 'NO'];
@@ -74,7 +75,7 @@ final readonly class TargetConfiguration {
 		if ($this->console !== 'video') {
 			$entries += ['comconsole_speed' => '115200', 'boot_multicons' => 'YES', 'boot_serial' => 'YES'];
 		}
-		return $entries + $this->plan->loader;
+		return $entries + self::PANIC_LOADER + $this->plan->loader;
 	}
 
 	/** @return array<string, string> */

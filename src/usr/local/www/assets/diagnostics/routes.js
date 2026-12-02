@@ -2,6 +2,7 @@
 import {emptyState} from '../shared/ui.js';
 import {diagnosticPage, node, sortableHeaders} from '../shared/diagnostic-filters.js';
 import {ipv6Bytes} from '../shared/formats.js';
+import {message as translated} from '../shared/language.js';
 
 const columns = [['destination','Destination'],['gateway','Gateway'],['device','Interface'],['flags','Flags'],
 	['nextHop','Next hop'],['metric','Metric'],['weight','Weight'],['mtu','MTU']];
@@ -57,7 +58,7 @@ export async function routeTablePage(content, api, signal, table, facts) {
 		}
 		results.replaceChildren();
 		if (!result.rows.length) {
-			results.append(emptyState('No matching routes.'));
+			results.append(emptyState(translated('No matching routes.')));
 		} else {
 			const block=table(columns.map(([,label])=>label),[]);
 			const body=block.querySelector('tbody');
@@ -74,7 +75,7 @@ export async function routeTablePage(content, api, signal, table, facts) {
 			sortableHeaders(block, columns, sort, updateRows);
 			updateRows();
 			const legend=node('ul',undefined,'route-flags');
-			legend.setAttribute('aria-label','Route flags');
+			legend.setAttribute('aria-label',translated('Route flags'));
 			for (const [flag,label] of legends) {
 				const item=node('li');
 				item.append(node('code',flag), ' '+label);

@@ -1,7 +1,10 @@
 <?php
 declare(strict_types=1);
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
-/* Every message() text and the words of the device, virtual IP, URL alias and import pages have a German entry. */
+/*
+ * The words of the device, virtual IP, URL alias and import pages (built in PHP, so the source scan of tools/lang.py cannot see them)
+ * and every message() text of the browser scripts have a German entry in some catalogue (core or an Optional Package).
+ */
 use FreeSense\Http\Backup\ImportConfigurationForm;
 use FreeSense\Http\Firewall\UrlAliasForm;
 use FreeSense\Http\Firewall\VirtualIpForm;
@@ -10,10 +13,14 @@ use FreeSense\Network\VirtualIp\VirtualIp;
 
 require dirname(__DIR__) . '/src/usr/local/FreeSense/autoload.php';
 $root = dirname(__DIR__) . '/src/usr/local';
-preg_match_all('/^\s*("(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\')\s*:/m', file_get_contents("$root/www/assets/locales/de.js"), $found);
 $german = [];
-foreach ($found[1] as $key) {
-	$german[stripcslashes(substr($key, 1, -1))] = true;
+// Core and every Optional Package catalogue (lang/<owner>/de_DE.json) are read together.
+$owners = [...(glob("$root/share/FreeSense/lang/*/de_DE.json") ?: []),
+	...(glob(dirname(__DIR__, 2) . '/freesense-packages/*/FreeSense-pkg-*/files/usr/local/share/FreeSense/lang/*/de_DE.json') ?: [])];
+foreach ($owners as $owner) {
+	foreach (array_keys(json_decode((string)file_get_contents($owner), true, flags: JSON_THROW_ON_ERROR)) as $key) {
+		$german[(string)$key] = true;
+	}
 }
 $missing = [];
 $need = static function (string $text, string $where) use (&$missing, $german): void {

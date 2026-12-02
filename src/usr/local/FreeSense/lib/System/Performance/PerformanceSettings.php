@@ -121,15 +121,15 @@ final readonly class PerformanceSettings {
 			(string)($values['mds_disable'] ?? ''));
 	}
 
-	/** Refuse every choice the hardware cannot do. Inert values (the defaults) are always accepted. */
-	public function validate(HardwareFacts $facts): void {
-		if (!$this->hwpstate && !$facts->hwpstateSupported()) {
+	/** Preserve unchanged, inactive CPU settings from an imported configuration. Validate new choices against this machine. */
+	public function validate(HardwareFacts $facts, ?self $current = null): void {
+		if (!$this->hwpstate && !$facts->hwpstateSupported() && $current?->hwpstate !== false) {
 			throw new InvalidField('hwpstate', 'This processor has no Speed Shift or CPPC to switch off.');
 		}
-		if ($this->hwpstateControlLevel !== '' && $facts->hwpstate !== 'intel' && !($facts->hwpstateDisabled && $facts->vendor === 'intel')) {
+		if ($this->hwpstateControlLevel !== '' && !$facts->supportsControlLevel() && $current?->hwpstateControlLevel !== $this->hwpstateControlLevel) {
 			throw new InvalidField('hwpstate_control_level', 'Package or core control is only available with Intel Speed Shift.');
 		}
-		if ($this->hwpstateEpp !== null && $facts->hwpstate === null) {
+		if ($this->hwpstateEpp !== null && $facts->hwpstate === null && $current?->hwpstateEpp !== $this->hwpstateEpp) {
 			throw new InvalidField('hwpstate_epp', 'The power preference needs Speed Shift or CPPC, which is not active on this processor.');
 		}
 		if (!in_array($this->cryptoHardware, CryptoPlan::choices($facts), true)) {
@@ -170,7 +170,7 @@ final readonly class PerformanceSettings {
 		$was = self::fromDocument($doc)->toForm();
 		$now = $this->toForm();
 		$text = ['netisr_threads' => $this->netisrSingle ? 'single' : null, 'nmbclusters' => $this->nmbclusters === null ? null : (string)$this->nmbclusters,
-			'hwpstate' => $this->hwpstate ? 'enabled' : 'disabled', 'hwpstate_control_level' => $this->hwpstateControlLevel ?: null,
+			'hwpstate' => $this->hwpstate ? 'enabled' : 'disabled', 'hwpstate_control_level' => $this->hwpstateControlLevel === '' ? null : $this->hwpstateControlLevel,
 			'hwpstate_epp' => $this->hwpstateEpp === null ? null : (string)$this->hwpstateEpp, 'powerd_ac_mode' => $this->powerdAc,
 			'powerd_battery_mode' => $this->powerdBattery, 'powerd_normal_mode' => $this->powerdNormal, 'crypto_hardware' => $this->cryptoHardware ?: null,
 			'thermal_hardware' => $this->thermalHardware ?: null, 'mds_disable' => $this->mdsDisable ?: null];

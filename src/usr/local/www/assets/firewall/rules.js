@@ -1,5 +1,5 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
-import {style, badge, button, choices, countLabel, el, emptyState, errorOutput, formActions, formCancel, hint, iconButton, labeled, modal,
+import {addButton, style, badge, button, choices, countLabel, el, emptyState, errorOutput, formActions, formCancel, hint, iconButton, labeled, modal,
 	panel, rowActions, tableWrap, toolbar, toolbarFill} from '../shared/ui.js';
 import {message} from '../shared/language.js';
 import {disjointBroadcastLinks, protocolHasPorts, registerForm} from '../shared/commands.js';
@@ -28,7 +28,7 @@ export function ruleInterfaceLabel(role, groupNames) {
 
 export function dhcpReturnStatus(status, facts) {
 	const panel = el('section');
-	panel.append(el('h2', 'WAN IPv4 return gateway'));
+	panel.append(el('h2', message('WAN IPv4 return gateway')));
 	const phases = {open: 'Open', withdrawn: 'Withdrawn', pending: 'Pending', unapproved: 'Awaiting approval', unavailable: 'Unavailable'};
 	const labels = [['Gateway source', 'DHCP lease'], ['Effective policy', phases[status.phase] ?? 'Unavailable']];
 	if (status.gateway) labels.push(['Observed DHCP gateway', status.gateway]);
@@ -113,7 +113,7 @@ function ruleEditor(raw, spec, index) {
 	const row = el('div');
 	row.className = 'rule-editor';
 	row.setAttribute('role', 'group');
-	row.setAttribute('aria-label', 'Rule ' + (index + 1));
+	row.setAttribute('aria-label', message('Rule ') + (index + 1));
 	const fields = panel(message('Edit Firewall Rule'), false, {icon: 'firewall'});
 	const sources = panel(message('Source'), false, {icon: 'upload'}), destinations = panel(message('Destination'), false, {icon: 'download'});
 	const extra = panel(message('Extra Options'), false, {icon: 'sliders'});
@@ -158,7 +158,7 @@ function ruleEditor(raw, spec, index) {
 			control = el('input');
 			control.type = def.type === 'boolean' ? 'checkbox' : def.type === 'integer' ? 'number' : 'text';
 			if (def.type === 'ipMatch') {
-				control.placeholder = 'Address, network, any or @alias';
+				control.placeholder = message('Address, network, any or @alias');
 				control.setAttribute('list', aliases.id);
 			}
 			if (control.type === 'checkbox') control.checked = raw[name] === true;
@@ -171,7 +171,7 @@ function ruleEditor(raw, spec, index) {
 			: ['destination', 'destination_not'].includes(name) ? destinations : ['log', 'description'].includes(name) ? extra : fields;
 		inputs[name] = labeled(group, title, control);
 		if (name === 'quick') {
-			control.parentElement.append(hint('Stop evaluating later rules when this rule matches.'));
+			control.parentElement.append(hint(message('Stop evaluating later rules when this rule matches.')));
 			control.setAttribute('aria-label', title);
 		}
 	}
@@ -187,9 +187,9 @@ function ruleEditor(raw, spec, index) {
 	let routing, gateway, unavailable;
 	if (spec.itemFields.gateway_group && spec.gatewayGroups) {
 		routing = el('div');
-		gateway = labeled(routing, 'Gateway or group', el('select'));
-		unavailable = labeled(routing, 'When all gateways are unavailable', el('select'));
-		const down = hint('A configured gateway that is measured down uses the default route.');
+		gateway = labeled(routing, message('Gateway or group'), el('select'));
+		unavailable = labeled(routing, message('When all gateways are unavailable'), el('select'));
+		const down = hint(message('A configured gateway that is measured down uses the default route.'));
 		down.hidden = true;
 		routing.append(down);
 		const fallback = new Option('Use the default route', 'fallback');
@@ -237,16 +237,16 @@ function ruleEditor(raw, spec, index) {
 		queueMicrotask(refresh);
 	}
 	const tracker = spec.ruleTrackers?.[raw.id];
-	if (tracker) extra.append(hint('Log tracker ' + tracker));
+	if (tracker) extra.append(hint(message('Log tracker ') + tracker));
 	const typeSpec = spec.itemFields.icmp_types;
-	const origin = labeled(fields, 'Original source interface', el('select'));
+	const origin = labeled(fields, message('Original source interface'), el('select'));
 	origin.add(new Option('Choose the original source link', ''));
 	for (const [name, link] of Object.entries(spec.broadcastLinks ?? {})) origin.add(new Option(name + ' · ' + link.network, name));
 	if (raw.traffic === 'broadcast-out' && !Object.hasOwn(spec.broadcastLinks ?? {}, raw.source)) {
 		origin.add(new Option(raw.source + ' (unavailable)', raw.source));
 	}
 	origin.value = raw.traffic === 'broadcast-out' ? raw.source : '';
-	const target = labeled(fields, 'Broadcast destination', el('select'));
+	const target = labeled(fields, message('Broadcast destination'), el('select'));
 	target.add(new Option('Selected link broadcast', 'link-broadcast'));
 	target.add(new Option('Limited broadcast · 255.255.255.255', '255.255.255.255'));
 	target.value = raw.traffic === 'broadcast-in' ? raw.destination : 'link-broadcast';
@@ -295,7 +295,7 @@ function ruleEditor(raw, spec, index) {
 					&& !disjointBroadcastLinks(spec.broadcastLinks, option.value, inputs.interface.value);
 			}
 			const address = spec.broadcastLinks?.[inputs.interface.value]?.address;
-			target.options[0].textContent = 'Selected link broadcast' + (address ? ' · ' + address : '');
+			target.options[0].textContent = message('Selected link broadcast') + (address ? ' · ' + address : '');
 		}
 		if (types) types.group.hidden = inputs.protocol.value !== 'icmp';
 		typeHint.textContent = inputs.family.value === 'inet6'
@@ -352,12 +352,14 @@ function ruleEditor(raw, spec, index) {
 		if (local) {
 			inputs.source.value = direction === 'local-in' || direction === 'broadcast-in' ? 'link' : 'interface';
 			inputs.protocol.value = 'udp';
-			inputs.destination.placeholder = 'Link-local multicast group';
+			if (inputs.destination.value === 'any') inputs.destination.value = '';
+			inputs.destination.placeholder = message('Link-local multicast group');
 			inputs.destination.removeAttribute('list');
 		} else if (before) {
 			inputs.source.value = transitSource;
 			inputs.protocol.value = transitProtocol;
-			inputs.destination.placeholder = 'Address, network, any or @alias';
+			if (inputs.destination.value === '') inputs.destination.value = 'any';
+			inputs.destination.placeholder = message('Address, network, any or @alias');
 			inputs.destination.setAttribute('list', aliases.id);
 		}
 		origin.parentElement.hidden = direction !== 'broadcast-out';
@@ -654,13 +656,15 @@ function ruleList(target, {operations, policy, api, signal, saved, selection, to
 	const draft = () => {
 		// A single-interface appliance has no LAN: a new rule then belongs to the first interface there is.
 		const owner = filter.value || (spec.editableRoles || !spec.ingressRoles?.includes('lan') ? spec.ingressRoles?.[0] : 'lan');
-		return owner === 'floating' ? {traffic: 'floating'} : {interface: owner ?? ''};
+		// 1.2 starts a new rule enabled, from any to any.
+		const start = {enabled: true, source: 'any', destination: 'any'};
+		return owner === 'floating' ? {...start, traffic: 'floating'} : {...start, interface: owner ?? ''};
 	};
-	const add = button(message('Add rule'), () => edit(rules.length, draft(), false), '');
-	const addTop = button(message('Add rule to the top'), () => edit(0, draft(), false));
+	const add = addButton(message('Add rule'), () => edit(rules.length, draft(), false));
+	const addTop = addButton(message('Add rule to the top'), () => edit(0, draft(), false), 'secondary');
 	add.disabled = addTop.disabled = rules.length >= spec.maxItems;
 	const copySelection = button(message('Copy selected'), () => copyDialog());
-	const addSeparator = button(message('Add separator'), () => separatorDialog(null));
+	const addSeparator = addButton(message('Add separator'), () => separatorDialog(null), 'secondary');
 	// Two groups that wrap as a whole: what acts on the selection, then what adds to the list.
 	const adding = el('div');
 	adding.className = 'd-flex flex-wrap gap-3 justify-content-end ms-auto';

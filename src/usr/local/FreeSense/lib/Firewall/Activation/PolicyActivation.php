@@ -101,20 +101,25 @@ final readonly class PolicyActivation {
 			if ($authorize !== null) {
 				$authorize($doc);
 			}
-			$state = $this->journal->read();
-			$current = $state['current'];
-			$effective = $current === null ? null : ActivationJournal::effectiveCandidate($current);
-			if ($state['pending'] !== null || $effective === null || ($digest !== null && hash('sha256', $effective->text) !== $digest)
-				|| !FsFilterFingerprint::same($this->backend->inspect(), ActivationJournal::effectiveNative($current))) {
-				throw new ActivationConflict('Confirm the System firewall policy and resolve any pending firewall operation before applying these settings.');
-			}
-			try {
-				$current['candidate']->requireAssignments($doc);
-			} catch (InvalidArgumentException | DomainException $error) {
-				throw new ActivationConflict('The assigned interfaces changed. Review and confirm the System firewall policy before applying these settings.', previous: $error);
-			}
-			return $operation($doc, $effective);
+			return $operation($doc, $this->activeForLockedDocument($doc,$digest));
 		});
+	}
+
+	/** Verify the running generation inside an existing System configuration writer transaction. */
+	public function activeForLockedDocument(DOMDocument $doc, ?string $digest = null): SavedCandidate {
+		$state = $this->journal->read();
+		$current = $state['current'];
+		$effective = $current === null ? null : ActivationJournal::effectiveCandidate($current);
+		if ($state['pending'] !== null || $effective === null || ($digest !== null && hash('sha256', $effective->text) !== $digest)
+			|| !FsFilterFingerprint::same($this->backend->inspect(), ActivationJournal::effectiveNative($current))) {
+			throw new ActivationConflict('Confirm the System firewall policy and resolve any pending firewall operation before applying these settings.');
+		}
+		try {
+			$current['candidate']->requireAssignments($doc);
+		} catch (InvalidArgumentException | DomainException $error) {
+			throw new ActivationConflict('The assigned interfaces changed. Review and confirm the System firewall policy before applying these settings.', previous: $error);
+		}
+		return $effective;
 	}
 
 	/** Inspect the saved draft and its recognized native predecessor in one writer transaction. */

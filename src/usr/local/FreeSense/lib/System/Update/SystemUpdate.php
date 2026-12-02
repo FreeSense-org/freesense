@@ -59,7 +59,7 @@ final readonly class SystemUpdate {
 	public function state(UpdateSettings $settings): array {
 		$status = $this->job->status();
 		$required = $this->resolve($status);
-		$repositories = $this->repositories->names();
+		$repositories = $this->repositories->updateSources();
 		$installed = $this->installedVersion();
 		$available = $repositories === [] ? null : $this->availableVersion($repositories);
 		$data = ['channel' => $settings->channel->value, 'channelLabel' => $settings->channel->label(), 'channelOffered' => $this->channels->offers($settings->channel),
@@ -104,10 +104,30 @@ final readonly class SystemUpdate {
 		if ($settings->checkDisabled) {
 			return null;
 		}
-		$repositories = $this->repositories->names();
-		$installed = $this->installedVersion();
-		$available = $repositories === [] ? null : $this->availableVersion($repositories);
-		return ['available' => $installed !== null && $available !== null && self::compare($available, $installed) > 0, 'version' => $available];
+		$versions = $this->catalogVersions();
+		return ['available' => $versions['installed'] !== null && $versions['offered'] !== null
+			&& self::compare($versions['offered'], $versions['installed']) > 0, 'version' => $versions['offered']];
+	}
+
+	/** Read installed and signed repository catalogue versions without refreshing a repository. */
+	public function catalogVersions(): array {
+		$repositories = $this->repositories->updateSources();
+		return ['installed'=>$this->installedVersion(), 'offered'=>$repositories === [] ? null : $this->availableVersion($repositories)];
+	}
+
+	/** Read-only snapshot of the installed catalogue's transaction and local recovery settings. */
+	public function planSummary(UpdateSettings $settings, BootEnvironmentSettings $recovery): ?array {
+		if ($settings->checkDisabled || $this->repositories->updateSources() === []) return null;
+		$transaction = $this->plan();
+		$plan = $transaction['plan'];
+		$clone = $recovery->enabled && $this->bootEnvironments->environments() !== null;
+		return [
+			'install'=>count($plan->new), 'change'=>count($plan->changed), 'remove'=>count($plan->removed),
+			'downgrade'=>$transaction['downgrade'], 'removesSystem'=>in_array(self::PACKAGE,$plan->removed,true),
+			'channelOffered'=>$this->channels->offers($settings->channel), 'bootEnvironment'=>$clone,
+			'automaticRollback'=>$clone && $recovery->automaticRollback,
+			'reboot'=>($clone && ($plan->new !== [] || $plan->changed !== [] || $plan->removed !== [])) || $transaction['reboot']
+		];
 	}
 
 	/**
@@ -116,7 +136,7 @@ final readonly class SystemUpdate {
 	 * @throws DomainException|RuntimeException
 	 */
 	public function check(): string {
-		if ($this->repositories->names() === []) {
+		if ($this->repositories->updateSources() === []) {
 			throw new DomainException('No FreeSense system repository is configured.');
 		}
 		return $this->job->start($this->catalog->argv(['update', '-f'], false), ['operation' => self::OPERATION_CHECK, 'package' => '', 'repository' => '']);
@@ -134,7 +154,7 @@ final readonly class SystemUpdate {
 		if ($this->job->status()['state'] === 'running') {
 			throw new DomainException('Another package operation is still running.');
 		}
-		$repositories = $this->repositories->names();
+		$repositories = $this->repositories->updateSources();
 		if ($repositories === []) {
 			throw new DomainException('No FreeSense system repository is configured.');
 		}
@@ -278,7 +298,7 @@ final readonly class SystemUpdate {
 	/** When the newest system catalogue on disk was fetched, or null. */
 	private function checkedAt(): ?int {
 		$newest = null;
-		foreach ($this->repositories->names() as $name) {
+		foreach ($this->repositories->updateSources() as $name) {
 			$path = $this->databaseDirectory . '/repo-' . $name . '.sqlite';
 			if (preg_match('/\A[A-Za-z0-9._-]+\z/', $name) === 1 && is_file($path)) {
 				$time = filemtime($path);

@@ -5,8 +5,8 @@ import {registerForm} from '../shared/commands.js';
 import {message} from '../shared/language.js';
 import {settingsForm} from '../shared/settings-form.js';
 import {table} from '../shared/page-parts.js';
-import {asIconButton, badge, banner, button, countLabel, el, emptyState, errorOutput, fieldHelp, hint, iconButton, labeled, modal, pageActions,
-	rowActions, toolbar, toolbarFill} from '../shared/ui.js';
+import {addButton, asIconButton, badge, banner, countLabel, el, emptyState, errorOutput, fieldHelp, hint, iconButton, labeled, modal, pageActions,
+	rowActions, toolbar, toolbarFill, formCancel} from '../shared/ui.js';
 
 const base = '/api/v1/system/rest-api/listeners';
 const tones = {running: 'pass', no_address: 'warn', no_certificate: 'block', error: 'block', stopped: 'block', disabled: 'neutral',
@@ -64,7 +64,7 @@ function openEditor(ctx, state, descriptor, listener) {
 		firewall: message('Adds a pass rule for the port from the allowed networks, before the interface rules. Without it, add a rule in Firewall > Rules yourself.'),
 	};
 	for (const [name, text] of Object.entries(help)) fieldHelp(row(name), text, fields[name].label);
-	form.querySelector('[data-form-actions]').prepend(button(message('Cancel'), () => editor.close()));
+	formCancel(form, () => editor.close());
 	editor.open(control('descr'));
 }
 
@@ -146,7 +146,7 @@ export async function render(ctx) {
 	const [state, registry] = await Promise.all([api.request(base, {signal}), api.request('/api/v1/forms', {signal})]);
 	if (signal.aborted) return;
 	const operations = registry.operations;
-	const add = () => button(message('Add listener'), () => openEditor(ctx, state, operations.saveRestApiListener, {...state.defaults}), '');
+	const add = (kind = '') => addButton(message('Add listener'), () => openEditor(ctx, state, operations.saveRestApiListener, {...state.defaults}), kind);
 	const actions = [];
 	if (operations.restartRestApiListeners && state.listeners.length) {
 		const descriptor = operations.restartRestApiListeners;
@@ -174,7 +174,7 @@ export async function render(ctx) {
 	if (!state.listeners.length) {
 		target.append(emptyState(message('The API is served on the WebGUI port only.'),
 			message('Add a listener to serve it on its own port and address, e.g. a public IP, without exposing the WebGUI.'),
-			operations.saveRestApiListener ? add() : undefined));
+			operations.saveRestApiListener && state.listeners.length < state.max ? add('secondary') : undefined));
 		return;
 	}
 	listing(ctx, state, operations);

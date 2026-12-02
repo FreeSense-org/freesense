@@ -394,4 +394,32 @@ $error = thrown(fn() => $bare->apply($adapter, new EffectiveSettings(NicProfile:
 	new AdapterSettings(array_fill_keys(['checksum', 'tso', 'lro', 'vlan', 'wol', 'ipsec'], 'inherit'), 1400, [])));
 verify($error instanceof RuntimeException, 'an unavailable ifconfig fails the apply');
 
+// A committed 1.2 backup is applied without saving the WebUI form first.
+$backup = file_get_contents(__DIR__ . '/fixtures/legacy-1.2/default-config.xml');
+$settings = '<hn_altq_enable/><nicsettings><adapters><' . EM0 . '><device>em0</device><mtu>1420</mtu>'
+	. '<tuning><queues>2</queues></tuning></' . EM0 . '></adapters></nicsettings>';
+$imported = FreeSense\Config\ConfigurationImporter12::import(str_replace('</system>', $settings . '</system>', $backup));
+$lifecycle = environment($imported['xml']);
+verify($lifecycle['service']->applySaved(), 'import rebuilds the NIC loader settings');
+verify($lifecycle['kernel']->interfaces['em0']['mtu'] === 1420, 'boot restores the saved hardware MTU');
+verify(str_contains($lifecycle['boot']->read(), 'dev.em.0.iflib.override_ntxqs="2"'), 'imported queues reach loader');
+verify(!in_array('TXCSUM', $lifecycle['kernel']->enabled('vtnet1'), true), 'the inherited VirtIO guard applies at boot');
+$lifecycle['kernel']->interfaces['em0']['mtu'] = 1500;
+$lifecycle['kernel']->log = [];
+$lifecycle['service']->applySaved('vlan0');
+$lifecycle['service']->applySaved('gone0');
+verify($lifecycle['kernel']->writes() === [], 'virtual and detached adapters are ignored');
+$lifecycle['service']->applySaved('em0');
+verify($lifecycle['kernel']->interfaces['em0']['mtu'] === 1420, 'arrival reapplies the saved MTU');
+$lifecycle['kernel']->log = [];
+verify(!$lifecycle['service']->applySaved() && $lifecycle['kernel']->writes() === [], 'a replay needs no new writes or reboot');
+verify($lifecycle['config']() === $imported['xml'], 'reconciliation leaves the imported configuration byte-for-byte intact');
+
+$failure = environment($imported['xml']);
+$failure['kernel']->failWhen = static fn(array $argv): bool => $argv === ['/sbin/ifconfig', 'em0', 'mtu', '1420'];
+$error = thrown(fn() => $failure['service']->applySaved());
+verify($error instanceof RuntimeException && str_contains($error->getMessage(), 'em0'), 'a refusing NIC is identified');
+verify($failure['kernel']->interfaces['em0']['mtu'] === 1500 && !in_array('TXCSUM', $failure['kernel']->enabled('vtnet1'), true),
+	'a refusing NIC does not prevent the VirtIO guard on the next adapter');
+
 echo "NicSettingsServiceTest passed ($checks checks)\n";

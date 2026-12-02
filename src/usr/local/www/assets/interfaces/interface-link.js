@@ -3,6 +3,7 @@
 // pinned field names, labels, groups and visibility. Every value is optional in the command, so other clients keep it.
 import {choices, el, hint} from '../shared/ui.js';
 import {group, row} from './interface-ipv6.js';
+import {message as translated} from '../shared/language.js';
 
 const linkFields = ['spoofmac', 'mtu', 'mss', 'mediaopt'];
 const dhcpFields = ['adv_dhcp_config_advanced', 'adv_dhcp_config_file_override', 'dhcphostname', 'alias-address', 'alias-subnet', 'dhcprejectfrom',
@@ -108,7 +109,7 @@ export function linkPanels(form, state, boxes, status, nicLink) {
 	}
 	if (link.bridgeMember) {
 		input('mtu').disabled = true;
-		input('mtu').closest('[data-field]').append(hint('This interface is a bridge member, its MTU is controlled by the bridge.'));
+		input('mtu').closest('[data-field]').append(hint(translated('This interface is a bridge member, its MTU is controlled by the bridge.')));
 	}
 	input('alias-subnet').placeholder = '32';
 	for (const [label, names] of groups) {

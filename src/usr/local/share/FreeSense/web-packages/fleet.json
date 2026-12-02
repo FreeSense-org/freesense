@@ -1,0 +1,176 @@
+{
+  "id": "fleet",
+  "title": "Central Management",
+  "menu": "System",
+  "pagePath": "/system/central-management",
+  "provider": "FreeSense\\Packages\\Fleet\\Status",
+  "pageGrant": "page-system-fleet",
+  "area": "packages.fleet",
+  "operations": {
+    "check": {
+      "path": "check",
+      "label": "Check invitation",
+      "encoding": "json",
+      "fields": {
+        "invitation": {
+          "type": "string",
+          "format": "fleetInvitation",
+          "sensitive": true,
+          "minBytes": 1,
+          "maxBytes": 2048,
+          "required": true,
+          "label": "Invitation"
+        },
+        "join_key": {
+          "type": "string",
+          "format": "fleetJoinKeyOrEmpty",
+          "sensitive": true,
+          "maxBytes": 40,
+          "required": false,
+          "label": "Join key"
+        }
+      }
+    },
+    "join": {
+      "path": "join",
+      "label": "Join",
+      "encoding": "json",
+      "fields": {
+        "invitation": {
+          "type": "string",
+          "format": "fleetInvitation",
+          "sensitive": true,
+          "maxBytes": 2048,
+          "required": false,
+          "label": "Invitation"
+        },
+        "join_key": {
+          "type": "string",
+          "format": "fleetJoinKeyOrEmpty",
+          "sensitive": true,
+          "maxBytes": 40,
+          "required": false,
+          "label": "Join key"
+        },
+        "managed": {
+          "type": "boolean",
+          "required": false,
+          "label": "Approve managed DNS synchronization"
+        }
+      }
+    },
+    "resume": {
+      "path": "resume",
+      "label": "Check approval",
+      "encoding": "json",
+      "fields": {}
+    },
+    "cancel": {
+      "path": "cancel",
+      "label": "Cancel request",
+      "encoding": "json",
+      "fields": {},
+      "confirmation": "Cancel this join request?"
+    },
+    "discard": {
+      "path": "discard",
+      "label": "Discard request",
+      "encoding": "json",
+      "fields": {},
+      "confirmation": "Discard the local request without telling the controller?"
+    },
+    "leave": {
+      "path": "leave",
+      "label": "Leave the fleet",
+      "encoding": "json",
+      "fields": {},
+      "confirmation": "Leave the fleet? The controller loses access to this firewall."
+    },
+    "transport": {
+      "path": "transport",
+      "label": "Apply Fleet transport",
+      "encoding": "json",
+      "requiresActivePolicy": true,
+      "fields": {}
+    },
+    "originEnable": {
+      "path": "origin-enable",
+      "label": "Enable loopback origin",
+      "encoding": "json",
+      "fields": {}
+    },
+    "originDisable": {
+      "path": "origin-disable",
+      "label": "Disable loopback origin",
+      "encoding": "json",
+      "fields": {}
+    },
+    "dnsRelease": {
+      "path": "dns-release",
+      "label": "Release DNS template ownership",
+      "encoding": "json",
+      "fields": {
+        "revision": {
+          "type": "revision",
+          "required": true
+        }
+      }
+    },
+    "originEnableManaged": {
+      "path": "origin-enable-managed",
+      "label": "Enable managed loopback origin",
+      "encoding": "json",
+      "fields": {}
+    },
+    "networkConfigure": {
+      "path": "network-configure",
+      "label": "Save network listener",
+      "encoding": "json",
+      "fields": {
+        "revision": {
+          "type": "revision",
+          "required": true
+        },
+        "method": {
+          "type": "enum",
+          "choices": [
+            "direct",
+            "tailscale"
+          ],
+          "required": true,
+          "label": "Network"
+        },
+        "address": {
+          "type": "string",
+          "format": "ipv4",
+          "maxBytes": 15,
+          "required": true,
+          "label": "Local IPv4 address"
+        },
+        "peer": {
+          "type": "string",
+          "format": "ipv4",
+          "maxBytes": 15,
+          "required": true,
+          "label": "Controller IPv4 address"
+        },
+        "managed": {
+          "type": "boolean",
+          "required": false,
+          "label": "Allow locally approved managed operations"
+        }
+      }
+    },
+    "networkDisable": {
+      "path": "network-disable",
+      "label": "Disable network listener",
+      "encoding": "json",
+      "fields": {
+        "revision": {
+          "type": "revision",
+          "required": true
+        }
+      }
+    }
+  }
+}

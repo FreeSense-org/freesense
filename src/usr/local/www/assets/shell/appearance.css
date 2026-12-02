@@ -18,7 +18,7 @@
 	--focus: light-dark(#b8371f, #ff8568);
 	--danger: light-dark(#c62828, #f87171);
 	--rail: 15.5rem;
-	--reading-width: 1200px;
+	--reading-width: 1680px;
 	--mast-height: 3.55rem;
 	--page-gutter: clamp(1rem, 3vw, 2.25rem);
 	--row-space: .72rem;
@@ -33,7 +33,8 @@
 :root[data-accent='violet'] { --brand: #7c4dff; --brand-rgb: 124, 77, 255; --brand-hi: #9b7bff; --brand-down: #6137d6; --accent: light-dark(#5a35c8, #b49cff); --action: #6137d6; --focus: light-dark(#5a35c8, #b49cff); }
 :root[data-accent='amber'] { --brand: #d98a00; --brand-rgb: 217, 138, 0; --brand-hi: #f0a91f; --brand-down: #8c5a00; --accent: light-dark(#8c5a00, #f5c14f); --action: #8c5a00; --focus: light-dark(#8c5a00, #f5c14f); }
 :root[data-density='compact'] { --row-space: .47rem; }
-:root[data-page-width='wide'] { --reading-width: 1680px; }
+:root[data-page-width='classic'] { --reading-width: 1200px; }
+:root[data-page-width='wide'] { --reading-width: 1920px; }
 :root[data-page-width='full'] { --reading-width: 100%; }
 
 .skip { z-index: 20; }
@@ -122,9 +123,10 @@ a { color: var(--accent); }
 .account-form [data-table-wrap] { margin: 0; border: 0; border-radius: 0; border-block: 1px solid var(--line); }
 .account-form [data-field] :is(small,[data-error-for],[data-form-error]) { grid-column: 2; color: var(--muted); font-weight: 400; }
 .account-form [data-field] [data-error-for] { color: var(--danger); }
-.account-form footer { border-top: 1px solid var(--line); padding-inline-start: calc(2rem + max(9rem, 17% - .34rem)); }
 /* Save stays in reach on a long page; the pending look is previewed while the row is edited. */
-.account-form footer { position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; gap: .6rem; background: var(--surface); border-radius: 0 0 .65rem .65rem; }
+.account-form footer { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .6rem; background: var(--surface); border-top: 1px solid var(--line); border-radius: 0 0 .65rem .65rem; }
+.account-form footer > [data-form-error] { order: -1; flex: 1 0 100%; min-width: 0; overflow-wrap: anywhere; margin: 0; }
+.account-form footer > [data-form-error]:empty { display: none; }
 .account-form footer [data-save] { display: inline-flex; align-items: center; gap: .5rem; color: #1b1200; background: #f0a91f; border-color: #f0a91f; font-weight: 650; }
 .account-form footer [data-save]:hover:not(:disabled) { background: #f5b93f; border-color: #f5b93f; color: #1b1200; }
 .account-form footer [data-save]:disabled { opacity: .5; }
@@ -172,7 +174,6 @@ a { color: var(--accent); }
 	:root[data-menu-icons] :is(.shell-group-label, .appliance-menu > a) span { position: static; clip-path: none; }
 	.account-form [data-field] { display: grid; grid-template-columns: 1fr; }
 	.account-form [data-field] :is(small,[data-error-for],[data-form-error]) { grid-column: auto; }
-	.account-form footer { padding-inline-start: 1rem; }
 }
 @media (max-width: 24rem) {
 	.mast-inner .brand { font-size: 0; gap: 0; }
@@ -338,3 +339,16 @@ main [data-page-tabs] { position: relative; flex-wrap: nowrap; overflow: visible
 	:root[data-nav='top'] .shell-group:has(#context-help) .shell-panel-head { display: none; }
 	:root[data-nav='top'] .shell-group:has(#context-help) .shell-panel-body { display: block; padding: .3rem; }
 }
+
+/* Switch: an on/off setting is input[type=checkbox][role=switch], drawn by the input itself (no wrapper), so the markup around a
+   checkbox stays as it was. The knob is a gradient, the track its background; the extra selector outranks the older checkbox rules. */
+input[type="checkbox"][role="switch"]:not(#fs) {
+	appearance: none; flex: none; inline-size: 2.75rem; block-size: 1.5rem; min-height: 0; margin: 0; padding: 0; vertical-align: middle; cursor: pointer;
+	border: 1px solid color-mix(in srgb, var(--muted) 60%, var(--line)); border-radius: 10rem;
+	background: radial-gradient(circle closest-side, #fff calc(100% - 1px), transparent 100%) left 3px center / 1rem 1rem no-repeat, color-mix(in srgb, var(--muted) 45%, var(--surface));
+	transition: background-position var(--fs-t) var(--fs-ease), background-color var(--fs-t) var(--fs-ease);
+}
+input[type="checkbox"][role="switch"]:checked:not(#fs) { background-position: right 3px center; background-color: var(--action); border-color: var(--action); }
+input[type="checkbox"][role="switch"]:disabled:not(#fs) { opacity: .6; cursor: default; }
+input[type="checkbox"][role="switch"].is-invalid:not(#fs) { border-color: var(--danger); }
+@media (forced-colors: active) { input[type="checkbox"][role="switch"]:not(#fs) { appearance: auto; inline-size: 1.15rem; block-size: 1.15rem; background: none; } }

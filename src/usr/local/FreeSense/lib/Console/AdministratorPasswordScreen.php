@@ -22,7 +22,7 @@ final readonly class AdministratorPasswordScreen {
 
 	/** @param ?Closure(): bool $firstPassword starts what waits for an administrator password (the WebUI); true when it did */
 	public function __construct(private ConfigurationStore $store, private AccountService $accounts, private string $uid = '0',
-		private ?Closure $firstPassword = null) {}
+		private ?Closure $firstPassword = null, private ConsoleText $text = new ConsoleText()) {}
 
 	/** @return string set | locked | disabled | missing | unknown */
 	public function state(): string {
@@ -41,9 +41,10 @@ final readonly class AdministratorPasswordScreen {
 	/** The first-boot screen. An empty line skips it; option 18 offers it again. */
 	public function firstBoot(Closure $ask, Closure $askHidden): string {
 		$name = $this->name();
-		$intro = "Set the administrator password\n"
-			. "The WebUI and the console login have no password yet. Choose one for the user \"$name\".\n"
-			. 'It must be at least 8 characters and at most 72 bytes. Input is hidden. An empty line skips this step.';
+		$t = $this->text;
+		$intro = $t->t('Set the administrator password') . "\n"
+			. $t->t('The WebUI and the console login have no password yet. Choose one for the user "{name}".', ['name' => $name]) . "\n"
+			. $t->t('It must be at least 8 characters and at most 72 bytes. Input is hidden. An empty line skips this step.');
 		return $this->collect($askHidden, $intro);
 	}
 
@@ -53,41 +54,43 @@ final readonly class AdministratorPasswordScreen {
 			return $this->firstBoot($ask, $askHidden);
 		}
 		$name = $this->name();
-		$answer = $ask("Reset the administrator password\n"
-			. "The user \"$name\" gets a new password. Every session key and API key of \"$name\" is revoked, a disabled or expired "
-			. "account is enabled again and the change applies to the console login too.\nType " . self::RESET . ' to continue. Anything else cancels.');
+		$t = $this->text;
+		$answer = $ask($t->t('Reset the administrator password') . "\n"
+			. $t->t('The user "{name}" gets a new password. Every session key and API key of "{name}" is revoked, a disabled or expired account is enabled again and the change applies to the console login too.', ['name' => $name])
+			. "\n" . $t->t('Type {word} to continue. Anything else cancels.', ['word' => self::RESET]));
 		if ($answer !== self::RESET) {
-			return 'Password reset cancelled.';
+			return $t->t('Password reset cancelled.');
 		}
-		return $this->collect($askHidden, 'Enter the new password for "' . $name . '". Input is hidden. An empty line cancels.');
+		return $this->collect($askHidden, $t->t('Enter the new password for "{name}". Input is hidden. An empty line cancels.', ['name' => $name]));
 	}
 
 	private function collect(Closure $askHidden, string $intro): string {
+		$t = $this->text;
 		$say = $intro;
 		$first = $this->needsPassword();
 		for ($try = 1; $try <= self::ATTEMPTS; $try++) {
-			$password = $askHidden($say . "\nNew password:");
+			$password = $askHidden($say . "\n" . $t->t('New password:'));
 			if ($password === null) {
-				return 'Input was not accepted. The administrator password is unchanged.';
+				return $t->t('Input was not accepted. The administrator password is unchanged.');
 			}
 			if ($password === '') {
-				return 'Cancelled. The administrator password is unchanged.';
+				return $t->t('Cancelled. The administrator password is unchanged.');
 			}
-			if ($askHidden('Repeat the password:') !== $password) {
-				$say = 'The passwords do not match. Try again, or enter an empty line to cancel.';
+			if ($askHidden($t->t('Repeat the password:')) !== $password) {
+				$say = $t->t('The passwords do not match. Try again, or enter an empty line to cancel.');
 				continue;
 			}
 			try {
 				$this->accounts->resetAdministratorPassword($password, $this->uid);
 			} catch (InvalidField $error) {
-				$say = $error->getMessage() . ' Try again, or enter an empty line to cancel.';
+				$say = $t->message($error->getMessage()) . ' ' . $t->t('Try again, or enter an empty line to cancel.');
 				continue;
 			} catch (Throwable) {
-				return 'The administrator password could not be set. The configuration and the system accounts are unchanged.';
+				return $t->t('The administrator password could not be set. The configuration and the system accounts are unchanged.');
 			}
-			return 'The administrator password is set. Sign in to the WebUI as "' . $this->name() . '".' . ($first ? $this->start() : '');
+			return $t->t('The administrator password is set. Sign in to the WebUI as "{name}".', ['name' => $this->name()]) . ($first ? $this->start() : '');
 		}
-		return 'Too many attempts. The administrator password is unchanged.';
+		return $t->t('Too many attempts. The administrator password is unchanged.');
 	}
 
 	private function start(): string {
@@ -99,7 +102,7 @@ final readonly class AdministratorPasswordScreen {
 		} catch (Throwable) {
 			$started = false;
 		}
-		return $started ? '' : ' The WebUI did not start; use Restart WebUI (11).';
+		return $started ? '' : ' ' . $this->text->t('The WebUI did not start; use Restart WebUI (11).');
 	}
 
 	private function name(): string {

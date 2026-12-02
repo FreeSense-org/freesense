@@ -5,7 +5,7 @@ import {applyChanges} from '../shared/apply-changes.js';
 import {registerForm} from '../shared/commands.js';
 import {message as t} from '../shared/language.js';
 import {editorDialog, listToolbar, rowCommand} from '../shared/settings-form.js';
-import {badge, button, control, countLabel, el, emptyState, errorOutput, formActions, hint, iconButton, inputGroup, labeled, pager, panel,
+import {addButton, badge, button, control, countLabel, el, emptyState, errorOutput, formActions, hint, iconButton, inputGroup, labeled, pager, panel,
 	rowActions, tableWrap} from '../shared/ui.js';
 
 const PAGE = '/firewall/schedules';
@@ -167,7 +167,7 @@ function builder(start, changed) {
 	};
 	const buttons = el('div');
 	buttons.dataset.scheduleButtons = '';
-	buttons.append(button(t('Clear selection'), clear), button(t('Add time'), add));
+	buttons.append(button(t('Clear selection'), clear), addButton(t('Add time'), add));
 	right.append(summary, problem, buttons);
 	box.append(left, right);
 	// Enter in the range description adds the range; it must not save the whole schedule.
@@ -283,7 +283,7 @@ export async function render(ctx) {
 	const filters = el('div');
 	labeled(filters, t('Search schedules'), search);
 	const count = countLabel(t('schedule'), t('schedules'));
-	const bar = listToolbar(...(writable ? [button(t('Add schedule'), () => open(null), '')] : []));
+	const bar = listToolbar(...(writable ? [addButton(t('Add schedule'), () => open(null))] : []));
 	bar.prepend(filters.firstElementChild, count);
 	const results = el('div');
 	const zone = hint(t('Times are in the time zone {zone}. Appliance time now: {time}.', {zone: draft.timezone, time: draft.now}));

@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 import {style, button, el} from '../shared/ui.js';
 import {settingsForm} from '../shared/settings-form.js';
+import {message as translated} from '../shared/language.js';
 
 const operation = 'runTestPort';
 
@@ -31,16 +32,16 @@ export async function testPortPage(content, api, signal) {
 				: result.timed_out ? 'The connection attempt timed out.'
 				: content.querySelector('[data-computed=showtext]').checked
 					? 'No output received, or connection failed. Try with "Show remote text" unchecked first.' : 'Connection failed.';
-			output.replaceChildren(el('h2', 'Test Port results'), el('p', text));
-			if (result.oversized) output.append(el('p', 'The server sent more text than can be shown.'));
+			output.replaceChildren(el('h2', translated('Test Port results')), el('p', text));
+			if (result.oversized) output.append(el('p', translated('The server sent more text than can be shown.')));
 			if (result.output) {
 				const pre = el('pre', result.output);
-				output.append(pre, button('Copy', () => navigator.clipboard?.writeText(result.output)));
+				output.append(pre, button(translated('Copy'), () => navigator.clipboard?.writeText(result.output)));
 			}
 		}});
 	const note = el(
 		'p',
-		'Tests whether a host accepts TCP connections on a port. UDP cannot be tested this way, because there is no reliable way to tell whether a UDP port accepts connections. Showing the remote text takes 10 seconds or more.');
+		translated('Tests whether a host accepts TCP connections on a port. UDP cannot be tested this way, because there is no reliable way to tell whether a UDP port accepts connections. Showing the remote text takes 10 seconds or more.'));
 	style(note, 'quiet');
 	const family = content.querySelector('[name=family]'), source = content.querySelector('[name=source]');
 	const updateSources = () => {

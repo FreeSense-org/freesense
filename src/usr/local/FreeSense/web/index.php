@@ -27,7 +27,9 @@ try {
 	$response = $router->dispatch($_SERVER);
 } catch (FormError $error) {
 	$response = $error->response();
-} catch (Throwable) {
+} catch (Throwable $error) {
+	// The caller learns nothing; the system log gets the type and place, never the message, which could echo input.
+	syslog(LOG_ERR, 'WebUI request failed: ' . get_class($error) . ' at ' . $error->getFile() . ':' . $error->getLine());
 	$response = ManagementResponse::error(503, 'unavailable', 'The management service is unavailable.');
 }
 $response->send(isset($router) ? $router->socketOrigin() : null);

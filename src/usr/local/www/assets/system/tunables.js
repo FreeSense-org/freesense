@@ -4,8 +4,9 @@
 // an explicit Apply, which sets and verifies the kernel values. Every control comes from shared/ui.js roles.
 import {registerForm} from '../shared/commands.js';
 import {settingsForm} from '../shared/settings-form.js';
-import {asIconButton, button, emptyState, el, errorOutput, hint, iconButton, labeled, modal, rowActions, style, toolbar as uiToolbar, toolbarFill, formCancel} from '../shared/ui.js';
+import {addButton, asIconButton, button, emptyState, el, errorOutput, hint, iconButton, labeled, modal, rowActions, style, toolbar as uiToolbar, toolbarFill, formCancel} from '../shared/ui.js';
 import {table} from '../shared/page-parts.js';
+import {message as translated} from '../shared/language.js';
 
 const pageSize = 25;
 let serial = 0;
@@ -14,9 +15,9 @@ const field = (root, name) => root.querySelector('[name="' + name + '"], [data-c
 
 function deleteForm(row, state, descriptor, api, signal, refresh) {
 	const form = el('form');
-	const submit = el('button', 'Delete');
+	const submit = el('button', translated('Delete'));
 	submit.type = 'submit';
-	submit.setAttribute('aria-label', 'Delete ' + row.name);
+	submit.setAttribute('aria-label', translated('Delete ') + row.name);
 	asIconButton(submit, 'delete', 'danger');
 	form.append(submit, errorOutput());
 	registerForm(form, {descriptor, signal, computed: {revision: () => state.revision, id: () => row.id},
@@ -50,8 +51,8 @@ function openEditor(content, row, state, operation, descriptor, api, signal, ref
 		id.closest('[data-field]').hidden = true;
 	}
 	if (row && !custom) field(form, 'tunable').readOnly = true;
-	field(form, 'tunable').closest('[data-field]').after(hint('A kernel setting such as net.inet.tcp.blackhole. Letters, digits, ".", "-", "_" and "%".'));
-	field(form, 'value').closest('[data-field]').after(hint('Letters, digits, "-", "_", "%" and "/". Use "default" for the built-in value.'));
+	field(form, 'tunable').closest('[data-field]').after(hint(translated('A kernel setting such as net.inet.tcp.blackhole. Letters, digits, ".", "-", "_" and "%".')));
+	field(form, 'value').closest('[data-field]').after(hint(translated('Letters, digits, "-", "_", "%" and "/". Use "default" for the built-in value.')));
 	// The acknowledgement only appears when the server says the setting is sensitive.
 	const acknowledge = field(form, 'acknowledge').closest('[data-field]');
 	const message = form.querySelector('[data-error-for="acknowledge"]');
@@ -64,13 +65,13 @@ function openEditor(content, row, state, operation, descriptor, api, signal, ref
 function listing(content, state, operations, api, signal, table, refresh) {
 	const write = Boolean(operations.createSystemTunable);
 	const toolbar = uiToolbar();
-	const search = labeled(toolbar, 'Search tunables', el('input'));
+	const search = labeled(toolbar, translated('Search tunables'), el('input'));
 	search.type = 'search';
-	search.placeholder = 'Search tunables…';
-	const filter = labeled(toolbar, 'Show', el('select'));
+	search.placeholder = translated('Search tunables…');
+	const filter = labeled(toolbar, translated('Show'), el('select'));
 	for (const [value, label] of [['', 'All'], ['custom', 'Custom'], ['default', 'Default']]) filter.add(new Option(label, value));
 	if (write) {
-		const add = button('Add tunable', () => openEditor(content, null, state, 'createSystemTunable', operations.createSystemTunable, api, signal, refresh), '');
+		const add = addButton(translated('Add tunable'), () => openEditor(content, null, state, 'createSystemTunable', operations.createSystemTunable, api, signal, refresh), '');
 		toolbar.append(toolbarFill(), add);
 	}
 	const results = el('div');
@@ -90,25 +91,25 @@ function listing(content, state, operations, api, signal, table, refresh) {
 			const value = el('div');
 			value.append(row.state === 'custom' && row.usesDefault ? '(default value)' : row.value);
 			if (row.running !== null && row.running !== row.value && !(row.usesDefault && row.state === 'custom' && row.running === row.defaultValue)) {
-				value.append(hint('Running value: ' + row.running));
+				value.append(hint(translated('Running value: ') + row.running));
 			}
 			const cells = [name, value, row.state === 'custom' ? 'Custom' : 'Default'];
 			const actions = rowActions();
 			if (write && operations.editSystemTunable) {
 				const edit = iconButton('edit', 'Edit', () => openEditor(content, row, state, 'editSystemTunable', operations.editSystemTunable, api, signal, refresh));
-				edit.setAttribute('aria-label', 'Edit ' + row.name);
+				edit.setAttribute('aria-label', translated('Edit ') + row.name);
 				actions.append(edit);
 			}
 			if (row.state === 'custom' && operations.removeSystemTunable) actions.append(deleteForm(row, state, operations.removeSystemTunable, api, signal, refresh));
 			cells.push(actions);
 			return cells;
 		});
-		results.replaceChildren(shown.length ? table(['Tunable', 'Value', 'State', 'Actions'], shown, {sortable: [0, 2]}) : emptyState('No matching tunables.'));
+		results.replaceChildren(shown.length ? table(['Tunable', 'Value', 'State', 'Actions'], shown, {sortable: [0, 2]}) : emptyState(translated('No matching tunables.')));
 		const last = Math.ceil(rows.length / pageSize);
 		pager.replaceChildren();
 		if (last > 1) {
-			const previous = button('Previous', () => { page -= 1; display(); });
-			const next = button('Next', () => { page += 1; display(); });
+			const previous = button(translated('Previous'), () => { page -= 1; display(); });
+			const next = button(translated('Next'), () => { page += 1; display(); });
 			previous.disabled = page === 0;
 			next.disabled = page >= last - 1;
 			pager.append(previous, el('span', ' Page ' + (page + 1) + ' of ' + last + ' (' + rows.length + ' tunables) '), next);
@@ -128,20 +129,20 @@ async function tunablesPage(content, api, signal, table, refresh) {
 	}
 	if (state.failures.length) {
 		const failed = el('section');
-		failed.append(el('h2', 'The kernel refused these values'));
+		failed.append(el('h2', translated('The kernel refused these values')));
 		for (const failure of state.failures) failed.append(el('p', failure.name + ': ' + failure.message));
 		content.append(failed);
 	}
 	if (state.pending) {
-		content.append(style(el('p', 'The firewall tunables have changed. The changes must be applied for them to take effect.'), 'notice'));
+		content.append(style(el('p', translated('The firewall tunables have changed. The changes must be applied for them to take effect.')), 'notice'));
 		if (operations.applySystemTunables) {
 			settingsForm(content, {operation: 'applySystemTunables', descriptor: operations.applySystemTunables, values: {revision: state.revision},
 				title: 'Apply changes', submit: 'Apply Changes', api, signal, saved: receipt => refresh(receipt.message)});
 		}
 	}
-	if (!state.kernelAvailable) content.append(hint('The running kernel values could not be read.'));
+	if (!state.kernelAvailable) content.append(hint(translated('The running kernel values could not be read.')));
 	listing(content, state, operations, api, signal, table, refresh);
-	content.append(hint('These options are intended for advanced users. Saved changes take effect after Apply.'));
+	content.append(hint(translated('These options are intended for advanced users. Saved changes take effect after Apply.')));
 }
 
 export async function render(ctx) {

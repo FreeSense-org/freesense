@@ -104,6 +104,9 @@ $webui = new ListenerEndpoint('192.0.2.1', 443, '192.0.2.0/24', str_repeat('a', 
 $text = HttpsConfiguration::render($webui, $cert, '/var/run/freesense-management');
 ok(substr_count($text, 'proxy_max_temp_file_size 0;') === 2 && substr_count($text, 'proxy_buffering off;') >= 2,
 	'WebUI responses never spool to a temp file the worker cannot write');
+// A request body over nginx's memory buffer is spooled: the www workers cannot enter the root-only control folder.
+ok(str_contains($text, 'client_body_temp_path /var/run/freesense-management/http-body;') && !preg_match('/_temp_path \S+\/control\//', $text),
+	'Larger request bodies are spooled where the worker can reach');
 ok(substr_count($text, 'proxy_pass http://127.0.0.1:' . WebUiBackend::PORT . ';') === 2 && str_contains($text, 'location = ' . WebUiBackend::LOGIN_PATH . ' {')
 	&& str_contains($text, 'allow 192.0.2.0/24;') && str_contains($text, 'deny all;') && str_contains($text, 'listen 192.0.2.1:443 ssl;')
 	&& str_contains($text, '"https://192.0.2.1" "http://127.0.0.1:' . WebUiBackend::PORT . '";')

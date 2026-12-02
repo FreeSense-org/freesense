@@ -5,6 +5,8 @@ namespace FreeSense\Firewall\Automatic;
 
 use DOMDocument;
 use DOMXPath;
+use FreeSense\Fleet\NodeCallback;
+use FreeSense\Fleet\NodeNetworkListener;
 use FreeSense\Firewall\Activation\PolicyPreview;
 use FreeSense\Network\Interfaces\InterfaceBinding;
 use FreeSense\System\RestApi\RestApiListeners;
@@ -47,6 +49,10 @@ final readonly class ApiListenerPermits {
 					'sources' => $listener->networks() ?: $settings->networks];
 			}
 		}
+		$callback = $ipv6 ? \FreeSense\Fleet\NodeCallback::fromDocument($doc) : null;
+		if ($callback !== null) $targets[] = $callback->permit();
+		$network = NodeNetworkListener::fromDocument($doc);
+		if ($network !== null) $targets[] = $network->permit();
 		return $targets === [] ? null : self::fromInput($targets);
 	}
 
@@ -82,12 +88,21 @@ final readonly class ApiListenerPermits {
 
 	public static function fromInput(mixed $input): self {
 		$invalid = static fn(): InvalidArgumentException => new InvalidArgumentException('Invalid REST API listener permits.');
-		if (!is_array($input) || $input === [] || !array_is_list($input) || count($input) > RestApiListeners::MAX + 1) {
+		if (!is_array($input) || $input === [] || !array_is_list($input) || count($input) > RestApiListeners::MAX + 3) {
 			throw $invalid();
 		}
+		$special = [];
 		foreach ($input as $target) {
+			$id = is_array($target) ? ($target['id'] ?? null) : null;
+			if (in_array($id,[NodeCallback::ID,'fleet-direct','fleet-tailscale'],true)) {
+				$key = $id === NodeCallback::ID ? 'overlay' : 'network';
+				if (isset($special[$key])) throw $invalid();
+				$special[$key] = true;
+				if ($key === 'overlay') NodeCallback::requireExactPermit($target);
+				else NodeNetworkListener::requireExactPermit($target);
+			}
 			if (!is_array($target) || array_keys($target) !== ['id', 'device', 'port', 'to', 'sources'] || !is_string($target['id'])
-				|| preg_match('/\A[0-9a-f]{8}\z/', $target['id']) !== 1 || !is_string($target['device']) || preg_match(self::NAME, $target['device']) !== 1
+				|| (!in_array($id,[NodeCallback::ID,'fleet-direct','fleet-tailscale'],true) && preg_match('/\A[0-9a-f]{8}\z/', $target['id']) !== 1) || !is_string($target['device']) || preg_match(self::NAME, $target['device']) !== 1
 				|| !is_int($target['port']) || $target['port'] < 1 || $target['port'] > 65535 || !is_array($target['to']) || $target['to'] === []
 				|| array_diff(array_keys($target['to']), ['inet', 'inet6']) !== [] || !is_array($target['sources']) || !array_is_list($target['sources'])
 				|| count($target['sources']) > RestApiNetworks::MAX_ENTRIES) {
@@ -102,6 +117,7 @@ final readonly class ApiListenerPermits {
 				throw $invalid();
 			}
 		}
+		if (count($input) > RestApiListeners::MAX + 1 + count($special)) throw $invalid();
 		return new self($input);
 	}
 

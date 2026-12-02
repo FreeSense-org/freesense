@@ -1,9 +1,10 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
-import {registerForm} from './commands.js';
+import {registerForm, runRegisteredForm} from './commands.js';
 import {message as translated} from './language.js';
 import {buildField, fieldType} from './field-types.js';
+import {icon} from './icons.js';
 import {asIconButton, button, formCancel, modal, rowActions, toolbar, toolbarFill, cardFooter, certificatePicker, choices, control, el, errorOutput, fieldset, fieldHelp, helpNote, hint, iconButton, inputGroup,
-	labeled, multiselect, panel, repeater, repeatRow, style, tab, tabs} from './ui.js';
+	labeled, multiselect, pageStatus, panel, rememberPanel, repeater, repeatRow, statusPill, style, tab, tabs, toSwitch} from './ui.js';
 
 // Optional Packages build their pages from this module (AGENTS.md: packages reuse System modules). The form primitives live in
 // ui.js, which owns the look; they stay importable from here so a package page never depends on how the System splits its files.
@@ -180,13 +181,17 @@ function localized(spec) {
 
 // Core and Optional operations share field collection, transport, error display and authorization descriptors.
 // `textareas`: names of string fields edited as multi-line text (keys, custom options).
+// Boolean fields are switches (ui.labeled). In a page (not a dialog) a titled section is a collapsible panel, open unless it says
+// `disclosure: true` without `open`; its state is remembered per page.
+// `saveWhenChanged`: the save bar shows only while the entries differ from what was loaded.
+// Returns {form, changed()}.
 export function settingsForm(target, {operation, descriptor, values, title, submit, api, signal, saved, advanced, fieldEditors, sections = [],
-	alwaysSubmit = [], accordion, textareas = [], danger = false, collapse = false, hidden = {}}) {
+	alwaysSubmit = [], accordion, textareas = [], danger = false, collapse = false, hidden = {}, saveWhenChanged = false}) {
 	const section = el('section');
 	section.append(el('h2', title));
 	const form = el('form');
 	if (descriptor.maxUploadBytes !== undefined) {
-		form.append(hint('Combined limit across all file fields is ' + capacity(descriptor.maxUploadBytes) + '.'));
+		form.append(hint(translated('Combined limit across all file fields is ') + capacity(descriptor.maxUploadBytes) + '.'));
 	}
 	const computed = {};
 	const included = {};
@@ -196,24 +201,19 @@ export function settingsForm(target, {operation, descriptor, values, title, subm
 	// `collapse` asks for the page-design default: every section collapsible, the first one open.
 	const automatic = collapse === true && Boolean(accordion);
 	const panelsMade = [];
+	const inDialog = Boolean(target.closest?.('dialog'));
 	for (const [position, described] of sections.entries()) {
 		// With `accordion` a section that does not say otherwise is collapsible, the first one open (page design: more than
-		// three panels, or more than two screens).
-		const spec = automatic ? {...described, disclosure: true, open: described.open ?? position === 0} : described;
-		const container = panel(spec.title, spec.disclosure, {icon: spec.icon, description: spec.description, help: spec.help});
+		// three panels, or more than two screens). Without it, a page section is collapsible and open.
+		const implicit = !inDialog && described.disclosure === undefined && described.title !== undefined;
+		const spec = automatic ? {...described, disclosure: true, open: described.open ?? position === 0}
+			: implicit ? {...described, disclosure: true, open: described.open ?? true} : described;
+		const container = panel(spec.title, spec.disclosure, {icon: spec.icon, description: spec.description, help: spec.help, note: spec.note});
 		container.dataset.settingsSection = '';
 		panelsMade.push(container);
 		if (spec.disclosure) container.open = spec.open === true;
-		if (spec.disclosure && accordion) {
-			// Remembered open state per page (the page-design accordion rule); an error still forces the panel open (showErrors).
-			const slot = 'fs-accordion:' + accordion;
-			let saved = {};
-			try { saved = JSON.parse(localStorage.getItem(slot) ?? '{}') ?? {}; } catch { saved = {}; }
-			if (typeof saved[spec.title] === 'boolean') container.open = saved[spec.title];
-			container.addEventListener('toggle', () => {
-				try { localStorage.setItem(slot, JSON.stringify({...JSON.parse(localStorage.getItem(slot) ?? '{}'), [spec.title]: container.open})); } catch { /* storage unavailable */ }
-			});
-		}
+		// Remembered open state per page (the page-design accordion rule); an error still forces the panel open (showErrors).
+		if (spec.disclosure) rememberPanel(container, accordion ?? 'page:' + location.pathname, spec.title, spec.open === true);
 		const conditional = spec.alwaysVisible ? el('div') : container;
 		if (conditional !== container) conditional.dataset.settingsSection = '';
 		if (spec.visibleWhen) refreshers.push(() => { conditional.hidden = !controls.get(spec.visibleWhen)?.checked; });
@@ -266,10 +266,48 @@ export function settingsForm(target, {operation, descriptor, values, title, subm
 		const parent = grouped ? group : sectionGroup?.content ?? loose ?? form;
 		if (grouped && !details.parentNode) form.append(details);
 		let content = parent;
-		if (spec.required === false && !alwaysSubmit.includes(name)) {
-			const include = el('input');
+		const customEditor = fieldEditors?.byName?.[name] ?? fieldEditors?.[spec.type];
+		const addon = customEditor || spec.type === 'list' || spec.type === 'record' ? undefined : fieldType(spec);
+		const built = addon && buildField(addon, spec, values[name], {
+			name, errorId, options: descriptor.suggestions?.[name] ?? choiceLabels?.[name],
+			report(message) { const output = document.getElementById(errorId); if (output) output.textContent = message; }
+		});
+		// An optional field with one simple control is ONE row: label, then the Include switch and the control on one line (the
+		// control is disabled until the switch is on). Lists, files, text areas and composite controls keep a switch row of their own.
+		const inline = !customEditor && !built?.composite && !['list', 'record', 'file'].includes(spec.type) && !textareas.includes(name);
+		let inlineSwitch = null;
+		if (spec.required === false && !alwaysSubmit.includes(name) && inline) {
+			const include = toSwitch(el('input'));
 			include.type = 'checkbox'; include.checked = !spec.sensitive && Object.hasOwn(values, name);
-			labeled(parent, 'Include ' + (spec.label ?? name), include);
+			include.setAttribute('aria-label', translated('Include ') + (spec.label ?? name));
+			inlineSwitch = include;
+			const conditions = (descriptor.checks ?? []).filter(check => check.field === name);
+			const matches = check => {
+				const other = controls.get(check.other);
+				if (!other || other.matches(':disabled')) return false;
+				const value = computed[check.other] ? computed[check.other]() : other.value;
+				return value === check.equals;
+			};
+			let was = false;
+			const sync = () => {
+				const control = controls.get(name);
+				if (!control) return;
+				const forbidden = conditions.some(check => check.kind === 'forbiddenWhen' && matches(check));
+				const required = conditions.some(check => check.kind === 'forbiddenWhen')
+					&& conditions.some(check => check.kind === 'requiredWhen' && matches(check));
+				include.hidden = forbidden || required;
+				const row = control.closest('[data-field]');
+				// Only a change of this condition touches the row: other rules (showWhen) hide rows too.
+				if (row && forbidden !== was) { row.hidden = forbidden; was = forbidden; }
+				control.disabled = forbidden || (!required && !include.checked);
+				if (spec.sensitive && control.disabled) control.value = '';
+			};
+			refreshers.push(sync);
+			included[name] = () => !controls.get(name)?.disabled && (!grouped || !replace || replace.checked);
+		} else if (spec.required === false && !alwaysSubmit.includes(name)) {
+			const include = toSwitch(el('input'));
+			include.type = 'checkbox'; include.checked = !spec.sensitive && Object.hasOwn(values, name);
+			labeled(parent, translated('Include ') + (spec.label ?? name), include);
 			const optional = el('fieldset');
 			const conditions = (descriptor.checks ?? []).filter(check => check.field === name);
 			const matches = check => {
@@ -292,12 +330,6 @@ export function settingsForm(target, {operation, descriptor, values, title, subm
 			parent.append(optional);
 			content = optional;
 		}
-		const customEditor = fieldEditors?.byName?.[name] ?? fieldEditors?.[spec.type];
-		const addon = customEditor || spec.type === 'list' || spec.type === 'record' ? undefined : fieldType(spec);
-		const built = addon && buildField(addon, spec, values[name], {
-			name, errorId, options: descriptor.suggestions?.[name] ?? choiceLabels?.[name],
-			report(message) { const output = document.getElementById(errorId); if (output) output.textContent = message; }
-		});
 		if (built?.composite) {
 			computed[name] = built.read;
 			built.inputs[0].dataset.computed = name;
@@ -368,6 +400,12 @@ export function settingsForm(target, {operation, descriptor, values, title, subm
 			controls.set(name, input);
 			input.setAttribute('aria-describedby', errorId);
 			labeled(content, spec.label ?? (name === 'file' ? 'File' : name), input);
+			if (inlineSwitch) {
+				const line = el('div');
+				line.dataset.inlineControls = '';
+				input.before(line);
+				line.append(inlineSwitch, input);
+			}
 			if (spec.required !== false && spec.type !== 'boolean' && !spec.sensitive && spec.minBytes !== 0) input.closest('[data-field]').dataset.required = '';
 			if (spec.type === 'file' && spec.maxBytes) {
 				const limit = spec.multiple ? 'Up to ' + spec.maxFiles + ' files, ' + capacity(spec.maxBytes) + ' each, ' +
@@ -381,7 +419,7 @@ export function settingsForm(target, {operation, descriptor, values, title, subm
 		const output = errorOutput(name);
 		output.id = errorId;
 		const row = controls.get(name)?.closest('[data-field]');
-		if (row && spec.help) fieldHelp(row, spec.help, spec.label ?? name);
+		if (row && spec.help && row.dataset.switch === undefined) fieldHelp(row, spec.help, spec.label ?? name);
 		(row && content.contains(row) ? row : (sectionGroup?.content ?? loose ?? form)).append(output);
 	}
 	const refresh = () => { for (const sync of refreshers) sync(); };
@@ -398,6 +436,16 @@ export function settingsForm(target, {operation, descriptor, values, title, subm
 	form.append(bar);
 	section.append(form);
 	target.append(section);
+	// What the person has entered, as text. The order of repeated rows counts; a list's own filter box does not.
+	const entered = () => JSON.stringify([...form.elements].filter(item => !['submit', 'button', 'search', 'fieldset'].includes(item.type))
+		.map(item => ['checkbox', 'radio'].includes(item.type) ? item.checked : item.value));
+	let loaded = null;
+	const changed = () => loaded !== null && entered() !== loaded;
+	if (saveWhenChanged) {
+		bar.hidden = true;
+		const update = () => queueMicrotask(() => { bar.hidden = !changed(); });
+		for (const type of ['input', 'change', 'click']) form.addEventListener(type, update);
+	}
 	registerForm(form, {descriptor, computed, included, signal, confirmation(body) {
 		if (!(body instanceof FormData) || !Array.isArray(values.files)) return '';
 		const files = [...body.values()].filter(file => file instanceof File && values.files.includes(file.name));
@@ -406,6 +454,9 @@ export function settingsForm(target, {operation, descriptor, values, title, subm
 		const receipt = await api.request(descriptor.path, {method: descriptor.method, command: operation, body, signal});
 		if (!signal.aborted) await saved(receipt);
 	}});
+	// The shared dropdowns and field types have settled their first values by now.
+	loaded = entered();
+	return {form, changed};
 }
 
 // ---- Lists with one editor per record (page design "Lists") -------------------------------------------------------------
@@ -430,6 +481,36 @@ export function rowCommand({icon, label, command, descriptor, values, confirmati
 		}});
 	if (disabled) submit.disabled = true;
 	return form;
+}
+
+/**
+ * The header Enable/Disable action and status pill of a page whose settings form (`form`, from settingsForm) holds the on/off
+ * field `field`. The button sends exactly what Save sends, with only that field flipped from its saved state, through the form's
+ * own command: staged pages stay staged, an Apply step stays an Apply step, and the server's refusal is shown in a toast and on
+ * the field. Unsaved changes in the form travel with it, after a question. Disabling asks first unless `staged` (the change
+ * only takes effect at Apply Changes).
+ * name: what the pill calls the service ("DNS Resolver: Running"); short: the button ("Enable DNS Resolver").
+ * installed, running, pending: the page's real state; running null means the page cannot tell.
+ */
+export function serviceToggle(signal, {form, changed = () => false, field = 'enable', name, short = name, enabled, installed = true, running = null,
+	pending = false, staged = false}) {
+	const words = {name: translated(name)};
+	const state = !installed ? ['Not installed', 'warn']
+		: running === true ? (enabled ? ['Running', 'pass'] : ['Disabled, still running', 'warn'])
+		: !enabled ? ['Disabled', 'neutral']
+		: running === false ? (pending ? ['Enabled, not applied', 'warn'] : ['Not running', 'warn']) : ['Enabled', 'pass'];
+	const pill = statusPill(translated('{name}: ' + state[0], words), state[1]);
+	const label = translated(enabled ? 'Disable {name}' : 'Enable {name}', {name: translated(short)});
+	const action = style(el('button', label), 'button');
+	action.type = 'button';
+	action.prepend(icon('power'), ' ');
+	action.addEventListener('click', () => runRegisteredForm(form, {
+		reason: true,
+		change: values => { values[field] = !enabled; },
+		confirm: () => changed() ? translated('The unsaved changes on this page are saved together with this change. Continue?')
+			: enabled && !staged ? translated('Disable {name}?', {name: translated(short)}) : '',
+	}));
+	pageStatus(signal, {status: pill, action});
 }
 
 /** The editor of one record in a wide dialog; `build(body)` puts its settingsForm there. Cancel joins the form's button row. */

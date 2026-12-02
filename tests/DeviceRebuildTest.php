@@ -143,6 +143,7 @@ try {
 	rebuildCheck(preg_grep('#\Adaemon -f /usr/local/sbin/freesense-devices follow .*bridge0#', $kernel->ran) !== [], implode('; ', $kernel->ran));
 	$followers = array_map(static fn(array $argv): string => basename($argv[0]) . ' ' . implode(' ', array_slice($argv, 1)),
 		DeviceActivation::followers($store->document(), ['bridge0']));
+	rebuildCheck($followers[0] === 'freesense-config apply-nics', 'Rebuilt devices reconcile their physical NIC settings.');
 	rebuildCheck(in_array('freesense-static-routes start', $followers, true) && in_array('freesense-ipsec apply', $followers, true), implode('; ', $followers));
 
 	// Virtual IPs on the rebuilt device come back although its MAC address changed with it.

@@ -3,10 +3,10 @@
 // Track Interface (?if=role). Each interface tab: the settings form (accordion panels in the pinned section order), the additional
 // address pools and the static mappings (lists with modal editors), and Apply Changes. Every control comes from shared/ui.js.
 import {registerForm} from '../shared/commands.js';
-import {settingsForm} from '../shared/settings-form.js';
-import {asIconButton, badge, banner, button, el, emptyState, errorOutput, fieldHelp, hint, iconButton, labeled, modal, panel, rowActions,
-	tab, tabs, toolbar, toolbarFill} from '../shared/ui.js';
-import {table} from '../shared/page-parts.js';
+import {serviceToggle, settingsForm} from '../shared/settings-form.js';
+import {addButton, asIconButton, badge, banner, el, emptyState, errorOutput, fieldHelp, hint, iconButton, labeled, modal, panel, rowActions,
+	tab, tabs, toolbar, toolbarFill, formCancel} from '../shared/ui.js';
+import {fitPageTabs, table} from '../shared/page-parts.js';
 import {icon} from '../shared/icons.js';
 import {message as translate} from '../shared/language.js';
 
@@ -46,7 +46,7 @@ export function tabStrip(interfaces, active) {
 		if (row.interface === active) link.setAttribute('aria-current', 'page');
 		strip.append(link);
 	}
-	return strip;
+	return fitPageTabs(strip, 'services-dhcpv6');
 }
 
 export function textArea(label) {
@@ -94,9 +94,9 @@ const policyLabel = {default: 'Track server', enable: 'Enable', disable: 'Disabl
 
 export function deleteForm(label, command, descriptor, body, api, signal, refresh, message) {
 	const form = el('form');
-	const submit = el('button', 'Delete');
+	const submit = el('button', translate('Delete'));
 	submit.type = 'submit';
-	submit.setAttribute('aria-label', 'Delete ' + label);
+	submit.setAttribute('aria-label', translate('Delete ') + label);
 	asIconButton(submit, 'delete', 'danger');
 	form.append(submit, errorOutput());
 	registerForm(form, {descriptor, signal, computed: Object.fromEntries(Object.entries(body).map(([key, value]) => [key, () => value])),
@@ -120,7 +120,7 @@ export function editor(content, {title, operation, descriptor, values, sections,
 	const heading = shell.dialog.querySelector('h2');
 	heading.id = 'dhcpv6-dialog-' + (++serial);
 	shell.labelBy(heading);
-	form.querySelector('[data-form-actions]')?.prepend(button('Cancel', () => shell.close()));
+	formCancel(form, () => shell.close());
 	shell.open();
 }
 
@@ -149,10 +149,10 @@ function pools(content, selected, operations, api, signal, refresh) {
 			hidden: ['interface', 'id'], api, signal, refresh, message: 'Address pool saved. Apply the changes to serve it.'});
 	};
 	if (add) {
-		const bar = toolbar(toolbarFill(), button('Add Address Pool', () => open(null), ''));
+		const bar = toolbar(toolbarFill(), addButton(translate('Add Address Pool'), () => open(null), 'secondary'));
 		box.append(bar);
 	}
-	if (!selected.pools.length) box.append(emptyState('No additional pools on this interface.'));
+	if (!selected.pools.length) box.append(emptyState(translate('No additional pools on this interface.')));
 	else {
 		box.append(table(['Pool Start', 'Pool End', 'Description', 'Actions'], selected.pools.map(row => {
 			const actions = rowActions();
@@ -169,9 +169,9 @@ function pools(content, selected, operations, api, signal, refresh) {
 function mappings(content, selected, operations, api, signal, refresh) {
 	const box = panel('Static Mappings', false, {icon: 'dhcp', description: 'Fixed addresses, delegated prefixes and host names by DUID.'});
 	const bar = toolbar();
-	const search = labeled(bar, 'Search static mappings', el('input'));
+	const search = labeled(bar, translate('Search static mappings'), el('input'));
 	search.type = 'search';
-	search.placeholder = 'Search address, hostname, DUID…';
+	search.placeholder = translate('Search address, hostname, DUID…');
 	bar.append(toolbarFill());
 	const open = (row) => {
 		const command = row ? 'editDhcp6Mapping' : 'createDhcp6Mapping';
@@ -183,7 +183,7 @@ function mappings(content, selected, operations, api, signal, refresh) {
 					: 'An address on ' + (selected.prefix ?? 'this subnet') + ', outside the address pools. Leave blank for a dynamic address.'},
 			hidden: ['interface', 'id'], api, signal, refresh, message: 'Static mapping saved. Apply the changes to serve it.'});
 	};
-	if (operations.createDhcp6Mapping) bar.append(button('Add static mapping', () => open(null), ''));
+	if (operations.createDhcp6Mapping) bar.append(addButton(translate('Add static mapping'), () => open(null), 'secondary'));
 	box.append(bar);
 	const results = el('div');
 	box.append(results);
@@ -228,7 +228,7 @@ export async function render(ctx) {
 	const refresh = message => ctx.reload(message);
 	target.append(tabStrip(state.interfaces, selected?.interface ?? null));
 	if (!selected) {
-		target.append(emptyState('No interface can run the DHCPv6 server yet.',
+		target.append(emptyState(translate('No interface can run the DHCPv6 server yet.'),
 			'It needs an interface with a static IPv6 address or one that tracks another interface.'));
 		return;
 	}
@@ -242,7 +242,7 @@ export async function render(ctx) {
 	}
 	const save = operations.saveDhcp6Interface;
 	if (save) {
-		settingsForm(target, {operation: 'saveDhcp6Interface', descriptor: withListHelp(save), values: {interface: selected.interface, revision: selected.revision,
+		const settings = settingsForm(target, {operation: 'saveDhcp6Interface', descriptor: withListHelp(save), values: {interface: selected.interface, revision: selected.revision,
 			...selected.values, pdPrefixLength: selected.values.pdPrefixLength === null ? '' : String(selected.values.pdPrefixLength),
 			pdDelegatedLength: selected.values.pdDelegatedLength === null ? '' : String(selected.values.pdDelegatedLength),
 			defaultLease: selected.values.defaultLease === null ? '' : String(selected.values.defaultLease),
@@ -250,11 +250,13 @@ export async function render(ctx) {
 			title: 'DHCPv6 Server on ' + selected.label, submit: 'Save', api, signal, sections: interfaceSections, accordion: 'dhcpv6-' + selected.interface,
 			alwaysSubmit: Object.keys(save.fields), fieldEditors: {byName: {customKeaConfig: textArea('JSON Configuration')}},
 			saved: () => refresh('DHCPv6 settings saved. Apply the changes for them to take effect.')});
+		serviceToggle(signal, {...settings, field: 'enabled', name: 'DHCPv6 Server', enabled: selected.values.enabled === true,
+			running: {running: true, stopped: false}[state.service] ?? null, staged: true});
 		const form = target.querySelector('form');
 		hideField(form, 'interface');
 		annotate(form);
 	} else {
-		target.append(hint('Your account can view but not change these settings.'));
+		target.append(hint(translate('Your account can view but not change these settings.')));
 	}
 	pools(target, selected, operations, api, signal, refresh);
 	mappings(target, selected, operations, api, signal, refresh);

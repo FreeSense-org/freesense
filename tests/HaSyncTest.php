@@ -456,6 +456,21 @@ try {
 	$failure = $reject(fn() => $submit($sender, HaSyncForm::Sync, ['revision' => $revision($sender)], $service), 503, null, 'ha_sync_failed');
 	haCheck(str_contains($failure->getMessage(), 'HA node sync') && !str_contains($failure->getMessage(), 'Raw peer text'), 'A missing privilege on the peer is explained.');
 	$transport->refuse = '';
+// A Fleet enrollment's account is the node's own: never sent, and never removed from the receiver.
+(static function (): void {
+	$member = static fn(string $name, string $mark): string => "<user><name>$name</name><managed>$mark</managed><scope>user</scope></user>";
+	$doc = static function (string $users): DOMDocument { $d = new DOMDocument(); $d->loadXML("<freesense><system><user><name>admin</name><uid>0</uid></user>$users</system></freesense>"); return $d; };
+	$payload = \FreeSense\System\Ha\SyncPayload::build($doc($member('fleet-controller', 'fleet-monitor-v1') . '<user><name>bob</name><uid>2000</uid></user>'), ['synchronizeusers'], false);
+	$target = $doc($member('fleet-controller', 'fleet-managed-v1'));
+	$payload->apply($target);
+	$xp = new DOMXPath($target);
+	if (str_contains($payload->json(), 'fleet-') || $xp->evaluate('string(//user[name="fleet-controller"]/managed)') !== 'fleet-managed-v1'
+		|| $xp->query('//user[name="bob"]')->length !== 1) throw new RuntimeException('User synchronization touched a Fleet account.');
+})();
+	// A rejected certificate and an unreachable address are told apart.
+	foreach ([[true, 0, '', 'certificate'], [true, 60, 'Operation timed out', 'unreachable'], [true, 0, 'getaddrinfo failed', 'unreachable'], [false, 0, '', 'unreachable']] as [$checked, $code, $text, $reason]) {
+		if (\FreeSense\System\Ha\StreamHaPeerTransport::connectFailure($checked, $code, $text)->reason !== $reason) throw new RuntimeException('Wrong connection failure: ' . $reason);
+	}
 	$transport->fail = new HaPeerFailure('tls_or_network', 'Could not connect to the other firewall, or its certificate was not accepted.');
 	$reject(fn() => $submit($sender, HaSyncForm::Test, ['revision' => $revision($sender)], $service), 503, null, 'ha_sync_failed');
 	haCheck((new HaSyncStatus($statusFile))->read()['test']['ok'] === false, 'A failed test is recorded.');

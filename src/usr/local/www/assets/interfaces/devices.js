@@ -3,7 +3,7 @@
 // (columns, rows with what uses them, editor values and choices). A saved device is applied at once, as the pinned pages did.
 import {registerForm} from '../shared/commands.js';
 import {multiselectField, settingsForm} from '../shared/settings-form.js';
-import {asIconButton, el, iconLink, labeled, rowActions, showWhen, toolbar, toolbarFill} from '../shared/ui.js';
+import {addLink, pageAdd, asIconButton, el, iconLink, labeled, rowActions, showWhen, toolbar, toolbarFill} from '../shared/ui.js';
 import {table} from '../shared/page-parts.js';
 import {message, serverMessage} from '../shared/language.js';
 
@@ -48,7 +48,7 @@ function selectField(choices) {
 }
 
 function removeButton(ctx, row, state, operation, descriptor) {
-	const form = el('form'), button = el('button', 'Delete');
+	const form = el('form'), button = el('button', message('Delete'));
 	button.type = 'submit';
 	button.disabled = true;
 	button.setAttribute('aria-label', message('Delete') + ' ' + row.name);
@@ -117,9 +117,9 @@ export async function render(ctx) {
 	search.value = new URLSearchParams(location.search).get('q') ?? '';
 	const searchBox = el('div');
 	labeled(searchBox, message('Search'), search);
-	const add = ops['create' + word] ? iconLink('add', message('Add'), page + '/edit') : null;
-	if (add) add.dataset.page = '';
-	target.append(toolbar(searchBox, toolbarFill(), ...(add ? [add] : [])));
+	const bar = toolbar(searchBox, toolbarFill());
+	if (ops['create' + word]) pageAdd(signal, bar, addLink(message('Add'), page + '/edit'));
+	target.append(bar);
 	const rows = state.rows.map(row => {
 		const actions = [];
 		if (ops['edit' + word]) {
@@ -135,10 +135,11 @@ export async function render(ctx) {
 	target.append(grid);
 	const filter = () => {
 		const needle = search.value.toLowerCase();
-		const lines = grid.querySelectorAll('tbody tr');
-		state.rows.forEach((row, index) => {
-			if (lines[index]) lines[index].hidden = ![row.name, ...row.cells].join(' ').toLowerCase().includes(needle);
-		});
+		for (const line of grid.querySelectorAll('tbody tr')) {
+			// Search the device and its data columns; header sorting can change their row order.
+			const values = Array.from(line.cells).slice(0, 1 + state.columns.length);
+			line.hidden = !values.map(cell => cell.textContent).join(' ').toLowerCase().includes(needle);
+		}
 		const url = new URL(location.href);
 		if (needle) url.searchParams.set('q', search.value);
 		else url.searchParams.delete('q');

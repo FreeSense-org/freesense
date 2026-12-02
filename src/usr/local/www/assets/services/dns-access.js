@@ -1,7 +1,8 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
-import {asIconButton, el, errorOutput, style} from '../shared/ui.js';
+import {addLink, pageAdd, asIconButton, el, errorOutput, style} from '../shared/ui.js';
 import {registerForm} from '../shared/commands.js';
 import {settingsForm} from '../shared/settings-form.js';
+import {message as translated} from '../shared/language.js';
 
 const page = '/services/dns/access-lists';
 const apiPath = '/api/v1' + page;
@@ -12,8 +13,8 @@ function link(text,path) {
 }
 
 function remove(row, revision, descriptor, api, signal, navigate) {
-	const form = el('form'), button = el('button','Delete');
-	button.type = 'submit'; button.disabled = true; button.setAttribute('aria-label','Delete ' + row.name);
+	const form = el('form'), button = el('button',translated('Delete'));
+	button.type = 'submit'; button.disabled = true; button.setAttribute('aria-label',translated('Delete ') + row.name);
 	asIconButton(button,'delete','danger');
 	form.append(button,errorOutput());
 	registerForm(form,{descriptor,signal,computed:{revision:()=>revision,id:()=>row.id},confirmation:()=>'Delete access list ' + row.name + '?',
@@ -30,9 +31,9 @@ export async function dnsAccessPage(content, api, signal, listing, permissions, 
 	if (signal.aborted) return;
 	const ops = registry.operations;
 	if (listing) {
-		content.append(el('h2','Access Lists to Control Access to the DNS Resolver'));
-		if (ops.createDnsAccessList) content.append(link('Add access list',page+'/edit'));
-		if (!data.rows.length) content.append(el('p','No access lists yet.'));
+		content.append(el('h2',translated('Access Lists to Control Access to the DNS Resolver')));
+		if (ops.createDnsAccessList) pageAdd(signal, content, addLink('Add access list', page + '/edit'));
+		if (!data.rows.length) content.append(el('p',translated('No access lists yet.')));
 		else content.append(table(['Access List Name','Action','Description','Actions'],data.rows.map(row=>{
 			const actions = el('div'); style(actions, 'actions');
 			actions.append(link((ops.editDnsAccessList?'Edit ':'View ')+row.name,page+'/edit/'+row.id));
@@ -53,7 +54,7 @@ export async function dnsAccessPage(content, api, signal, listing, permissions, 
 	content.append(
 		el(
 		'p',
-		'The most specific network wins. Deny drops queries. Refuse sends REFUSED. The Nonlocal actions admit local data only. Allow Snoop also permits nonrecursive cache queries.'));
+		translated('The most specific network wins. Deny drops queries. Refuse sends REFUSED. The Nonlocal actions admit local data only. Allow Snoop also permits nonrecursive cache queries.')));
 	settingsForm(content,{operation,descriptor:ops[operation],values:{action:'allow',description:'',networks:[{network:'',description:''}],...row,revision:data.revision},
 		title:row?'Edit Access List':'New Access List',submit:'Save',api,signal,saved:()=>navigate(page,'Access list saved. Apply changes to update the resolver.')});
 	const id = content.querySelector('input[name=id]'); if (id) { id.type = 'hidden'; id.closest('[data-field]').hidden = true; }

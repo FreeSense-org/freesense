@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 import {applyChanges} from '../shared/apply-changes.js';
-import {button, emptyState, iconButton, rowActions} from '../shared/ui.js';
+import {addButton, emptyState, iconButton, rowActions} from '../shared/ui.js';
 import {editorDialog, listToolbar, rowCommand, settingsForm} from '../shared/settings-form.js';
 import {message as t} from '../shared/language.js';
 
@@ -31,9 +31,9 @@ export async function aliasPage({signal, edit, selected, proposed, ports, listin
 			done: () => refresh(title + ' removed.')}));
 		return box;
 	};
-	if (save) content.append(listToolbar(button(t('Add alias'), () => open(''), '')));
+	if (save) content.append(listToolbar(addButton(t('Add alias'), () => open(''))));
 	if (listing) content.append(draft.aliases.length ? table(['Alias', 'Members in order', 'Actions'],
-		draft.aliases.map(alias => [alias.name, alias.members.join(', '), actions(alias)])) : emptyState('No ' + title.toLowerCase() + 'es are configured.'));
+		draft.aliases.map(alias => [alias.name, alias.members.join(', '), actions(alias)])) : emptyState(t('No ') + title.toLowerCase() + 'es are configured.'));
 
 	// `prefill` comes from another page (DNS lookup): the members to offer for an alias.
 	function open(value, prefill = null) {

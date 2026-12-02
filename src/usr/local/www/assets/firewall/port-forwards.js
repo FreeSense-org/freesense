@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 import {applyChanges} from '../shared/apply-changes.js';
-import {button, el, hint, iconButton, rowActions} from '../shared/ui.js';
+import {addButton, button, el, hint, iconButton, rowActions} from '../shared/ui.js';
 import {editorDialog, listToolbar, rowCommand, settingsForm} from '../shared/settings-form.js';
 import {message as t} from '../shared/language.js';
 import {PORT_PROTOCOLS, PROTOCOL_LABELS, addressSuggestions, commonFilters, familyLabel, hideField, listCommand, natList, range, showFields,
@@ -83,9 +83,9 @@ export async function portForwardPage(content, api, signal, permissions, selecte
 	};
 
 	const add = [];
-	if (ops.createPortForward) add.push(button(t('Add forward'), () => open(''), ''), button(t('Add to the top'), () => open('', null, true)));
+	if (ops.createPortForward) add.push(addButton(t('Add forward'), () => open('')), addButton(t('Add to the top'), () => open('', null, true), 'secondary'));
 	if (!readable && ops.editPortForward) add.push(button(t('Edit by ID'), () => open('known')));
-	if (ops.createForwardSeparator) add.push(button(t('Add separator'), () => separator(null)));
+	if (ops.createForwardSeparator) add.push(addButton(t('Add separator'), () => separator(null), 'secondary'));
 	if (add.length) content.append(listToolbar(...add));
 	if (readable) {
 		content.append(el('h2', t('Saved port forwards')));

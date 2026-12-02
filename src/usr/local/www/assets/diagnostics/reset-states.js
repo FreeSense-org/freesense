@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 import {actionLink, el, errorOutput, formActions, hint, labeled, panel} from '../shared/ui.js';
 import {registerForm} from '../shared/commands.js';
+import {message as translated} from '../shared/language.js';
 
 const operation = 'resetStates';
 const choose = 'Please select at least one reset option';
@@ -10,7 +11,7 @@ function option(box, name, title, detail) {
 	input.type = 'checkbox';
 	input.dataset.computed = name;
 	input.setAttribute('aria-describedby', 'reset-' + name + '-detail');
-	labeled(box, title, input);
+	labeled(box, title, input, {pick: true});
 	const text = hint(detail);
 	text.id = 'reset-' + name + '-detail';
 	input.closest('[data-field]').append(text);
@@ -22,7 +23,7 @@ export async function resetStatesPage(content, api, signal, announce) {
 	if (signal.aborted || !operations[operation]) return;
 	const descriptor = operations[operation];
 	const form = el('form');
-	form.setAttribute('aria-label', 'Reset states');
+	form.setAttribute('aria-label', translated('Reset states'));
 	const box = panel('Reset firewall states', false, {icon: 'refresh', help:
 		'The firewall normally keeps its state tables when rules change. A reset is only needed after larger rule or NAT changes, for example when connections with protocol mappings (PPTP, IPv6) are still open.'});
 	const states = {box: option(box, 'statetable', 'Firewall state table',
@@ -31,9 +32,9 @@ export async function resetStatesPage(content, api, signal, announce) {
 	const sources = data.sourceTracking ? {box: option(box, 'sourcetracking', 'Source tracking table',
 		'Clears every sticky source/destination association. Active connection states stay as they are.')} : null;
 	if (sources) box.append(errorOutput('sourcetracking'));
-	const submit = el('button', 'Reset');
+	const submit = el('button', translated('Reset'));
 	submit.type = 'submit';
-	form.append(box, errorOutput('confirm'), formActions(actionLink('Cancel', '/diagnostics/states', 'close'), submit));
+	form.append(box, errorOutput('confirm'), formActions(actionLink(translated('Cancel'), '/diagnostics/states', 'close'), submit));
 	content.append(form);
 	registerForm(form, {descriptor, signal,
 		computed: {statetable: () => states.box.checked, sourcetracking: () => Boolean(sources?.box.checked), confirm: () => true},

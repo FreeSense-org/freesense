@@ -127,11 +127,11 @@ enum ImportConfigurationForm: string implements SystemCommand {
 		}
 		try {
 			($dispatcher ?? Dispatcher::standard($store))->send(Severity::Warning, 'Configuration imported',
-				'A FreeSense 1.2 configuration replaced the configuration. Users, passwords and API keys changed now; other settings at the next startup.', 'config', '/diagnostics/configuration-history');
+				'A FreeSense 1.2 configuration replaced the configuration. Users, passwords and API keys changed now. The appliance applies NIC settings immediately and finishes configuration at the next startup.', 'config', '/diagnostics/configuration-history');
 		} catch (Throwable) {
 			// The import is done; a notification failure never turns it into an error.
 		}
-		return ['message' => 'Imported. Users, passwords and API keys are those of the file now: sign in with them. Reboot the firewall to put the other settings into effect. The original file and the report are kept.']
+		return ['message' => 'Imported. Sign in with the users, passwords and API keys from the file. The firewall applies NIC settings immediately. Reboot to finish applying the configuration. The original file and the report are kept.']
 			+ ($warnings === [] ? [] : ['warnings' => $warnings]);
 	}
 

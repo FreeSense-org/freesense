@@ -35,7 +35,7 @@ final readonly class ShaperRuntime {
 			// Record before configuring: an interrupted run must still be able to remove what it created.
 			$this->write($this->owned() + $this->numbers($policy));
 			foreach ($policy->commands($open) as $words) {
-				$this->command(['/sbin/dnctl', '-q', ...$words], "limiter $words[0] $words[1] was refused");
+				$this->command(['/sbin/dnctl', ...$words], "limiter $words[0] $words[1] was refused");
 			}
 		}
 		// PF keeps queues unless the queue set itself is loaded: also to remove the last one.
@@ -54,7 +54,7 @@ final readonly class ShaperRuntime {
 		usort($gone, static fn(string $a, string $b): int => str_starts_with($b, 'queue') <=> str_starts_with($a, 'queue'));
 		foreach ($gone as $key) {
 			[$kind, $number] = explode(' ', $key);
-			$this->command(['/sbin/dnctl', '-q', $kind, 'delete', $number], "limiter $key was not removed", tolerate: true);
+			$this->command(['/sbin/dnctl', $kind, 'delete', $number], "limiter $key was not removed", tolerate: true);
 		}
 		if ($owned !== [] || $wanted !== []) $this->write($wanted);
 	}

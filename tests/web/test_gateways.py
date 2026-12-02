@@ -61,10 +61,10 @@ class GatewayBrowserTests(AdvancedBrowserCase):
 
     def test_panels_labels_defaults_and_closed_advanced_panels(self):
         self.open_editor()
-        expect(self.page.locator("legend")).to_have_text(["Gateway"])
-        expect(self.page.locator("details[data-form-panel] > summary")).to_have_text(["Monitoring", "Thresholds", "Probe timing"])
+        expect(self.page.locator("[data-panel-title]")).to_have_text(["Gateway", "Monitoring", "Thresholds", "Probe timing"])
+        expect(self.page.locator("details[data-form-panel] > summary")).to_have_text(["Gateway", "Monitoring", "Thresholds", "Probe timing"])
         panels = self.page.locator("details[data-form-panel]")
-        self.assertEqual(panels.evaluate_all("els => els.map(e => e.open)"), [True, False, False])
+        self.assertEqual(panels.evaluate_all("els => els.map(e => e.open)"), [True, True, False, False])
         for label in ["Interface", "Address family", "Name", "Gateway", "Weight", "Description", "Monitor IP", "Disable gateway monitoring",
                       "Disable gateway monitoring action", "Mark gateway as down", "Do not add a route for the monitor IP", "State killing on failure"]:
             expect(self.page.get_by_label(label, exact=True)).to_be_visible()

@@ -4,6 +4,7 @@ import {asIconButton, badge, emptyState, errorOutput, iconLink, rowActions, tool
 import {registerForm} from '../shared/commands.js';
 import {notify} from '../shared/notify.js';
 import {rowCommand} from '../shared/settings-form.js';
+import {message as translated} from '../shared/language.js';
 
 const stateBadge = state => badge(labels[state] ?? state, {active: 'pass', expired: 'neutral', declined: 'block', reclaimed: 'neutral', released: 'neutral'}[state] ?? 'neutral');
 
@@ -48,7 +49,7 @@ export async function dhcpLeasesPage(content, api, signal, table) {
 	await diagnosticPage(content, api, signal, options, (data, devices, summary, results, progress, query, registry) => {
 		progress.textContent = '';
 		if (data.state === 'stopped') {
-			results.replaceChildren(emptyState('The DHCPv4 server is stopped.'));
+			results.replaceChildren(emptyState(translated('The DHCPv4 server is stopped.')));
 			return;
 		}
 		const canMap = Boolean(registry.operations?.createDhcpMapping);
@@ -72,7 +73,7 @@ export async function dhcpLeasesPage(content, api, signal, table) {
 				if (link) actions.append(link);
 			}
 			if (saveDevice && lease.mac && lease.interface) {
-				const link = iconLink('save', 'Add Wake-on-LAN mapping for ' + lease.address, '#');
+				const link = iconLink('add', 'Add Wake-on-LAN mapping for ' + lease.address, '#');
 				link.href = '/services/wake-on-lan?' + new URLSearchParams({add: '1', interface: lease.interface, mac: lease.mac, descr: lease.hostname ?? ''});
 				link.dataset.page = '';
 				actions.append(link);
@@ -143,10 +144,10 @@ export async function dhcpLeasesPage(content, api, signal, table) {
 			results.append(toolbar, count, grid);
 			filter();
 		} else {
-			results.append(emptyState('No leases on this page.'));
+			results.append(emptyState(translated('No leases on this page.')));
 		}
 		const nav = node('nav');
-		nav.setAttribute('aria-label', 'Lease pages');
+		nav.setAttribute('aria-label', translated('Lease pages'));
 		if (query.has('after')) {
 			const first = new URLSearchParams(query);
 			first.delete('after');

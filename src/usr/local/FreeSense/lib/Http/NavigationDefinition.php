@@ -92,8 +92,21 @@ final readonly class NavigationDefinition {
 	 * @return array{menu:list<array<string,mixed>>,tabs:array<string,array<string,mixed>>}
 	 */
 	public function navigation(array $permissions, MenuFacts $facts, array $registered = [], array $packagePages = [], array $servicePages = []): array {
+		$tabs = $this->tabs($permissions, $facts, $registered);
+		$groups = [];
+		foreach ($packagePages as $page) {
+			if (isset($page['tab'], $page['path'])) {
+				$groups[$page['tab']['group']][] = $page;
+			}
+		}
+		foreach ($groups as $group => $members) {
+			usort($members, static fn(array $a, array $b): int => [$a['tab']['order'], $a['id']] <=> [$b['tab']['order'], $b['id']]);
+			$id = 'package-' . $group;
+			$tabs[$id] = ['id'=>$id, 'label'=>ucfirst($group), 'items'=>array_map(static fn(array $p): array =>
+				['label'=>$p['tab']['label'], 'path'=>$p['path'], 'ported'=>true], $members)];
+		}
 		return ['menu' => $this->menu->navigation($permissions, $facts, $registered, $packagePages, $servicePages),
-			'tabs' => $this->tabs($permissions, $facts, $registered)];
+			'tabs' => $tabs];
 	}
 
 	/**

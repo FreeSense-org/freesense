@@ -4,6 +4,7 @@
 // unless a page supplies its own fieldEditors. Add a type with registerFieldType; see planning/webui-field-types.md.
 import {validFormat} from './formats.js';
 import {control, el, markInvalid} from './ui.js';
+import {message as translated} from './language.js';
 
 const types = new Map();
 export const invalidMessage = 'Enter a value in the specified network format.';
@@ -139,7 +140,7 @@ registerFieldType('cidr', {
 		const kind = cidrFamily[spec.format];
 		const input = text(spec, {maxLength: 64, value: address, placeholder: {v4: '192.0.2.0', v6: '2001:db8::', either: ''}[kind]});
 		const select = el('select');
-		select.setAttribute('aria-label', 'Prefix length');
+		select.setAttribute('aria-label', translated('Prefix length'));
 		const widget = {inputs: [input, select], composite: true, format: spec.format, kind};
 		let wasSix;
 		const fill = () => {

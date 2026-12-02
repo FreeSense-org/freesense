@@ -183,6 +183,59 @@ class NetworkServicesBrowserTests(AdvancedBrowserCase):
         self.page.get_by_role("button", name="Delete IGMP entry LAN").click()
         expect(self.page.locator("tbody tr")).to_have_count(1)
 
+    def test_igmp_proxy_header_switches_and_save_bar(self):
+        self.open(IGMP, "IGMP Proxy")
+        header = self.page.locator("main [data-page-header]")
+        expect(header.locator("[data-status-pill]")).to_have_text("IGMP Proxy: Running")
+        expect(self.page.locator("#page-crumb")).to_have_text("Services / IGMP Proxy")
+        expect(header.get_by_role("link", name="Help for this page")).to_contain_text("Help")
+        save = self.page.get_by_role("button", name="Save", exact=True)
+        verbose = self.page.get_by_role("switch", name="Enable verbose logging")
+        expect(save).to_be_hidden()
+        verbose.focus()
+        self.page.keyboard.press("Space")
+        expect(verbose).to_be_checked()
+        expect(save).to_be_visible()
+        self.page.keyboard.press("Space")
+        expect(save).to_be_hidden()
+        self.assertEqual(self.server.puts, [])
+        # The header action sends what Save sends with Enable flipped; an unsaved change travels with it (the question is accepted).
+        verbose.check(force=True)
+        with ui_helpers.sends(self.page):
+            header.get_by_role("button", name="Disable IGMP").click()
+        put = self.server.puts[-1]
+        self.assertEqual((put["command"], put["body"]["enable"], put["body"]["igmpxverbose"]), ("saveIgmpProxySettings", False, True))
+        panel = self.page.locator("details[data-fs-record-panel]")
+        panel.locator("summary").focus()
+        self.page.keyboard.press("Enter")
+        expect(panel).not_to_have_attribute("open", "")
+        self.page.keyboard.press("Enter")
+        expect(panel).to_have_attribute("open", "")
+        name = self.page.get_by_role("columnheader", name="Name")
+        name.press("Enter")
+        expect(self.page.locator("tbody tr").first).to_contain_text("LAN")
+
+    def test_igmp_proxy_empty_list_offers_add(self):
+        self.server.state["entries"] = []
+        self.open(IGMP, "IGMP Proxy")
+        expect(self.page.get_by_text("No IGMP entries yet.")).to_be_visible()
+        expect(self.page.locator("tbody")).to_have_count(0)
+        expect(self.page.get_by_role("button", name="Add IGMP entry")).to_have_count(2)
+        self.shots("igmp-empty")
+        self.page.locator("[data-empty]").get_by_role("button", name="Add IGMP entry").click()
+        expect(self.page.locator("dialog[open]")).to_be_visible()
+
+    def test_layout_rules_hold_on_the_service_pages(self):
+        """The shared layout rules (layout_check.js): equal gaps between blocks, toolbar controls on one line, text inset in panels,
+        only the shared badge. Every new page type adds its pages here."""
+        rules = (Path(__file__).parent / "layout_check.js").read_text(encoding="utf-8")
+        for path, heading in ((IGMP, "IGMP Proxy"), (SNMP, "SNMP"), (UPNP, "UPnP IGD & PCP")):
+            for width in (1280, 360):
+                self.page.set_viewport_size({"width": width, "height": 900})
+                self.open(path, heading)
+                self.page.wait_for_timeout(300)
+                self.assertEqual(self.page.evaluate(rules), [], (path, width))
+
     def test_snmp_keeps_the_community_to_itself(self):
         self.open(SNMP, "SNMP")
         self.shots("snmp")

@@ -84,7 +84,7 @@ enum PerformanceForm: string implements SystemCommand {
 				}
 				$settings = PerformanceSettings::fromSubmission($values);
 				$hardware = $detector->detect();
-				$settings->validate($hardware);
+				$settings->validate($hardware, $current);
 				$result = $applier->apply($settings, $current, $hardware);
 				$settings->applyTo($doc);
 				return ['revision' => PerformanceSettings::fromDocument($doc)->revision(), 'applied' => $result['applied'], 'rebootRequired' => $result['rebootRequired'],

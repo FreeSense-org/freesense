@@ -4,6 +4,7 @@
 import {registerForm} from '../shared/commands.js';
 import {table} from '../shared/page-parts.js';
 import {asIconButton, badge, button, countLabel, el, emptyState, errorOutput, pager, rowActions, toolbar, toolbarFill} from '../shared/ui.js';
+import {message as translated} from '../shared/language.js';
 
 const endpoint = '/api/v1/status/dhcpv6-leases';
 const states = {all: 'All states', active: 'Active', expired: 'Expired', declined: 'Declined', reclaimed: 'Reclaimed', released: 'Released'};
@@ -13,9 +14,9 @@ const time = value => value === null ? 'Never' : new Date(value * 1000).toLocale
 
 function deleteForm(row, descriptor, api, signal, reload) {
 	const form = el('form');
-	const submit = el('button', 'Delete');
+	const submit = el('button', translated('Delete'));
 	submit.type = 'submit';
-	submit.setAttribute('aria-label', 'Delete lease ' + row.address);
+	submit.setAttribute('aria-label', translated('Delete lease ') + row.address);
 	asIconButton(submit, 'delete', 'danger');
 	form.append(submit, errorOutput());
 	registerForm(form, {descriptor, signal, computed: {address: () => row.address.split('/')[0], type: () => row.type},
@@ -44,17 +45,17 @@ export async function render(ctx) {
 	};
 	const search = el('input');
 	search.type = 'search'; search.maxLength = 64; search.value = query.get('q') ?? '';
-	search.setAttribute('aria-label', 'Search leases');
-	search.placeholder = 'Search address, DUID, hostname…';
+	search.setAttribute('aria-label', translated('Search leases'));
+	search.placeholder = translated('Search address, DUID, hostname…');
 	const state = el('select');
-	state.setAttribute('aria-label', 'Lease state');
+	state.setAttribute('aria-label', translated('Lease state'));
 	for (const [key, label] of Object.entries(states)) state.add(new Option(label, key));
 	state.value = Object.hasOwn(states, query.get('state') ?? '') ? query.get('state') : 'all';
 	const type = el('select');
-	type.setAttribute('aria-label', 'Lease type');
+	type.setAttribute('aria-label', translated('Lease type'));
 	for (const [key, label] of Object.entries(types)) type.add(new Option(label, key));
 	type.value = Object.hasOwn(types, query.get('type') ?? '') ? query.get('type') : 'all';
-	const apply = button('Search', () => go({q: search.value.trim(), state: state.value, type: type.value, page: 1}));
+	const apply = button(translated('Search'), () => go({q: search.value.trim(), state: state.value, type: type.value, page: 1}));
 	search.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); apply.click(); } }, {signal});
 	state.addEventListener('change', () => apply.click(), {signal});
 	type.addEventListener('change', () => apply.click(), {signal});
@@ -66,7 +67,7 @@ export async function render(ctx) {
 		return;
 	}
 	if (!data.leases.length) {
-		target.append(emptyState('No leases match the filter.'));
+		target.append(emptyState(translated('No leases match the filter.')));
 		return;
 	}
 	target.append(table(['IPv6 address', 'Type', 'Interface', 'DUID', 'Hostname', 'Expires', 'State', 'Actions'], data.leases.map(row => {

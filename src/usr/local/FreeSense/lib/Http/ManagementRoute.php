@@ -94,12 +94,14 @@ enum ManagementRoute {
 	case IconCheck;
 	case IconIndeterminate;
 	case IconChevron;
+	case IconSearch;
 	case ThemeStyles;
 	case FontStyles;
 	case FontAwesomeStyles;
 	case IconsScript;
 	case PageParts;
 	case LegacyPages;
+	case PageIntro;
 	case RobotoLight;
 	case RobotoRegular;
 	case RobotoMedium;
@@ -122,7 +124,7 @@ enum ManagementRoute {
 	case LiveChartStyles;
 	case NavigationScript;
 	case LanguageScript;
-	case GermanScript;
+	case Language;
 	case AppearanceScript;
 	case PersonalKeysScript;
 	case PersonalKeys;
@@ -164,6 +166,7 @@ enum ManagementRoute {
 	case GatewayStatus;
 	case ServiceInventory;
 	case ServiceInventoryScript;
+	case CentralManagementScript;
 	case GatewayGroupStatus;
 	case GatewayHistory;
 	case GatewayStatusScript;
@@ -329,6 +332,7 @@ enum ManagementRoute {
 	public function query(string $raw): array {
 		$fields = match ($this) {
 			self::Interfaces => ['if'],
+			self::Language => ['lang'],
 			self::MyKeyInventory, self::AllKeyInventory => ['page','q','state','access'],
 			self::KeyRecipients => ['search','uid'],
 			self::InterfaceWidget => ['name'],

@@ -4,6 +4,7 @@
 // yet says so under its field. Every control comes from shared/ui.js roles.
 import {settingsForm} from '../shared/settings-form.js';
 import {button, el, hint, style} from '../shared/ui.js';
+import {message as translated} from '../shared/language.js';
 
 const operation = 'saveAdvancedNetwork';
 
@@ -101,21 +102,21 @@ function duidSwitch(form, state) {
 	select.addEventListener('change', sync);
 	sync();
 	const raw = field(form, 'global-v6duid');
-	const copy = button('Copy DUID', () => { if (state.detectedDuid) raw.value = state.detectedDuid; });
+	const copy = button(translated('Copy DUID'), () => { if (state.detectedDuid) raw.value = state.detectedDuid; });
 	copy.disabled = !state.detectedDuid;
-	copy.setAttribute('aria-label', 'Copy the detected DUID into the Raw DUID field');
+	copy.setAttribute('aria-label', translated('Copy the detected DUID into the Raw DUID field'));
 	const note = form.querySelector('[data-help-for="global-v6duid"]');
 	(note ?? raw.closest('[data-field]')).after(copy);
 	copy.dataset.helpFor = 'global-v6duid';
 }
 
 function nicLink(form) {
-	const link = el('a', 'Open NIC Settings');
+	const link = el('a', translated('Open NIC Settings'));
 	link.href = '/interfaces/nic-settings';
 	link.dataset.page = '';
 	style(link, 'button.secondary');
 	const group = el('div');
-	group.append(link, hint('Offloads and driver tuning (flow control, interrupt moderation, queues) are set per network adapter. ' +
+	group.append(link, hint(translated('Offloads and driver tuning (flow control, interrupt moderation, queues) are set per network adapter. ') +
 		'Packet processing threads and network buffers are on System > Advanced > Performance.'));
 	field(form, 'sharednet').closest('[data-field]').before(group);
 }
@@ -125,11 +126,11 @@ async function advancedNetworkPage(content, api, signal, saved) {
 	if (signal.aborted) return;
 	if (state.kept?.ipv6nat || state.kept?.use_if_pppoe) {
 		const kept = [state.kept.ipv6nat ? 'IPv6 over IPv4 tunneling' : '', state.kept.use_if_pppoe ? 'the if_pppoe PPPoE driver' : ''].filter(Boolean);
-		content.append(style(el('p', 'Imported settings kept unchanged and no longer editable here: ' + kept.join(' and ') + '.'), 'notice'));
+		content.append(style(el('p', translated('Imported settings kept unchanged and no longer editable here: ') + kept.join(' and ') + '.'), 'notice'));
 	}
 	const descriptor = registry.operations[operation];
 	if (!descriptor) {
-		content.append(el('h2', 'Advanced networking'));
+		content.append(el('h2', translated('Advanced networking')));
 		const list = el('dl');
 		for (const name of ['ipv6allow', 'prefer_ipv4', 'ipv6dontcreatelocaldns', 'sharednet', 'ip_change_kill_states']) {
 			list.append(el('dt', name), el('dd', state[name] ? 'Enabled' : 'Disabled'));

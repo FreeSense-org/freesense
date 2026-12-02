@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 // The Create API Key modal (pinned restapi_print_create_form): user lookup, description, read-only, scopes and expiry in one form,
 // then the one-time display of the new key.
-import {style, el, button, labeled, errorOutput, hint, modal} from '../shared/ui.js';
+import {addButton, style, el, button, labeled, errorOutput, hint, modal} from '../shared/ui.js';
 import {registerForm} from '../shared/commands.js';
 import {message} from '../shared/language.js';
 
@@ -16,7 +16,7 @@ export function createKeyAction(api,signal,registry,initial,refresh,command,host
 	const status = el('p'); status.setAttribute('role','status');
 	let draft = initial, descriptor = registry, field = null, lookup = null;
 	const administrative = Boolean(registry.recipientPath);
-	const launch = button(message('Create key'),()=>open(),'');
+	const launch = addButton(message('Create key'),()=>open(),'');
 	const buttons = [launch];
 	function available() {
 		const blocked = !administrative && (!draft || draft.atLimit);
@@ -141,8 +141,8 @@ export function createKeyAction(api,signal,registry,initial,refresh,command,host
 			form.append(note);
 		}
 		const actions = el('div'); style(actions, 'actions'); actions.classList.add('justify-content-end');
-		const cancel = button(message('Cancel'),()=>keyModal.close()), submit = el('button',message('Create key'));
-		submit.type = 'submit'; submit.disabled = true; style(submit,'button'); actions.append(cancel,submit);
+		const cancel = button(message('Cancel'),()=>keyModal.close()), submit = addButton(message('Create key'));
+		submit.type = 'submit'; submit.disabled = true; actions.append(cancel,submit);
 		form.append(body,hint(message('The key is shown only once, right after it is created.')),errorOutput(),actions);
 		dialog.append(form);
 		let computed = {};
@@ -204,5 +204,5 @@ export function createKeyAction(api,signal,registry,initial,refresh,command,host
 		void results();
 	}
 	available();
-	return {launch,status,button:() => { const item = button(message('Create key'),()=>open(),''); buttons.push(item); available(); return item; }};
+	return {launch,status,button:() => { const item = addButton(message('Create key'),()=>open(),'secondary'); buttons.push(item); available(); return item; }};
 }

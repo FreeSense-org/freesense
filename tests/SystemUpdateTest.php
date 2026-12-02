@@ -203,6 +203,9 @@ try {
 		&& count($state['plan']['changed']) === 2 && $state['plan']['changed'][1]['name'] === 'FreeSense-system' && $state['rebootRequired'] === false
 		&& $state['status']['state'] === 'idle' && $state['channel'] === 'stable', 'The state shows installed, available and the plan.');
 	sysCheck($state['notes'] === ['Faster boot', 'Fixes the update page', 'Security fixes'], 'The repository notes become a list; other annotations are ignored.');
+	$preview = $update->planSummary($settings, new BootEnvironmentSettings());
+	sysCheck($preview['change'] === 2 && $preview['automaticRollback'] && $preview['bootEnvironment'] && $preview['reboot']
+		&& !$preview['downgrade'] && !$preview['removesSystem'], 'Dry-run transaction and recovery settings disagree.');
 	sysCheck($fake->changes() === [], 'Reading changes nothing and never fetches.');
 	$fake->plan = "Checking for upgrades (0 candidates): 100%\nYour packages are up to date.\n";
 	$fake->offered = '2.0.0';
@@ -212,8 +215,10 @@ try {
 	$broken = $make($fake)->state($settings);
 	sysCheck($broken['plan'] === null && $broken['reasons'] !== [], 'A plan pkg cannot work out is reported, not hidden.');
 	$fake->planExit = 0;
+	mkdir($root . '/optional-only', 0700);
+	file_put_contents($root . '/optional-only/FreeSense-optional.conf', 'FreeSense-optional: { enabled: yes }');
 	$noRepo = new SystemUpdate($fake(...), new PackageCatalog($fake(...), new PackageRepositoryFiles()),
-		new PackageJob($fake(...), $root . '/job-none'), new SystemRepositories($root . '/none'),
+		new PackageJob($fake(...), $root . '/job-none'), new SystemRepositories($root . '/optional-only'),
 		new BootEnvironmentService($fake(...)), new UpdateChannelCatalog(UpdateChannel::cases(), null), $root . '/state-none', $root . '/db');
 	sysCheck($noRepo->state($settings)['reasons'] === ['No FreeSense system repository is configured.'], 'Without a system repository there is nothing to check.');
 	$refuses(fn() => $noRepo->check(), DomainException::class, 'No FreeSense system repository');

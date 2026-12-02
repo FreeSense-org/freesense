@@ -403,7 +403,7 @@ function guide(ctx, root, data, forms) {
 				input.dataset.computed = 'confirm_removal';
 				input.checked = state.confirm_removal;
 				input.addEventListener('change', () => { state.confirm_removal = input.checked; });
-				labeled(box, t('Remove the listed settings'), input);
+				labeled(box, t('Remove the listed settings'), input, {pick: true});
 				input.closest('[data-field]').append(errorOutput('confirm_removal'));
 				body.append(box);
 			}

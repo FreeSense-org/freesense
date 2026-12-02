@@ -8,8 +8,7 @@ declare(strict_types=1);
  * (tests/web/test_configuration_import.py translates them in the browser).
  */
 $root = dirname(__DIR__) . '/src/usr/local';
-preg_match_all('/^\s*("(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\')\s*:/m', file_get_contents("$root/www/assets/locales/de.js"), $found);
-$keys = array_map(static fn(string $key): string => stripcslashes(substr($key, 1, -1)), $found[1]);
+$keys = array_map('strval', array_keys(json_decode((string)file_get_contents("$root/share/FreeSense/lang/core/de_DE.json"), true, flags: JSON_THROW_ON_ERROR)));
 
 $sources = [...array_filter(glob("$root/FreeSense/lib/Config/Import/*.php"), static fn(string $file): bool => basename($file) !== 'ImportedConfiguration.php'), "$root/FreeSense/lib/Config/ConfigurationImporter12.php",
 	...glob("$root/FreeSense/lib/Network/Devices/*.php")];

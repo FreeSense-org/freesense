@@ -79,6 +79,7 @@ final readonly class StoragePlan {
 				$finalize[] = new InstallStep("Unmount the EFI partition of $disk", ['umount', $mount]);
 			}
 		}
+		$recovery = self::recoverySettings($zfs, $request->swapMebibytes > 0);
 		$fstab = $request->swapMebibytes > 0 ? "/dev/gpt/swap0\tnone\tswap\tsw\t0\t0\n" : '';
 		if ($uefi) {
 			$fstab .= "/dev/gpt/efiboot0\t/boot/efi\tmsdosfs\trw\t2\t2\n";
@@ -86,13 +87,19 @@ final readonly class StoragePlan {
 		if ($zfs) {
 			[$more, $teardown, $loader] = self::zfs($request, $root, $rootPart);
 			$prepare = [...$prepare, ...$more];
-			return new self($root, $prepare, $finalize, $teardown, $fstab, $loader, ['zfs_enable' => 'YES'], 'zfs:' . $request->pool . '/ROOT/default');
+			return new self($root, $prepare, $finalize, $teardown, $fstab, $loader, ['zfs_enable' => 'YES'] + $recovery, 'zfs:' . $request->pool . '/ROOT/default');
 		}
 		$prepare[] = new InstallStep('Create the root file system', ['newfs', '-j', '-L', 'rootfs', $rootPart[0]]);
 		$prepare[] = new InstallStep('Create the target directory', ['mkdir', '-p', $root]);
 		$prepare[] = new InstallStep('Mount the root file system', ['mount', $rootPart[0], $root]);
 		return new self($root, $prepare, $finalize, [new InstallStep('Unmount the root file system', ['umount', $root])],
-			"/dev/gpt/rootfs\t/\tufs\trw\t1\t1\n" . $fstab, [], [], 'ufs:/dev/gpt/rootfs');
+			"/dev/gpt/rootfs\t/\tufs\trw\t1\t1\n" . $fstab, [], $recovery, 'ufs:/dev/gpt/rootfs');
+	}
+
+	/** Installed roots use the stock FreeBSD dumpon, savecore and fsck services. */
+	public static function recoverySettings(bool $zfs, bool $hasSwap): array {
+		return ['dumpdev' => $hasSwap ? 'AUTO' : 'NO', 'savecore_enable' => $hasSwap ? 'YES' : 'NO']
+			+ ($zfs ? [] : ['fsck_y_enable' => 'YES', 'background_fsck' => 'NO']);
 	}
 
 	/**

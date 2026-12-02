@@ -1,0 +1,164 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Fleet\NodeEnrollment;
+use FreeSense\Fleet\NodeCallback;
+use FreeSense\Fleet\NodeTransport;
+use FreeSense\Firewall\Activation\PolicyActivation;
+use FreeSense\Packages\Fleet\Status;
+use FreeSense\System\CommandOutput;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+$op = $argv[1] ?? '';
+$configure = $op === 'network-configure' && $argc === 6 && in_array($argv[5],['monitor','managed'],true);
+$suspend = $op === 'pause-changes' && $argc === 4 && preg_match('/\A(?:[1-9]|1[0-9]|2[0-4])\z/',$argv[2]) && preg_match('/\A[a-f0-9]{64}\z/',$argv[3]);
+$resumeChanges = $op === 'resume-changes' && $argc === 3 && preg_match('/\A[a-f0-9]{64}\z/',$argv[2]);
+$releaseUser = $op === 'users-release' && $argc === 3;
+if (!$configure && !$releaseUser && !$suspend && !$resumeChanges && ($argc !== 2 || !in_array($op,['change-status','health','catalog','automatic','status','request','request-managed','compare','resume','cancel','discard','leave','dns-release','time-release','users-enable','users-disable','backup-enable','backup-disable','network-disable','network-reconcile','prepare','transport','origin-enable','origin-enable-managed','origin-disable','origin-status','origin-reconcile'],true))) {
+	fwrite(STDERR,"Usage: freesense-fleet change-status|pause-changes HOURS REVISION (reason on stdin)|resume-changes REVISION|health|catalog|automatic|status|request|request-managed|compare|resume|cancel|discard|leave|dns-release|time-release|users-enable|users-disable|users-release NAME|backup-enable|backup-disable|prepare|transport|origin-enable|origin-enable-managed|origin-disable|origin-status|origin-reconcile|network-configure (direct|tailscale) LOCAL_IPV4 CONTROLLER_IPV4 (monitor|managed)|network-reconcile|network-disable\n");
+	exit(64);
+}
+try {
+	if (trim(CommandOutput::read(['/usr/bin/id','-u'],64)->stdout) !== '0') throw new RuntimeException('Use the local root console.');
+	umask(0077);
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	if ($op==='change-status' || $suspend || $resumeChanges) {
+		$reason='';
+		if ($suspend) {
+			if (stream_isatty(STDIN)) fwrite(STDERR,"Reason for suspending Fleet changes: ");
+			$reason=rtrim((string)fgets(STDIN,204),"\r\n");
+			if (strlen($reason)>200) throw new InvalidArgumentException('Enter a reason of 3 to 200 bytes on one line.');
+		}
+		$result=$store->withLockedDocument(static function($doc) use ($store,$op,$suspend,$argv,$reason): array {
+			$files=new \FreeSense\Fleet\NodeFiles($store->directory);
+			if ($op==='change-status') return \FreeSense\Fleet\NodeChangePause::status($files,$doc);
+			return \FreeSense\Fleet\NodeChangePause::change($files,$doc,$suspend?$argv[3]:$argv[2],'root',$suspend?(int)$argv[2]:null,$reason);
+		});
+		echo json_encode($result,JSON_THROW_ON_ERROR)."\n"; exit;
+	}
+	if ($op === 'health') {
+		FreeSense\Fleet\NodeHealth::collect($store);
+		exit;
+	}
+	if ($op === 'catalog') {
+		FreeSense\Fleet\NodeUpdateInventory::collect($store);
+		exit;
+	}
+	$client = new NodeEnrollment($store);
+	if ($op === 'automatic') {
+		$client->automatic();
+		exit;
+	}
+	$status = new Status($store);
+	if (str_starts_with($op,'origin-')) {
+		$files = new FreeSense\Fleet\NodeFiles($store->directory);
+		if ($op === 'origin-reconcile' && !is_file($files->directory . '/loopback-origin') && !is_dir(NodeTransport::ORIGIN_RUN)) exit;
+		$origin = new NodeTransport($store,NodeTransport::ORIGIN_RUN);
+		$store->withLockedDocument(static function ($doc) use ($op,$origin,$store): void {
+			if ($op === 'origin-enable' || $op === 'origin-enable-managed') $origin->enableOrigin($doc,$op === 'origin-enable-managed');
+			elseif ($op === 'origin-disable') $origin->disableOrigin();
+			elseif ($op === 'origin-status') {
+				$callback = NodeCallback::fromDocument($doc);
+				echo !NodeTransport::originEnabled($store,$doc) ? "Disabled\n" : ($callback !== null && $origin->ready($callback) ? "Listening\n" : "Pending\n");
+			} elseif (NodeTransport::originEnabled($store,$doc)) $origin->apply($doc);
+			else $origin->stop();
+		});
+		exit;
+	}
+	if ($configure || $op === 'network-disable') {
+		$store->editDocument(static function ($doc) use ($op,$argv,$store): void {
+			if ($op === 'network-disable') FreeSense\Fleet\NodeNetworkListener::remove($doc);
+			else FreeSense\Fleet\NodeNetworkListener::configure($doc,$argv[2],$argv[3],$argv[4],$argv[5] === 'managed');
+			if (is_dir(NodeTransport::NETWORK_RUN)) (new NodeTransport($store,NodeTransport::NETWORK_RUN))->stop();
+		});
+		echo $configure ? "Review and confirm the System firewall policy for this Fleet listener.\n" : "Fleet network listener disabled.\n";
+		exit;
+	}
+	if ($op === 'network-reconcile') {
+		$disabled = $store->withLockedDocument(static function ($doc) use ($store): bool {
+			if (FreeSense\Fleet\NodeNetworkListener::fromDocument($doc) !== null) return false;
+			if (is_dir(NodeTransport::NETWORK_RUN)) (new NodeTransport($store,NodeTransport::NETWORK_RUN))->stop();
+			return true;
+		});
+		if ($disabled) exit;
+		$service = new NodeTransport($store,NodeTransport::NETWORK_RUN);
+		try {
+			PolicyActivation::forStore($store)->withActive(static fn($doc,$active) => $service->apply($doc,$active));
+		} catch (Throwable $e) { $service->stop(); throw $e; }
+		exit;
+	}
+	if ($releaseUser) {
+		$store->editDocument(static fn($doc) => FreeSense\Fleet\NodeUsers::release($doc,$argv[2]));
+		exit;
+	}
+	if ($op === 'users-enable' || $op === 'users-disable') {
+		$store->withLockedDocument(static fn($doc) => FreeSense\Fleet\NodeUsers::consent(new FreeSense\Fleet\NodeFiles($store->directory),$doc,$op === 'users-enable'));
+		exit;
+	}
+	if ($op === 'backup-enable' || $op === 'backup-disable') {
+		$store->withLockedDocument(static function ($doc) use ($op,$store): void {
+			$files = new FreeSense\Fleet\NodeFiles($store->directory);
+			if ($op === 'backup-enable') FreeSense\Fleet\NodeBackup::enable($files,$doc);
+			else FreeSense\Fleet\NodeBackup::disable($files);
+		});
+		exit;
+	}
+	if ($op === 'time-release') {
+		$store->editDocument(FreeSense\Fleet\NodeTimeTemplate::release(...));
+		exit;
+	}
+	if ($op === 'dns-release') {
+		$store->editDocument(FreeSense\Fleet\NodeDnsTemplate::release(...));
+		exit;
+	}
+	if ($op === 'prepare') {
+		$store->withLockedDocument(static function ($doc) use ($store): void {
+			if (NodeCallback::fromDocument($doc) !== null) (new NodeTransport($store))->prepare($doc);
+		});
+		exit;
+	}
+	if ($op === 'transport') {
+		if (NodeCallback::fromDocument($store->document()) === null && !is_dir(NodeTransport::RUN)) exit;
+		$service = new NodeTransport($store);
+		try {
+			PolicyActivation::forStore($store)->withActive(static function ($doc,$active) use ($service): void {
+				if (NodeCallback::fromDocument($doc) === null) $service->stop();
+				else $service->apply($doc,$active);
+			});
+		} catch (Throwable $failure) {
+			$store->withLockedDocument(static function ($doc) use ($service): void {
+				$service->stop();
+				$service->prepare($doc);
+			});
+			throw $failure;
+		}
+		exit;
+	}
+	if ($op === 'compare') {
+		echo $client->compare(), "\n";
+		exit;
+	}
+	if ($op === 'request' || $op === 'request-managed') {
+		$values = $status->values();
+		$secret = null;
+		if (in_array($values['mode'] ?? null,['attended','pin'],true)) {
+			if (stream_isatty(STDIN)) throw new RuntimeException('Read the separate PIN or join key from protected standard input.');
+			$secret = trim((string)fgets(STDIN, 129));
+			if ($secret === '' || strlen($secret) > 100) throw new RuntimeException('The separate PIN or join key is invalid.');
+		}
+		$client->request($secret,$op === 'request-managed' ? 'managed' : 'monitor');
+	}
+	if ($op === 'resume') $client->resume();
+	if ($op === 'cancel') $client->cancel();
+	if ($op === 'discard') $client->discard();
+	if ($op === 'leave') $client->leave();
+	echo json_encode($status->values(),JSON_THROW_ON_ERROR), "\n";
+} catch (RuntimeException|InvalidArgumentException $e) {
+	fwrite(STDERR,$e->getMessage() . "\n");
+	exit(1);
+} catch (Throwable) {
+	fwrite(STDERR,"Fleet enrollment failed. Verify local files, PHP sodium support and the controller invitation.\n");
+	exit(1);
+}

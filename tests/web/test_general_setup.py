@@ -292,7 +292,7 @@ class GeneralSetupBrowserTests(unittest.TestCase):
         self.assertEqual(len({control for _, control in lefts}), 1, lefts)
         self.assertGreater(lefts[0][1], lefts[0][0] + 100)
         help_left = page.evaluate("""() => { const h = [...document.querySelectorAll('.form-text')].find(t => t.textContent.startsWith('Use a space'));
-            return Math.round(h.getBoundingClientRect().left); }""")
+            return Math.round(h.getBoundingClientRect().left + parseFloat(getComputedStyle(h).paddingLeft)); }""")
         self.assertEqual(help_left, lefts[1][1])
         page.locator("[data-form-panel]", has=page.get_by_label("Timeservers", exact=True)).screenshot(path=POLISH / "general-setup-localization.png")
         zone = page.get_by_label("Timezone", exact=True)

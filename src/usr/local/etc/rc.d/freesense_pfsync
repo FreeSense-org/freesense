@@ -1,0 +1,22 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# PROVIDE: freesense_pfsync
+# REQUIRE: freesense_config netif
+# BEFORE: freesense_vips4
+# Restores state synchronization (System > High Availability), before CARP so the node stays demoted until it has the states.
+# shellcheck source=/dev/null
+. /etc/rc.subr
+name=freesense_pfsync
+# shellcheck disable=SC2034
+rcvar=freesense_config_enable
+# shellcheck disable=SC2034
+required_modules=pf
+# shellcheck disable=SC2034
+freesense_pfsync_svcj=NO
+# shellcheck disable=SC2034
+start_cmd='/usr/local/sbin/freesense-ha-sync pfsync'
+# shellcheck disable=SC2034
+stop_cmd=:
+load_rc_config "$name"
+: "${freesense_config_enable:=NO}"
+run_rc_command "$1"

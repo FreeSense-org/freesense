@@ -1,0 +1,6 @@
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+* * * * * root /usr/local/sbin/freesense-fleet transport > /dev/null
+* * * * * root /usr/local/sbin/freesense-fleet origin-reconcile > /dev/null
+* * * * * root /usr/local/sbin/freesense-fleet network-reconcile > /dev/null
+*/10 * * * * root test ! -f /cf/conf/fleet/identity.json || /usr/bin/lockf -t 0 /var/run/freesense-fleet-catalog.lock /usr/local/sbin/freesense-fleet catalog >/dev/null
+*/2 * * * * root test ! -f /cf/conf/fleet/identity.json || /usr/bin/lockf -t 0 /var/run/freesense-fleet-health.lock /usr/local/sbin/freesense-fleet health >/dev/null

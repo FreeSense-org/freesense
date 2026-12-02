@@ -84,6 +84,12 @@ SWEEP = r"""
 					&& !row.parentElement.closest('[data-repeat]') && !row.closest('[data-repeat-row]') && !row.closest('dialog'));
 				for (const row of rows) {
 					const name = (row.querySelector('label, [data-repeat-label]')?.textContent ?? '?').trim().slice(0, 40);
+					// A switch row (the 2.0 look) is the other way round: switch first, label and description beside it.
+					if (row.matches('[data-switch]')) {
+						const track = row.querySelector(':scope > input[role=switch]'), caption = row.querySelector(':scope > label');
+						if (!track || !caption || caption.getBoundingClientRect().left < track.getBoundingClientRect().right - 1) found.add('switch row without a label beside the switch: ' + name);
+						continue;
+					}
 					const repeat = row.matches('[data-repeat]');
 					const label = repeat ? row.querySelector(':scope > [data-repeat-label]') : row.querySelector(':scope > label');
 					const body = repeat ? row.querySelector(':scope > [data-repeat-body]')
@@ -95,15 +101,16 @@ SWEEP = r"""
 					labels.push([name, l.left]);
 					controls.push([name, b.left]);
 					for (const help of row.querySelectorAll(':scope > .form-text')) {
-						if (!near(help.getBoundingClientRect().left, b.left)) found.add('help not under the control: ' + name);
+						if (!help.getClientRects().length) continue; // an error replaces the help while it shows
+						if (!near(help.getBoundingClientRect().left + parseFloat(getComputedStyle(help).paddingLeft), b.left)) found.add('help not under the control: ' + name);
 					}
 				}
 			}
 			// Help that a page adds after a row belongs under that row's control, not in the label column or the page margin.
 			for (const help of form.querySelectorAll('[data-form-panel] .form-text')) {
 				const before = help.previousElementSibling;
-				if (!help.getClientRects().length || !before || !before.matches('[data-field], [data-repeat]') || before.closest('[data-repeat-row]')) continue;
-				if (controls.length && !near(help.getBoundingClientRect().left, controls[0][1])) found.add('help after a row not in the input column: ' + help.textContent.trim().slice(0, 30));
+				if (!help.getClientRects().length || !before || !before.matches('[data-field], [data-repeat]') || before.matches('[data-switch]') || before.closest('[data-repeat-row]')) continue;
+				if (controls.length && !near(help.getBoundingClientRect().left + parseFloat(getComputedStyle(help).paddingLeft), controls[0][1])) found.add('help after a row not in the input column: ' + help.textContent.trim().slice(0, 30));
 			}
 			for (const [kind, list] of [['label', labels], ['control', controls]]) {
 				if (!list.length) continue;
@@ -397,3 +404,16 @@ def _locator_for_dropdowns(self, selector, **kwargs):
 
 
 Locator.locator = _locator_for_dropdowns
+
+
+def german_texts():
+    """Every English key of the German catalogues: core and each Optional Package (lang/<owner>/de_DE.json)."""
+    import json
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[3]
+    keys = set()
+    for pattern in ("freesense/src/usr/local/share/FreeSense/lang/*/de_DE.json",
+                    "freesense-packages/*/FreeSense-pkg-*/files/usr/local/share/FreeSense/lang/*/de_DE.json"):
+        for file in root.glob(pattern):
+            keys |= set(json.loads(file.read_text(encoding="utf-8"))) - {"_meta"}
+    return keys

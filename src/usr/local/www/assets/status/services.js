@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 import {settingsForm} from '../shared/settings-form.js';
 import {button, el, labeled} from '../shared/ui.js';
+import {message as translated} from '../shared/language.js';
 
 const labels = {running: 'Running', stopped: 'Stopped', disabled: 'Disabled', degraded: 'Degraded', unavailable: 'Unavailable'};
 
@@ -12,9 +13,9 @@ export async function servicesPage(content, api, signal, table, facts) {
 	filter.append(new Option('All states', ''));
 	for (const [state, label] of Object.entries(labels)) filter.append(new Option(label, state));
 	const controls = el('div');
-	labeled(controls, 'Search services', search);
-	labeled(controls, 'Status', filter);
-	const refresh = button('Refresh services', () => void load());
+	labeled(controls, translated('Search services'), search);
+	labeled(controls, translated('Status'), filter);
+	const refresh = button(translated('Refresh services'), () => void load());
 	controls.append(refresh);
 	const results = el('section');
 	results.setAttribute('aria-live', 'polite');
@@ -31,7 +32,7 @@ export async function servicesPage(content, api, signal, table, facts) {
 			(row.name + ' ' + row.description).toLowerCase().includes(term));
 		const list = selected.length ? table(['Service', 'Description', 'Status'],
 			selected.map(row => [row.name, row.description, labels[row.state] ?? labels.unavailable]))
-			: el('p', 'No matching services.');
+			: el('p', translated('No matching services.'));
 		results.replaceChildren(facts(totals), list);
 	};
 	async function load() {

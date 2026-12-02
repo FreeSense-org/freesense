@@ -177,6 +177,7 @@ dialog.fs-wdialog::backdrop { background: rgb(10 14 20 / .45); }
 /* Traffic */
 .fs-traffic-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .fs-traffic-now { display: flex; gap: 16px; flex-wrap: wrap; }
+.fs-traffic-span { margin: .25rem 0 0; color: var(--muted); font-size: var(--fs-text-xs); text-align: end; }
 .fs-traffic-chart { height: 180px; border-bottom: 1px solid var(--fs-d-line); border-left: 1px solid var(--fs-d-line); }
 
 /* Quick actions */
@@ -385,43 +386,18 @@ main .nav-tabs .nav-link[aria-current], main .nav-tabs .nav-link.active { color:
 details[data-form-panel] > summary[data-panel-header] { float: none; cursor: pointer; }
 [data-form-panel] > legend[data-panel-header] + * { clear: both; }
 details[data-form-panel]:not([open]) > summary[data-panel-header] { border-bottom: 0; }
-[data-form-panel] > .form-text, [data-form-panel] > fieldset > .form-text { margin: .6rem 1rem; }
 #content > section:has(> form > [data-form-panel]) > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 [data-form-panel] fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 [data-form-panel] fieldset:not([data-form-panel]) > legend { padding: .5rem 1rem 0; font-size: .95rem; }
-[data-form-panel] [data-field]:not([data-repeat] [data-field]) { display: grid; grid-template-columns: minmax(9rem, 17%) minmax(0, 1fr); column-gap: 1rem; row-gap: .3rem; align-items: start; margin: 0; padding: var(--row-space, .72rem) 1rem; border-top: 1px solid var(--line); }
-[data-form-panel] > [data-panel-header] + [data-field] { border-top: 0; }
-/* Bootstrap 5 utilities were !important, so a text row kept its 1rem bottom space despite the margin above; the v6 utility layer loses to it, so state the space. */
-[data-form-panel] [data-field].mb-5:not([data-repeat] [data-field]), [data-form-panel] [data-repeat-row] [data-field].mb-5 { margin-bottom: 1rem; }
-[data-form-panel] > [data-error-for] { margin: 0; padding: 0; }
 section > form:has(> [data-form-panel]) { max-width: none; }
-[data-form-panel] [data-field]:not([data-repeat] [data-field]) > label { grid-column: 1; grid-row: 1; margin: 0; padding-top: .4rem; font-weight: 600; }
-[data-form-panel] [data-field]:not([data-repeat] [data-field]) > :not(label) { grid-column: 2; min-width: 0; }
-[data-form-panel] [data-field]:not([data-repeat] [data-field]) > :is(input:not([type="checkbox"], [type="radio"]), select, .fs-select) { max-width: 36rem; }
-[data-form-panel] [data-field].form-check:not([data-computed] [data-field]) { padding-left: 1rem; }
-[data-form-panel] [data-field].form-check > :is(.check, .radio) { margin: .55rem 0 0; grid-row: 1; justify-self: start; }
-[data-form-panel] [data-field].form-check > label { font-weight: 600; }
-/* Help under a checkbox follows the box directly, also when the label beside them takes two lines. */
-[data-form-panel] [data-field].form-check:has(> .form-text) > label { grid-row: 1 / span 2; }
-[data-form-panel] [data-field] > .form-text { grid-row: auto; margin: 0; }
-[data-form-panel] [data-field] > [data-error-for] { grid-row: auto; margin: 0; }
 [data-error-for]:not(:empty) { display: block; }
-[data-form-panel] [data-field][data-required] > label { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em; }
-[data-form-panel] [data-field] [data-input-group] { max-width: 36rem; }
-/* Help that a page adds after a row (anchor.after(note)) reads as part of that row: under the control, in the input column. */
-[data-form-panel] :is([data-field], [data-repeat]) + :is(.form-text, [data-help-for]) { margin: calc(.25rem - var(--row-space, .72rem)) 1rem var(--row-space, .72rem) calc(2rem + max(9rem, 17% - .34rem)); }
-form > [data-form-actions] { position: sticky; bottom: 0; z-index: 3; flex-wrap: nowrap; justify-content: flex-start; gap: 1rem; margin: 1.1rem 0 0; padding: .7rem 1rem .7rem calc(2rem + max(9rem, 17% - .34rem)); background: var(--surface); border: 1px solid var(--line); border-radius: var(--fs-r-lg, .65rem); box-shadow: 0 -.35rem .8rem color-mix(in srgb, var(--paper) 80%, transparent); }
+form > [data-form-actions] { position: sticky; bottom: 0; z-index: 3; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin: 1.1rem 0 0; padding: .7rem 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--fs-r-lg, .65rem); box-shadow: 0 -.35rem .8rem color-mix(in srgb, var(--paper) 80%, transparent); }
 /* A panel or list that follows a form keeps clear of its save bar. */
-#content section:has(> form > [data-form-actions]:not([data-bare])):not(:last-child) { margin-bottom: 1.5rem; }
-form > [data-form-actions] > [data-form-error] { margin: 0; }
+#content section:has(> form > [data-form-actions]:not([data-bare], [hidden])):not(:last-child) { margin-bottom: 1.5rem; }
+form > [data-form-actions] > [data-form-error] { order: -1; flex: 1 0 100%; min-width: 0; overflow-wrap: anywhere; margin: 0; }
 form > [data-form-actions] > [data-form-error]:empty { display: none; }
 @media (max-width: 52rem) {
-	[data-form-panel] [data-field]:not([data-repeat] [data-field]) { grid-template-columns: minmax(0, 1fr); }
 	[data-form-panel] [data-field]:not([data-repeat] [data-field]) > :is(label, :not(label)) { grid-column: 1; }
-	[data-form-panel] [data-field].form-check > :is(.check, .radio) { grid-row: auto; margin-top: 0; }
-	[data-form-panel] [data-field].form-check:has(> .form-text) > label { grid-row: 1; }
-	form > [data-form-actions] { padding-inline-start: 1rem; flex-wrap: wrap; }
-	[data-form-panel] :is([data-field], [data-repeat]) + :is(.form-text, [data-help-for]) { margin-inline-start: 1rem; }
 }
 .alert.theme-info { color: var(--ink); background-color: color-mix(in srgb, var(--fs-info) 9%, var(--surface)); border-color: color-mix(in srgb, var(--fs-info) 40%, var(--line)); }
 .alert.theme-warning { color: var(--ink); background-color: color-mix(in srgb, var(--fs-warn) 12%, var(--surface)); border-color: color-mix(in srgb, var(--fs-warn) 55%, var(--line)); }
@@ -437,7 +413,7 @@ form > [data-form-actions] > [data-form-error]:empty { display: none; }
 /* Gateway quality history: a baseline and a value axis frame each line; the canvas never widens the page. */
 canvas[data-sparkline] { max-width: 100%; border-block-end: 1px solid var(--muted); border-inline-start: 1px solid var(--muted); }
 /* Text, lists and facts in a panel or card keep the same inset as its rows. */
-[data-form-panel] > :is(p, ul, ol, pre, dl, h3):not([data-panel-description], .invalid-feedback, .form-text) { margin: .75rem 1rem; }
+[data-form-panel] > :is(p, ul, ol, pre, dl, h3):not([data-panel-description], .invalid-feedback, .form-text, [data-note]) { margin: .75rem 1rem; }
 [data-form-panel] > .facts, [data-card] > .facts { margin-block: 0; border: 0; padding-block: .75rem; }
 [data-form-panel] > .facts { margin-inline: 0; padding-inline: 1rem; }
 [data-form-panel] > [data-table-wrap] { margin: 0; border: 0; border-radius: 0; }
@@ -502,6 +478,8 @@ table[data-rule-list] .fs-actions > .fs-icon-btn { width: 1.7rem; }
 /* A form that is only buttons is a plain action row. */
 form > [data-form-actions][data-bare] { position: static; margin: .5rem 0 0; padding: 0; background: none; border: 0; box-shadow: none; }
 [data-form-actions] > [data-form-error]:empty, [data-form-actions] > form > [data-form-error]:empty { display: none; }
+/* A save bar that waits for a change (settingsForm saveWhenChanged). */
+form > [data-form-actions][hidden] { display: none; }
 [data-card] > [data-form-actions] { margin-block: .75rem; }
 /* A sentence as a fact reads as text, not as a headline figure. */
 .facts dd[data-long] { font-size: 1rem; font-weight: 500; }
@@ -595,3 +573,38 @@ button[data-guide-step]:focus-visible { outline: 2px solid var(--focus); outline
 	[data-guide-changes] > li > button { grid-column: 2; justify-self: start; }
 	[data-guide-changes] dl { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* System > REST API > API Explorer */
+[data-rest-api-explorer] { display: grid; gap: 1rem; container-type: inline-size; }
+[data-rest-api-explorer] [data-fs-explorer-session] { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; padding: .8rem 1rem; }
+[data-rest-api-explorer] [data-fs-explorer-session] a { margin-inline-start: auto; }
+[data-rest-api-explorer] [data-fs-explorer-workspace] { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 5fr); gap: 1rem; align-items: start; }
+[data-rest-api-explorer] :is([data-fs-explorer-catalog], [data-fs-explorer-reference]) { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--fs-r-lg); }
+[data-rest-api-explorer] [data-fs-explorer-filters] { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(7rem, 100%), 1fr)); gap: .4rem; padding: .85rem; }
+[data-rest-api-explorer] [data-fs-explorer-filters] :is(input, small) { grid-column: 1 / -1; }
+[data-rest-api-explorer] [data-fs-explorer-filters] :is(input, select) { width: 100%; min-width: 0; margin: 0; }
+[data-rest-api-explorer] small { color: var(--muted); }
+[data-rest-api-explorer] [data-fs-explorer-endpoints] { max-height: 65vh; overflow-y: auto; }
+[data-rest-api-explorer] [data-fs-explorer-endpoints] summary { padding: .55rem .85rem; background: var(--inset); border-block-start: 1px solid var(--line); cursor: pointer; font-weight: 600; }
+[data-rest-api-explorer] [data-fs-explorer-endpoints] summary small { float: inline-end; }
+[data-rest-api-explorer] [data-fs-explorer-endpoints] button { display: grid; width: 100%; grid-template-columns: 3.5rem minmax(0, 1fr); align-items: baseline; gap: .2rem .5rem; padding: .5rem .85rem; text-align: start; border: 0; border-block-start: 1px solid var(--line); background: transparent; color: var(--ink); }
+[data-rest-api-explorer] [data-fs-explorer-endpoints] button:hover { background: var(--inset); }
+[data-rest-api-explorer] [data-fs-explorer-endpoints] button[aria-current] { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); box-shadow: inset 3px 0 var(--accent); }
+[data-rest-api-explorer] [data-fs-explorer-endpoints] button small { grid-column: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[data-rest-api-explorer] [data-fs-explorer-selection] { min-width: 0; }
+[data-rest-api-explorer] [data-fs-explorer-reference] > header { display: flex; gap: .65rem; align-items: baseline; padding: 1rem; border-bottom: 1px solid var(--line); }
+[data-rest-api-explorer] :is(code, dd, dt) { overflow-wrap: anywhere; }
+[data-rest-api-explorer] [data-fs-explorer-reference-body] { display: grid; gap: .8rem; padding: .9rem; }
+[data-rest-api-explorer] [data-fs-explorer-reference-body] :is(section, pre) { min-width: 0; }
+[data-rest-api-explorer] [data-fs-explorer-reference-body] > p { margin: 0; }
+[data-rest-api-explorer] [data-fs-explorer-reference-body] pre { margin: .75rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 22rem; overflow: auto; }
+@container (max-width: 42rem) {
+	[data-rest-api-explorer] [data-fs-explorer-workspace] { grid-template-columns: minmax(0, 1fr); }
+	[data-rest-api-explorer] [data-fs-explorer-endpoints] { max-height: 35vh; }
+}
+[data-rest-api-explorer] [data-fs-explorer-filters] select { font-size: .82rem; padding-inline: .5rem 1.6rem; }
+[data-rest-api-explorer] [data-fs-explorer-reference] .facts { display: grid; grid-template-columns: minmax(6rem, 28%) minmax(0, 1fr); gap: .45rem .8rem; }
+[data-rest-api-explorer] [data-fs-explorer-reference] .facts > div { display: contents; }
+[data-rest-api-explorer] [data-fs-explorer-reference] .facts :is(dt, dd) { font-size: .87rem; line-height: 1.45; margin: 0; align-self: baseline; }
+[data-rest-api-explorer] [data-fs-explorer-reference] .facts dd { font-weight: 500; }
+[data-rest-api-explorer] > [data-banner], [data-rest-api-explorer] [data-card] { margin-block: 0; }

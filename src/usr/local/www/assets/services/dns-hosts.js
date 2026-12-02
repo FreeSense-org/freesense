@@ -1,18 +1,19 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
-import {style, el, errorOutput, labeled, asIconButton, countLabel, emptyState, iconLink, rowActions, toolbar, toolbarFill, actionLink, formActions, panel} from '../shared/ui.js';
+import {addLink, pageAdd, style, el, errorOutput, labeled, asIconButton, countLabel, emptyState, iconLink, rowActions, toolbar, toolbarFill, actionLink, formActions, panel} from '../shared/ui.js';
 import {registerForm} from '../shared/commands.js';
 import {listEditor} from '../shared/settings-form.js';
 
 import {table} from '../shared/page-parts.js';
+import {message as translated} from '../shared/language.js';
 
 const page = '/services/dns/host-overrides';
 const endpoint = '/api/v1' + page;
 const fullName = row => row.host ? row.host + '.' + row.domain : row.domain;
 
 function deleteForm(row, revision, descriptor, api, signal, navigate) {
-	const form = el('form'), submit = el('button', 'Delete');
+	const form = el('form'), submit = el('button', translated('Delete'));
 	submit.type = 'submit'; submit.disabled = true;
-	submit.setAttribute('aria-label', 'Delete ' + fullName(row));
+	submit.setAttribute('aria-label', translated('Delete ') + fullName(row));
 	asIconButton(submit, 'delete', 'danger');
 	form.append(submit, errorOutput());
 	registerForm(form, {descriptor, signal, computed: {revision: () => revision, id: () => row.id},
@@ -25,10 +26,10 @@ function deleteForm(row, revision, descriptor, api, signal, navigate) {
 }
 
 function listing(content, draft, operations, api, signal, table, navigate, permissions) {
-	if (operations.createDnsHostOverride) content.append(actionLink('Add host override', page + '/edit', 'add'));
-	if (!draft.rows.length) { content.append(emptyState('No host overrides yet.')); return; }
+	if (operations.createDnsHostOverride) pageAdd(signal, content, addLink('Add host override', page + '/edit'));
+	if (!draft.rows.length) { content.append(emptyState(translated('No host overrides yet.'))); return; }
 	const bar = toolbar();
-	const search = labeled(bar, 'Search host overrides', el('input'));
+	const search = labeled(bar, translated('Search host overrides'), el('input'));
 	search.type = 'search';
 	const count = countLabel('host override');
 	bar.append(toolbarFill(), count);
@@ -41,14 +42,14 @@ function listing(content, draft, operations, api, signal, table, navigate, permi
 			const aliases = row.aliases.map(fullName).join(', ');
 			if (term && ![fullName(row), aliases, row.description, ...row.addresses].some(value => value.toLowerCase().includes(term))) continue;
 			const host = el('div'); host.append(row.host || '(domain)');
-			if (aliases) host.append(el('small', 'Additional names: ' + aliases));
+			if (aliases) host.append(el('small', translated('Additional names: ') + aliases));
 			const actions = rowActions();
 			if (permissions.dnsHostEditor) actions.append(iconLink('edit', 'Edit ' + fullName(row), page + '/edit/' + row.id));
 			if (operations.removeDnsHostOverride) actions.append(deleteForm(row, draft.revision, operations.removeDnsHostOverride, api, signal, navigate));
 			body.push([host, row.domain, row.addresses.join(', '), row.description, actions]);
 		}
 		results.replaceChildren(body.length ? table(['Host','Parent domain of host','IP to return for host','Description','Actions'], body, {sortable: [0, 1]})
-			: emptyState('No matching host overrides.'));
+			: emptyState(translated('No matching host overrides.')));
 		count.update(body.length);
 	}
 	search.addEventListener('input', display); display();
@@ -60,7 +61,7 @@ function editor(content, state, ops, api, signal, navigate, permissions) {
 	if (!descriptor) {
 		if (row) content.append(el('h2', fullName(row)), el('p', row.addresses.join(', ')), el('p', row.description),
 			el('p', row.aliases.map(fullName).join(', ')));
-		else content.append(el('p', 'Creating a host override requires write access.'));
+		else content.append(el('p', translated('Creating a host override requires write access.')));
 		return;
 	}
 	const form = el('form'); content.append(form);
@@ -69,18 +70,23 @@ function editor(content, state, ops, api, signal, navigate, permissions) {
 	if (row) computed.id = () => row.id;
 	for (const key of ['host','domain','addresses','description','aliases']) {
 		const field = fields[key];
+		const error = errorOutput(key);
 		if (field.type === 'list') {
 			const widget = listEditor(key, field, row?.[key] ?? (key === 'addresses' ? [''] : []));
-			box.append(widget.group); computed[key] = widget.read;
+			error.id = widget.group.id + '-error';
+			widget.group.setAttribute('aria-describedby', error.id);
+			box.append(widget.group, error); computed[key] = widget.read;
 		} else {
 			const input = labeled(box, field.label, el('input')); input.value = row?.[key] ?? '';
 			input.dataset.computed = key;
+			error.id = input.id + '-error';
+			input.setAttribute('aria-describedby', error.id);
+			input.closest('[data-field]').append(error);
 			computed[key] = () => field.required || input.value ? input.value : undefined;
 		}
-		box.append(errorOutput(key));
 	}
-	const submit = el('button', 'Save'); submit.type = 'submit'; submit.disabled = true;
-	form.append(formActions(...(permissions.resolver ? [actionLink('Cancel', page, 'close')] : []), submit));
+	const submit = el('button', translated('Save')); submit.type = 'submit'; submit.disabled = true;
+	form.append(formActions(...(permissions.resolver ? [actionLink(translated('Cancel'), page, 'close')] : []), submit));
 	registerForm(form, {descriptor, computed, signal, async execute(body) {
 		const receipt = await api.request(descriptor.path, {method: descriptor.method, command, body, signal});
 		if (!signal.aborted) await navigate(permissions.resolver ? page : page + '/edit/' + receipt.id,

@@ -99,10 +99,10 @@ try {
 	$pfFacts->fail = false;
 	$failAt = 'status';
 	$actions->run(11, 'RESTART GUI');
-	checkAction(end($commands) === ['/usr/bin/timeout', '-k', '2', '30', '/usr/sbin/service', 'nginx', 'status'], 'stopped service stays stopped');
+	checkAction(end($commands) === ['/usr/bin/timeout', '-f', '-k', '2', '30', '/usr/sbin/service', 'nginx', 'status'], 'stopped service stays stopped');
 	$failAt = '';
 	$actions->run(16, 'RESTART PHP-FPM');
-	checkAction(end($commands) === ['/usr/bin/timeout', '-k', '2', '30', '/usr/sbin/service', 'php_fpm', 'restart'], 'explicit active service restart');
+	checkAction(end($commands) === ['/usr/bin/timeout', '-f', '-k', '2', '30', '/usr/sbin/service', 'php_fpm', 'restart'], 'explicit active service restart');
 	$switched = [];
 	$shell = new ConsoleActions($command, $exists, store: $store, secureShell: static function (bool $enable) use (&$switched): string {
 		$switched[] = $enable;

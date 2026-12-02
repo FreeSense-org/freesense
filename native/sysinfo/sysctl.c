@@ -367,6 +367,12 @@ emit_sysctl_tree(const char *prefix)
 static int
 kenv_allowed(const char *name)
 {
+	static const char *const keys[] = {
+		"efi-version", "console", "net.isr.maxthreads", "net.isr.bindthreads",
+		"kern.ipc.nmbclusters", "hint.hwpstate_intel.0.disabled",
+		"machdep.hwpstate_amd_cppc_enable", "machdep.hwpstate_pkg_ctrl",
+		"vm.pmap.pti", "cpu_microcode_load", "cpu_microcode_name",
+	};
 	size_t i, len = strlen(name);
 
 	if (len == 0 || len > NAME_LIMIT || !islower((unsigned char)name[0]))
@@ -376,7 +382,10 @@ kenv_allowed(const char *name)
 		if (!(islower(c) || isdigit(c) || c == '.' || c == '_' || c == '-'))
 			return 0;
 	}
-	return strncmp(name, "smbios.", 7) == 0 || strcmp(name, "efi-version") == 0;
+	for (i = 0; i < nitems(keys); i++)
+		if (strcmp(name, keys[i]) == 0)
+			return 1;
+	return strncmp(name, "smbios.", 7) == 0;
 }
 
 void

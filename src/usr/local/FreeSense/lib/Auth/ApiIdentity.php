@@ -93,8 +93,7 @@ final readonly class ApiIdentity
 			$username = XmlFields::optionalText($key, 'username') ?? '';
 			// A restored XML verifier cannot revive a Fleet identity retired outside the configuration history.
 			if (($username === 'fleet-controller' || XmlFields::optionalText($key, 'managed') === 'fleet-monitor-v1')
-				&& (!class_exists(\FreeSense\Packages\Fleet\MonitorAccess::class)
-					|| !\FreeSense\Packages\Fleet\MonitorAccess::active($document, $id, $stored))) {
+				&& !\FreeSense\Fleet\MonitorAccess::active($document, $id, $stored)) {
 				return null;
 			}
 			$owner = LocalPrivileges::resolve($path, $username, $now);

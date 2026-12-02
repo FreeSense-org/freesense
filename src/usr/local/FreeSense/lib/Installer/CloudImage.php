@@ -30,12 +30,13 @@ final class CloudImage {
 	public static function files(string $filesystem, string $ttys): array {
 		self::filesystem($filesystem);
 		$zfs = $filesystem === 'zfs';
-		$rc = ['hostname' => self::HOSTNAME] + TargetConfiguration::APPLIANCE_RC + self::RC + ($zfs ? ['zfs_enable' => 'YES'] : []);
+		$rc = ['hostname' => self::HOSTNAME] + TargetConfiguration::APPLIANCE_RC + self::RC
+			+ StoragePlan::recoverySettings($zfs, false) + ($zfs ? ['zfs_enable' => 'YES'] : []);
 		// As on the installer medium, a disk that boots both ways names no console: the loader refuses the whole list when
 		// one name does not exist under the firmware it runs on.
 		// As in 1.2, a cloud image shows the kernel and rc on the serial line from the first boot: no muted console and no
 		// boot screen, so a provider's console log tells what a machine is doing. The CAM delay waits for slow virtual disks.
-		$loader = ['boot_mute' => 'NO', 'kern.cam.boot_delay' => '10000'] + InstallerMedia::loader('hybrid')
+		$loader = ['boot_mute' => 'NO', 'kern.cam.boot_delay' => '10000'] + TargetConfiguration::PANIC_LOADER + InstallerMedia::loader('hybrid')
 			+ ['beastie_disable' => 'NO']
 			// The pool names its disks by GPT label; as in 1.2 they appear under no second name.
 			+ ($zfs ? ['zfs_load' => 'YES', 'kern.geom.label.disk_ident.enable' => '0', 'kern.geom.label.gptid.enable' => '0'] : []);

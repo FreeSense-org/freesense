@@ -136,14 +136,17 @@ class LiveChartTest(unittest.TestCase):
             const ctx = canvas.getContext('2d');
             const x = Math.round(canvas.width * 0.6);
             const column = ctx.getImageData(x, 0, 1, canvas.height).data;
-            const seen = new Map();
+            // An area is a soft vertical gradient: rows that change smoothly are one band, shown by its middle row.
+            const bands = [];
+            let previous = null;
             for (let y = 0; y < canvas.height; y++) {
-                const a = column[y * 4 + 3];
-                if (a < 250) continue;
-                const key = [column[y * 4], column[y * 4 + 1], column[y * 4 + 2]].join(',');
-                seen.set(key, (seen.get(key) ?? 0) + 1);
+                if (column[y * 4 + 3] < 250) { previous = null; continue; }
+                const rgb = [column[y * 4], column[y * 4 + 1], column[y * 4 + 2]];
+                if (previous && Math.max(...rgb.map((v, i) => Math.abs(v - previous[i]))) <= 8) bands.at(-1).rows.push(rgb);
+                else bands.push({rows: [rgb]});
+                previous = rgb;
             }
-            return [...seen].filter(([, n]) => n >= 3).map(([k, n]) => [k.split(',').map(Number), n]);
+            return bands.filter(band => band.rows.length >= 3).map(band => [band.rows[Math.floor(band.rows.length / 2)], band.rows.length]);
         }""", selector)
 
     @staticmethod

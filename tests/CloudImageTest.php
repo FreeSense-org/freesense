@@ -37,6 +37,10 @@ foreach (['ufs', 'zfs'] as $filesystem) {
 		check(str_contains($rc, "$name="), "$filesystem: the appliance setting $name is kept.");
 	}
 	$loader = $files['/boot/loader.conf'][1];
+	check(str_contains($loader, 'debug.debugger_on_panic="0"'), 'A panic can reboot without a console.');
+	check(str_contains($rc, 'dumpdev="NO"') && str_contains($rc, 'savecore_enable="NO"'), 'The cloud disk has no dump device.');
+	check(str_contains($rc, 'fsck_y_enable="YES"') === !$zfs && str_contains($rc, 'background_fsck="NO"') === !$zfs,
+		'Only the UFS image enables foreground repair.');
 	check(str_contains($loader, 'boot_serial="YES"') && str_contains($loader, 'boot_multicons="YES"') && str_contains($loader, 'comconsole_speed="115200"')
 		&& !str_contains($loader, "\nconsole=") && !str_contains($loader, 'vfs.root.mountfrom'), 'Serial console for both firmware kinds.');
 	check(str_contains($loader, 'boot_mute="NO"') && !str_contains($loader, 'boot_mute="YES"') && !str_contains($loader, 'init_rc=')

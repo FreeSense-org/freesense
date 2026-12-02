@@ -1,7 +1,8 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
-import {style, el, labeled} from '../shared/ui.js';
+import {addLink, pageAdd, style, el, labeled} from '../shared/ui.js';
 import {registerForm} from '../shared/commands.js';
 import {settingsForm} from '../shared/settings-form.js';
+import {message as translated} from '../shared/language.js';
 
 const page = '/interfaces/groups';
 const endpoint = '/api/v1' + page;
@@ -25,9 +26,9 @@ function memberLabels(members, labels) {
 
 function deleteForm(row, revision, descriptor, api, signal, navigate) {
 	const form = el('form');
-	const button = el('button', 'Delete');
+	const button = el('button', translated('Delete'));
 	button.type = 'submit'; button.disabled = true; style(button, 'button.secondary');
-	button.setAttribute('aria-label', 'Delete ' + row.name);
+	button.setAttribute('aria-label', translated('Delete ') + row.name);
 	const error = el('p');
 	error.dataset.formError = ''; style(error, 'error'); error.setAttribute('role', 'alert');
 	form.append(button, error);
@@ -64,19 +65,19 @@ export async function interfaceGroupsPage(content, api, signal, listing, permiss
 		} else if (row) {
 			content.append(table(['Name', 'Members', 'Description'], [[row.name, memberLabels(row.members, labels), row.description]]));
 		} else {
-			content.append(el('p', 'Open an existing group using its edit link.'));
+			content.append(el('p', translated('Open an existing group using its edit link.')));
 		}
 		if (permissions.interfaceGroups) content.append(link('Back to Interface Groups', page));
 		return;
 	}
-	if (ops.createInterfaceGroup) content.append(link('Add group', page + '/edit'));
+	if (ops.createInterfaceGroup) pageAdd(signal, content, addLink('Add group', page + '/edit'));
 	if (!state.groups.length) {
-		content.append(el('p', 'No interface groups yet.'));
+		content.append(el('p', translated('No interface groups yet.')));
 		return;
 	}
 	const search = el('input');
 	search.type = 'search';
-	labeled(content, 'Search interface groups', search);
+	labeled(content, translated('Search interface groups'), search);
 	const actions = permissions.interfaceGroupEditor || ops.removeInterfaceGroup;
 	const searchText = [];
 	const rows = state.groups.map(row => {
@@ -95,7 +96,7 @@ export async function interfaceGroupsPage(content, api, signal, listing, permiss
 		return cells;
 	});
 	const grid = table(['Name', 'Members', 'Description', ...(actions ? ['Actions'] : [])], rows);
-	const empty = el('p', 'No matching interface groups.');
+	const empty = el('p', translated('No matching interface groups.'));
 	empty.hidden = true;
 	content.append(grid, empty);
 	search.addEventListener('input', () => {

@@ -14,9 +14,13 @@ use FreeSense\Http\FormError;
  * signing in as themselves, whatever narrower grant reached the command.
  */
 final class FullAdministrator {
+	public static function allows(DOMDocument $document, ApiIdentity $identity): bool {
+		return $identity->unrestricted() && AccountsView::holder($document, $identity)->superuser();
+	}
+
 	public static function permit(DOMDocument $document, callable $authorize, string $message): void {
 		$user = $authorize($document);
-		if (!$user instanceof ApiIdentity || !$user->unrestricted() || !AccountsView::holder($document, $user)->superuser()) {
+		if (!$user instanceof ApiIdentity || !self::allows($document, $user)) {
 			throw new FormError(403, 'forbidden', $message);
 		}
 	}

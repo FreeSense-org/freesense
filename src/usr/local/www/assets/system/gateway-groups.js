@@ -2,6 +2,7 @@
 import {actionLink, asIconButton, style, choices, el, errorOutput, formActions, hint, labeled, panel} from '../shared/ui.js';
 import {registerForm} from '../shared/commands.js';
 import {routingLink} from './static-routing.js';
+import {message as translated} from '../shared/language.js';
 
 const page = '/system/routing/groups';
 
@@ -30,13 +31,13 @@ function memberChoices(state, record, table) {
 		const saved = selectedById.get(id);
 		const tier = el('select');
 		const label = gateway?.name ?? id;
-		tier.setAttribute('aria-label','Tier for '+label);
+		tier.setAttribute('aria-label',translated('Tier for ')+label);
 		tier.add(new Option('Never',''));
 		for (let index=1; index<=record.fields.tier.max; index++) tier.add(new Option('Tier '+index,index));
 		tier.value=saved?.tier ?? '';
 
 		const vip = el('select');
-		vip.setAttribute('aria-label','Virtual IP for '+label);
+		vip.setAttribute('aria-label',translated('Virtual IP for ')+label);
 		vip.add(new Option('Interface address',''));
 		const ipv6 = gateway?.address.includes(':');
 		for (const [key,candidate] of Object.entries(state.virtualIps)) {
@@ -80,11 +81,11 @@ function editor(content,state,registry,api,signal,navigate,permissions,table) {
 			['Description',row.description ?? ''],
 			['Priority',row.members.map(member=>(state.gateways[member.gateway]?.name ?? member.gateway)+' (Tier '+member.tier+')').join(', ')],
 		]));
-		else content.append(el('p','Open a saved group to review its members.'));
+		else content.append(el('p',translated('Open a saved group to review its members.')));
 		return;
 	}
 	if (!state.linksAvailable || !Object.values(state.gateways).some(gateway=>gateway.enabled)) {
-		content.append(el('p','Configure an enabled gateway on an assigned static interface before editing groups.'));
+		content.append(el('p',translated('Configure an enabled gateway on an assigned static interface before editing groups.')));
 		return;
 	}
 	const form=el('form');
@@ -102,14 +103,14 @@ function editor(content,state,registry,api,signal,navigate,permissions,table) {
 	memberError.dataset.errorFor='members';
 	memberError.setAttribute('role','alert');
 	fieldset.append(memberError);
-	priority.append(fieldset,hint('A lower tier has higher priority. Keep all selected gateways in the same IP family.'));
+	priority.append(fieldset,hint(translated('A lower tier has higher priority. Keep all selected gateways in the same IP family.')));
 	formField(behaviour,'keep_failover_states',
 		choices(descriptor.fields.keep_failover_states,row?.keep_failover_states ?? '',state.recovery),'Keep Failover States');
 	formField(behaviour,'trigger',choices(descriptor.fields.trigger,row?.trigger ?? 'down',state.triggers),'Trigger Level');
 	formField(behaviour,'description',el('input'),'Description').value=row?.description ?? '';
-	const save=el('button','Save');
+	const save=el('button',translated('Save'));
 	save.type='submit'; save.disabled=true;
-	form.append(formActions(...(permissions.gatewayGroups ? [actionLink('Cancel',page,'close')] : []),save));
+	form.append(formActions(...(permissions.gatewayGroups ? [actionLink(translated('Cancel'),page,'close')] : []),save));
 	content.append(form);
 	const computed={revision:()=>state.revision,members:member.read};
 	if (row) computed.id=()=>row.id;
@@ -120,9 +121,9 @@ function editor(content,state,registry,api,signal,navigate,permissions,table) {
 }
 
 function removeForm(row,state,descriptor,api,signal,navigate) {
-	const form=el('form'), button=el('button','Delete');
+	const form=el('form'), button=el('button',translated('Delete'));
 	button.type='submit'; style(button, 'button.secondary'); button.disabled=true;
-	button.setAttribute('aria-label','Delete '+row.name);
+	button.setAttribute('aria-label',translated('Delete ')+row.name);
 	asIconButton(button,'delete','danger');
 	form.append(button,errorOutput());
 	registerForm(form,{descriptor,signal,computed:{id:()=>row.id,revision:()=>state.revision},
@@ -136,7 +137,7 @@ function removeForm(row,state,descriptor,api,signal,navigate) {
 function approvalControls(content,state,operations,api,signal,navigate) {
 	const approval = state.approval;
 	if (!approval) {
-		content.append(el('p','Group approval is unavailable.'));
+		content.append(el('p',translated('Group approval is unavailable.')));
 		return;
 	}
 	content.append(el('p', approval.pending ? 'Saved gateway group changes are awaiting approval.' : 'Saved and approved group configurations match.'));
@@ -169,7 +170,7 @@ export async function gatewayGroupsPage(content,api,signal,permissions,table,nav
 		api.request('/api/v1/forms',{signal}),
 	]);
 	if (signal.aborted) return;
-	content.append(el('p','Group approval records the reviewed configuration. Live forwarding integration is pending.'));
+	content.append(el('p',translated('Group approval records the reviewed configuration. Live forwarding integration is pending.')));
 	if (suffix) {
 		editor(content,state,registry,api,signal,navigate,permissions,table);
 		return;
@@ -177,7 +178,7 @@ export async function gatewayGroupsPage(content,api,signal,permissions,table,nav
 	approvalControls(content,state,registry.operations,api,signal,navigate);
 	if (registry.operations.createGatewayGroup) content.append(routingLink('Add gateway group',page+'/edit'));
 	if (!state.groups.length) {
-		content.append(el('p','No gateway groups are configured.'));
+		content.append(el('p',translated('No gateway groups are configured.')));
 		return;
 	}
 	const remove=registry.operations.removeGatewayGroup;

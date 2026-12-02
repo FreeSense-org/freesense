@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace FreeSense\System\Ha;
 
 use Closure;
+use DOMDocument;
+use FreeSense\Network\Interfaces\InterfaceBinding;
 use FreeSense\System\CommandOutput;
 use RuntimeException;
 
@@ -28,6 +30,15 @@ final readonly class PfsyncService {
 	/** Whether the settings that decide the pfsync interface differ. */
 	public static function differs(HaSyncSettings $before, HaSyncSettings $after): bool {
 		return [$before->pfsyncEnabled, $before->pfsyncInterface, $before->pfsyncPeerIp] !== [$after->pfsyncEnabled, $after->pfsyncInterface, $after->pfsyncPeerIp];
+	}
+
+	/**
+	 * At boot: nothing remembers pfsync0 across a restart, so the saved settings are put into effect again.
+	 * @return ?array{applied:bool,message:string} null when state synchronization is off
+	 */
+	public function boot(DOMDocument $document): ?array {
+		$settings = HaSyncSettings::read($document);
+		return $settings->pfsyncEnabled ? $this->apply($settings, InterfaceBinding::diagnosticAssignments($document)[$settings->pfsyncInterface] ?? '') : null;
 	}
 
 	/**

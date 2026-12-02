@@ -3,6 +3,7 @@ import {style, errorOutput, tabs as tabNav} from '../shared/ui.js';
 import {registerForm, runRegisteredForm, showErrors} from '../shared/commands.js';
 import {diagnosticPage, node, sortableHeaders, tableFrame} from '../shared/diagnostic-filters.js';
 import {ipv6Bytes} from '../shared/formats.js';
+import {message as translated} from '../shared/language.js';
 
 const SIZES = [['T', 1099511627776], ['G', 1073741824], ['M', 1048576], ['K', 1024]];
 const numeric = new Intl.Collator(undefined, {numeric: true});
@@ -30,6 +31,7 @@ function size(bytes) {
 
 function field(form, name, label, control, hint) {
 	const box = node('div');
+	box.dataset.field = '';
 	const title = node('label', label);
 	const id = 'system-' + name;
 	title.htmlFor = id;
@@ -48,9 +50,9 @@ async function copy(text, button) {
 	const label = button.textContent;
 	try {
 		await navigator.clipboard.writeText(text);
-		button.textContent = 'Copied';
+		button.textContent = translated('Copied');
 	} catch {
-		button.textContent = 'Copy failed';
+		button.textContent = translated('Copy failed');
 	}
 	setTimeout(() => { button.textContent = label; }, 1500);
 }
@@ -174,7 +176,7 @@ export async function smartPage(content, api, signal, facts) {
 	let view = Object.hasOwn(VIEWS, initial.get('view')) ? initial.get('view') : 'info';
 	const tabs = tabNav('');
 	tabs.classList.add('system-tabs');
-	tabs.setAttribute('aria-label', 'S.M.A.R.T. views');
+	tabs.setAttribute('aria-label', translated('S.M.A.R.T. views'));
 	const panel = node('section'), output = node('section');
 	output.setAttribute('aria-live', 'polite');
 	content.append(tabs, panel, output);
@@ -220,6 +222,7 @@ export async function smartPage(content, api, signal, facts) {
 		const hidden = node('input');
 		hidden.type = 'hidden'; hidden.name = 'view'; hidden.value = view;
 		const fields = node('fieldset');
+		fields.dataset.formPanel = '';
 		fields.disabled = true; fields.dataset.unlock = '';
 		form.append(fields);
 		drives(fields);
@@ -253,8 +256,9 @@ export async function smartPage(content, api, signal, facts) {
 		}
 		const form = node('form', undefined, 'system-pick');
 		form.dataset.systemRead = 'test';
-		form.setAttribute('aria-label', 'Start a self-test');
+		form.setAttribute('aria-label', translated('Start a self-test'));
 		const fields = node('fieldset');
+		fields.dataset.formPanel = '';
 		fields.disabled = true; fields.dataset.unlock = '';
 		form.append(fields);
 		drives(fields);
@@ -275,7 +279,7 @@ export async function smartPage(content, api, signal, facts) {
 		wrapper.append(form);
 		if (writes.abort) {
 			const stop = node('form', undefined, 'system-actions');
-			stop.setAttribute('aria-label', 'Abort self-tests');
+			stop.setAttribute('aria-label', translated('Abort self-tests'));
 			const device = node('input');
 			device.type = 'hidden'; device.name = 'device'; device.value = drive;
 			const button = node('button', 'Abort tests', 'secondary system-danger');
@@ -349,7 +353,7 @@ export async function tablesPage(content, api, signal, facts) {
 	status.setAttribute('role', 'status');
 	const form = node('form', undefined, 'system-filters');
 	form.dataset.diagnosticFilters = 'tables';
-	form.setAttribute('aria-label', 'Filter table entries');
+	form.setAttribute('aria-label', translated('Filter table entries'));
 	const fields = node('fieldset');
 	fields.disabled = true; fields.dataset.unlock = '';
 	form.append(fields);
@@ -383,7 +387,7 @@ export async function tablesPage(content, api, signal, facts) {
 	const removal = changes.remove && node('form');
 	let entryInput, tableInput;
 	if (removal) {
-		removal.setAttribute('aria-label', 'Remove table entries');
+		removal.setAttribute('aria-label', translated('Remove table entries'));
 		tableInput = node('input'); entryInput = node('input');
 		tableInput.type = entryInput.type = 'hidden';
 		tableInput.name = 'table'; entryInput.name = 'entry';
@@ -419,7 +423,7 @@ export async function tablesPage(content, api, signal, facts) {
 		if (!changeable) results.append(node('p', 'This table belongs to the confirmed firewall policy, so it is read-only.', 'quiet'));
 		if (changeable && changes.empty && table.total > 0) {
 			const wipe = node('form', undefined, 'system-actions');
-			wipe.setAttribute('aria-label', 'Empty table');
+			wipe.setAttribute('aria-label', translated('Empty table'));
 			const name = node('input');
 			name.type = 'hidden'; name.name = 'table'; name.value = table.name;
 			const button = node('button', 'Empty table', 'secondary system-danger');
@@ -430,7 +434,7 @@ export async function tablesPage(content, api, signal, facts) {
 			registerForm(wipe, {descriptor: changes.empty, signal, confirmation: () => 'Remove all entries from “' + table.label + '”?',
 				async execute(values) {
 					await api.request(changes.empty.path, {method: changes.empty.method, command: 'emptyTable', body: values, signal});
-					if (!signal.aborted) { await load(query, false); status.textContent = 'The table was emptied.'; }
+					if (!signal.aborted) { await load(query, false); status.textContent = translated('The table was emptied.'); }
 				}});
 			results.append(wipe);
 		}
@@ -455,7 +459,7 @@ export async function tablesPage(content, api, signal, facts) {
 					if (showActions) {
 						const remove = node('button', 'Remove', 'secondary system-remove');
 						remove.type = 'button';
-						remove.setAttribute('aria-label', 'Remove ' + row.address);
+						remove.setAttribute('aria-label', translated('Remove ') + row.address);
 						remove.addEventListener('click', () => {
 							tableInput.value = table.name;
 							entryInput.value = row.address;
@@ -493,7 +497,7 @@ export async function tablesPage(content, api, signal, facts) {
 			confirmation: values => 'Remove “' + values.entry + '” from “' + (current.tables.find(item => item.name === values.table)?.label ?? values.table) + '”?',
 			async execute(values) {
 				await api.request(changes.remove.path, {method: changes.remove.method, command: 'removeTableEntry', body: values, signal});
-				if (!signal.aborted) { await load(query, false); status.textContent = 'The address was removed.'; }
+				if (!signal.aborted) { await load(query, false); status.textContent = translated('The address was removed.'); }
 			}});
 	}
 	const included = {table: () => picker.value !== '', filter: () => search.value !== ''};

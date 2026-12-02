@@ -4,7 +4,7 @@
 import {message as t, serverMessage} from '../shared/language.js';
 import {recordList} from '../shared/record-list.js';
 import {editorDialog, rowCommand, settingsForm} from '../shared/settings-form.js';
-import {button, el, emptyState, iconButton, labeled} from '../shared/ui.js';
+import {el, emptyState, iconButton, labeled} from '../shared/ui.js';
 
 export const SERVICE = '/services/captive-portal';
 
@@ -105,7 +105,7 @@ export async function recordTab(ctx, spec) {
 	});
 	recordList(content, {
 		signal, rows,
-		buttons: operations[createName] ? [button(t('Add'), () => open(createName, spec.addTitle, {revision: data.revision, ...spec.defaults}, {}), '')] : [],
+		create: operations[createName] ? {label: t('Add'), open: () => open(createName, spec.addTitle, {revision: data.revision, ...spec.defaults}, {})} : null,
 		search: t('Search'), noun: spec.noun, nouns: spec.nouns, empty: spec.empty,
 		text: spec.search, columns: spec.columns,
 		actions: row => {

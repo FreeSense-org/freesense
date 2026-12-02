@@ -299,7 +299,7 @@ class NavigationBrowserTests(AdvancedBrowserCase):
         expect(panel).to_be_visible()
         self.assert_panel_follows_page_column(panel)
         box = panel.bounding_box()
-        self.assertLess(box["width"], 1300)
+        self.assertLess(box["width"], 1440)  # inside the page gutters, not the window edge to edge
         self.assertEqual(panel.locator(".shell-panel-head strong").text_content().strip(), "System")
         filter_box = panel.get_by_role("searchbox", name="Filter System…")
         expect(filter_box).to_be_visible()

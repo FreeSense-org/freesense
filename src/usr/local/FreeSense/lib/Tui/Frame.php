@@ -25,8 +25,8 @@ final class Frame {
 		$canvas->text(2, 1, ' FreeSense ', $theme->accentBold());
 		$canvas->text(13, 1, ' /  ' . $section, $theme->dim());
 		if ($right !== '') {
-			$canvas->text($cols - 2 - strlen($right), 1, $right, $theme->dim());
+			$canvas->text($cols - 2 - TextWidth::width($right), 1, $right, $theme->dim());
 		}
-		$canvas->text(2, $rows - 2, strlen($hint) <= $cols - 4 ? $hint : substr($hint, 0, $cols - 5) . '~', $theme->dim());
+		$canvas->text(2, $rows - 2, TextWidth::clip($hint, $cols - 4, '~'), $theme->dim());
 	}
 }

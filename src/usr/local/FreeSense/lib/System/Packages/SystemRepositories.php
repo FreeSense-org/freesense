@@ -43,4 +43,9 @@ final readonly class SystemRepositories {
 	public function names(): array {
 		return array_column(array_filter($this->all(), static fn(array $repo): bool => $repo['enabled']), 'name');
 	}
+
+	/** @return list<string> enabled repositories that can provide System updates */
+	public function updateSources(): array {
+		return array_values(array_diff($this->names(), PackageGuard::OPTIONAL_REPOSITORIES));
+	}
 }

@@ -50,12 +50,12 @@ export async function render(ctx) {
 		buttons.push(form);
 	}
 	if (operations.wakeDevice) buttons.push(button(t('Wake a MAC address'), () => wakeOne({})));
-	if (operations.saveWakeDevice) buttons.push(button(t('Add device'), () => edit({}, t('Add device')), ''));
 	// One row of equally high buttons.
 	for (const item of buttons) for (const control of [item, ...item.querySelectorAll('button')]) control.classList.remove(theme['button.small']);
 
 	recordList(content, {
 		signal, buttons,
+		create: operations.saveWakeDevice ? {label: t('Add device'), open: () => edit({}, t('Add device'))} : null,
 		rows: data.devices,
 		search: t('Search devices, MAC addresses'), noun: t('device'), nouns: t('devices'),
 		empty: t('No devices saved yet.'), emptyDetail: t('Save the machines you wake regularly, or wake any MAC address directly.'),

@@ -40,7 +40,7 @@ export function pagedTable(ctx, rows, headers, toRow, empty) {
 
 function deleteForm(row, descriptor, api, signal, reload) {
 	const form = el('form');
-	const submit = el('button', 'Delete');
+	const submit = el('button', message('Delete'));
 	submit.type = 'submit';
 	submit.setAttribute('aria-label', message('Delete SA {spi}', {spi: '0x' + row.spi}));
 	asIconButton(submit, 'delete', 'danger');

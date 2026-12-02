@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 // Services > NTP: the Settings, ACLs, Serial GPS and PPS tabs of the pinned services_ntpd*.php, in their field order, each one
 // descriptor-driven form (settingsForm) with an accordion. Pinned help text moved into the panel `?` popovers. Saving restarts ntpd.
-import {settingsForm} from '../shared/settings-form.js';
+import {serviceToggle, settingsForm} from '../shared/settings-form.js';
 import {message} from '../shared/language.js';
 import {banner, control, el, hint, labeled, multiselect, style} from '../shared/ui.js';
 
@@ -204,9 +204,10 @@ export async function render(ctx) {
 		gpsinitcmd: textEditor('gpsinitcmd', 'GPS Initialization', 8),
 	}};
 	const required = Object.entries(descriptor.fields).filter(([, spec]) => spec.required).map(([name]) => name);
-	settingsForm(target, {operation, descriptor, values, title: message(title), submit: message('Save'), api, signal, fieldEditors,
+	const settings = settingsForm(target, {operation, descriptor, values, title: message(title), submit: message('Save'), api, signal, fieldEditors,
 		sections: sections(state), alwaysSubmit: required, accordion: id,
 		saved: receipt => ctx.reload(message(receipt?.message ?? 'NTP settings saved.'))});
+	if (id === 'services-ntp') serviceToggle(signal, {...settings, name: 'NTP', enabled: state.enable, installed: state.installed, running: state.running});
 	if (id === 'services-ntp-gps') wireGps(target.querySelector('form'));
 	// The server name needs the room; the three flags are narrow (theme.css --repeat-template).
 	const servers = target.querySelector('[data-computed="servers"]');

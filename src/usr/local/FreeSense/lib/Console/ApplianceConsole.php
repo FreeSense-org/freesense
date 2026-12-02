@@ -29,7 +29,13 @@ final class ApplianceConsole {
 		private readonly ?Closure $provisioningStatus = null,
 		/** Confirms the default firewall policy after an assignment. Returns a console sentence. */
 		private readonly ?Closure $baseline = null,
+		private readonly ConsoleText $text = new ConsoleText(),
 	) {}
+
+	/** Whether the next line answers a question of the last one (so a caller can show it as the answer to that question). */
+	public function awaitsConfirmation(): bool {
+		return $this->confirmPoweroff || $this->pendingSingle !== null;
+	}
 
 	public function handle(string $line): string {
 		$line = trim($line);
@@ -37,14 +43,14 @@ final class ApplianceConsole {
 			$this->confirmPoweroff = false;
 			if ($line === 'POWER OFF') {
 				($this->poweroff)();
-				return 'Shutdown requested.';
+				return $this->text->t('Shutdown requested.');
 			}
-			return 'Shutdown cancelled.';
+			return $this->text->t('Shutdown cancelled.');
 		}
 		if ($this->pendingSingle !== null) {
 			$pending = $this->pendingSingle;
 			$this->pendingSingle = null;
-			return $line === 'SINGLE' ? $this->assignSingle(...$pending) : 'Single-interface assignment cancelled.';
+			return $line === 'SINGLE' ? $this->assignSingle(...$pending) : $this->text->t('Single-interface assignment cancelled.');
 		}
 		if ($line === 'status') {
 			return $this->status();
@@ -57,48 +63,50 @@ final class ApplianceConsole {
 		}
 		if ($line === 'poweroff') {
 			$this->confirmPoweroff = true;
-			return 'Type POWER OFF to shut down this appliance. Any other input cancels.';
+			return $this->text->t('Type {word} to shut down this appliance. Any other input cancels.', ['word' => 'POWER OFF']);
 		}
-		return 'Commands: status | lan <device> | single <device> [dhcp|address/prefix [gateway]] | poweroff';
+		return $this->text->t('Commands: {list}', ['list' => 'status | lan <device> | single <device> [dhcp|address/prefix [gateway]] | poweroff']);
 	}
 
 	/** The 1.2 assignment without a LAN: show what goes, then require the confirmation. */
 	private function reviewSingle(string $device, string $address, ?string $gateway): string {
 		if (LanAssignment::present($device, $this->interfaces) === null) {
-			return 'Refused: select a present interface from status.';
+			return $this->selectPresent();
 		}
 		$doc = ConfigurationDocument::parse($this->store->read());
 		$removed = SingleInterface::removes($doc);
 		try {
 			SingleInterface::apply($doc, $device, $address, $gateway);
 		} catch (InvalidArgumentException | DomainException $error) {
-			return 'Refused: ' . $error->getMessage();
+			return $this->text->t('Refused: {reason}', ['reason' => $this->text->message($error->getMessage())]);
 		}
 		$this->pendingSingle = [$device, $address, $gateway];
-		return implode("\n", ["Single-interface appliance on $device ($address" . ($gateway === null ? '' : ", gateway $gateway") . ').',
-			$removed === [] ? 'Nothing is removed.' : 'Removed: ' . implode(', ', $removed) . '.',
-			'The WebUI and Secure Shell are passed from private networks only; add WAN rules for anything else.',
-			'Type SINGLE to save. Any other input cancels.']);
+		return implode("\n", [$gateway === null ? $this->text->t('Single-interface appliance on {device} ({address}).', ['device' => $device, 'address' => $address])
+				: $this->text->t('Single-interface appliance on {device} ({address}, gateway {gateway}).', ['device' => $device, 'address' => $address, 'gateway' => $gateway]),
+			$removed === [] ? $this->text->t('Nothing is removed.') : $this->text->t('Removed: {list}.', ['list' => implode(', ', $removed)]),
+			$this->text->t('The WebUI and Secure Shell are passed from private networks only; add WAN rules for anything else.'),
+			$this->text->t('Type {word} to save. Any other input cancels.', ['word' => 'SINGLE'])]);
 	}
 
 	private function assignSingle(string $device, string $address, ?string $gateway): string {
 		$this->store->editDocument(static fn(DOMDocument $doc) => SingleInterface::apply($doc, $device, $address, $gateway));
-		return "Saved the single-interface assignment of $device. It takes effect at the next start (option 5).";
+		return $this->text->t('Saved the single-interface assignment of {device}. It takes effect at the next start (option 5).', ['device' => $device]);
 	}
 
 	private function status(): string {
 		$xml = $this->store->read();
 		$document = ConfigurationDocument::parse($xml);
 		$xpath = new DOMXPath($document);
-		$lines = ['Firmware ' . $this->firmware, 'PHP ' . PHP_VERSION, 'Configuration SHA-256 ' . hash('sha256', $xml)];
+		$lines = [$this->text->t('Firmware {version}', ['version' => $this->firmware]), 'PHP ' . PHP_VERSION,
+			$this->text->t('Configuration SHA-256 {hash}', ['hash' => hash('sha256', $xml)])];
 		$provisioning = $this->provisioningStatus === null ? null : ($this->provisioningStatus)();
 		if ($provisioning !== null) {
-			$lines[] = $provisioning;
+			$lines[] = $this->text->message($provisioning);
 		}
-		$lines[] = 'Present interfaces ' . implode(' ', array_keys($this->interfaces->collect()->devices));
+		$lines[] = $this->text->t('Present interfaces {list}', ['list' => implode(' ', array_keys($this->interfaces->collect()->devices))]);
 		foreach ($xpath->query('/freesense/interfaces/*') as $interface) {
 			$device = json_encode($xpath->evaluate('string(if)', $interface), JSON_THROW_ON_ERROR);
-			$lines[] = 'Assignment ' . $interface->nodeName . ' ' . $device;
+			$lines[] = $this->text->t('Assignment {role} {device}', ['role' => $interface->nodeName, 'device' => $device]);
 		}
 		return implode("\n", $lines);
 	}
@@ -106,17 +114,21 @@ final class ApplianceConsole {
 	private function assignLan(string $device): string {
 		$assignment = LanAssignment::present($device, $this->interfaces);
 		if ($assignment === null) {
-			return 'Refused: select a present interface from status.';
+			return $this->selectPresent();
 		}
 		$this->store->update($assignment->apply(...));
 		$policy = '';
 		if ($this->baseline !== null) {
 			try {
-				$policy = ' ' . ($this->baseline)();
+				$policy = ' ' . $this->text->message(($this->baseline)());
 			} catch (\Throwable) {
-				$policy = ' The default firewall policy could not be confirmed. Review Administration tools (12).';
+				$policy = ' ' . $this->text->t('The default firewall policy could not be confirmed. Review Administration tools (12).');
 			}
 		}
-		return "Saved LAN assignment: $device (configuration only)." . $policy;
+		return $this->text->t('Saved LAN assignment: {device} (configuration only).', ['device' => $device]) . $policy;
+	}
+
+	private function selectPresent(): string {
+		return $this->text->t('Refused: select a present interface from {command}.', ['command' => 'status']);
 	}
 }

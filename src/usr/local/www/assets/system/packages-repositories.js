@@ -5,7 +5,7 @@
 // wins, whatever the versions are.
 import {message} from '../shared/language.js';
 import {settingsForm} from '../shared/settings-form.js';
-import {badge, banner, button, countLabel, el, helpNote, hint, iconButton, iconLink, modal, rowActions, toolbar, toolbarFill, formCancel} from '../shared/ui.js';
+import {addButton, badge, banner, countLabel, el, helpNote, hint, iconButton, iconLink, modal, rowActions, toolbar, toolbarFill, formCancel} from '../shared/ui.js';
 import {table} from '../shared/page-parts.js';
 import {actionForm, base, field, runningNotice} from './packages-common.js';
 
@@ -89,7 +89,7 @@ export async function render(ctx) {
 				done: () => ctx.navigate(base + '/install', message('The package list is being fetched.'))}));
 	}
 	if (operations.savePackageRepository && state.custom.length < state.max) {
-		toolbarNode.append(button(message('Add repository'), () => openEditor(content, {descriptor: operations.savePackageRepository, title: message('Add repository'),
+		toolbarNode.append(addButton(message('Add repository'), () => openEditor(content, {descriptor: operations.savePackageRepository, title: message('Add repository'),
 			values: {revision: state.revision, id: '', enable: true, name: '', descr: '', url: 'https://', signature_type: 'fingerprints', key: '',
 				ack_unsigned: false}}, api, signal, refresh), ''));
 	}

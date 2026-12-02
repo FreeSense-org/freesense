@@ -5,9 +5,10 @@
 // picker fills APN, phone number and credentials when mobile-broadband-provider-info is installed. Controls come from shared/ui.js.
 import {registerForm} from '../shared/commands.js';
 import {settingsForm} from '../shared/settings-form.js';
-import {asIconButton, badge, button, countLabel, el, emptyState, errorOutput, hint, iconButton, labeled, modal, repeater, repeatRow,
-	rowActions, tab, tabs, toolbar, toolbarFill} from '../shared/ui.js';
+import {addButton, pageAdd, asIconButton, badge, countLabel, el, emptyState, errorOutput, hint, iconButton, labeled, modal, repeater, repeatRow,
+	rowActions, tab, tabs, toolbar, toolbarFill, formCancel} from '../shared/ui.js';
 import {table} from '../shared/page-parts.js';
+import {message as translated} from '../shared/language.js';
 
 const page = '/interfaces/ppps';
 const endpoint = '/api/v1' + page;
@@ -46,7 +47,7 @@ function linksEditor(state, typeOf) {
 			};
 			fill();
 			const holder = el('div');
-			const cells = [labeled(holder, 'Link interface ' + (rows.length + 1), port)];
+			const cells = [labeled(holder, translated('Link interface ') + (rows.length + 1), port)];
 			const inputs = {port};
 			for (const key of ['localip', 'subnet', 'gateway', 'bandwidth', 'mtu', 'mru', 'mrru']) {
 				const input = el('input');
@@ -129,10 +130,10 @@ function openEditor(content, state, row, operation, descriptor, api, signal, rel
 	};
 	typeControl?.addEventListener('change', applyType);
 	if (state.providers?.available) providerPicker(form, view.panels.get('Modem'), state, api, signal, values);
-	else view.panels.get('Modem')?.append(hint('The cellular provider list (mobile-broadband-provider-info) is not installed; enter the values from your provider.'));
+	else view.panels.get('Modem')?.append(hint(translated('The cellular provider list (mobile-broadband-provider-info) is not installed; enter the values from your provider.')));
 	applyType();
 	view.show('General');
-	form.querySelector('[data-form-actions]')?.prepend(button('Cancel', () => editor.close()));
+	formCancel(form, () => editor.close());
 	editor.open();
 }
 
@@ -141,13 +142,13 @@ function providerPicker(form, panel, state, api, signal, values) {
 	if (!panel) return;
 	const field = name => form.querySelector(`[name="${name}"], [data-computed="${name}"]`);
 	const holder = el('div');
-	const country = labeled(holder, 'Country', el('select'));
+	const country = labeled(holder, translated('Country'), el('select'));
 	country.add(new Option('Choose a country', ''));
 	for (const code of state.providers.countries) country.add(new Option(code, code));
 	country.value = values.country ?? '';
-	const provider = labeled(holder, 'Provider', el('select'));
-	const plan = labeled(holder, 'Plan', el('select'));
-	holder.append(hint('Select to fill in service provider data.'));
+	const provider = labeled(holder, translated('Provider'), el('select'));
+	const plan = labeled(holder, translated('Plan'), el('select'));
+	holder.append(hint(translated('Select to fill in service provider data.')));
 	let plans = [];
 	const load = async query => (await api.request(endpoint + '/edit?' + new URLSearchParams(query), {signal})).providers;
 	country.addEventListener('change', async () => {
@@ -171,11 +172,11 @@ function providerPicker(form, panel, state, api, signal, values) {
 
 function deleteForm(row, state, descriptor, api, signal, reload) {
 	const form = el('form');
-	const submit = el('button', 'Delete');
+	const submit = el('button', translated('Delete'));
 	submit.type = 'submit';
-	submit.setAttribute('aria-label', 'Delete ' + row.device);
+	submit.setAttribute('aria-label', translated('Delete ') + row.device);
 	asIconButton(submit, 'delete', 'danger');
-	if (row.usedBy) { submit.disabled = true; submit.title = 'In use by ' + row.usedBy.toUpperCase(); }
+	if (row.usedBy) { submit.disabled = true; submit.title = translated('In use by ') + row.usedBy.toUpperCase(); }
 	form.append(submit, errorOutput('id'), errorOutput());
 	registerForm(form, {descriptor, signal, computed: {revision: () => state.revision, id: () => row.id},
 		confirmation: () => 'Delete the PPP link ' + row.device + '?',
@@ -196,15 +197,15 @@ export async function render(ctx) {
 	const editorState = async id => api.request(endpoint + '/edit' + (id === null ? '' : '/' + id), {signal});
 	const open = async row => openEditor(target, await editorState(row?.id ?? null), row, row ? 'editPpp' : 'createPpp', ops[row ? 'editPpp' : 'createPpp'], api, signal, reload);
 	const bar = toolbar();
-	const search = labeled(bar, 'Search PPPs', el('input'));
+	const search = labeled(bar, translated('Search PPPs'), el('input'));
 	search.type = 'search';
-	search.placeholder = 'Search PPPs…';
+	search.placeholder = translated('Search PPPs…');
 	const count = countLabel('PPP');
 	bar.append(toolbarFill(), count);
-	if (ops.createPpp) bar.append(button('Add PPP', () => open(null), ''));
+	if (ops.createPpp) pageAdd(signal, bar, addButton(translated('Add PPP'), () => open(null)));
 	if (ops.applyPpp && state.rows.some(row => row.usedBy)) {
 		const connect = el('form');
-		const submit = el('button', 'Connect');
+		const submit = el('button', translated('Connect'));
 		submit.type = 'submit';
 		connect.append(submit, errorOutput());
 		registerForm(connect, {descriptor: ops.applyPpp, signal, computed: {revision: () => state.revision}, async execute(body) {

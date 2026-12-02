@@ -6,6 +6,7 @@ import {RequestError} from '../shared/commands.js';
 import {buildField, fieldType} from '../shared/field-types.js';
 import {settingsForm} from '../shared/settings-form.js';
 import {button, choices, el, fieldset, hint, iconButton, labeled, repeater, repeatRow} from '../shared/ui.js';
+import {message as translated} from '../shared/language.js';
 
 const operation = 'saveGeneralSetup';
 const errorId = operation + '-dns_servers-error';
@@ -80,11 +81,11 @@ function dnsServersEditor(descriptor) {
 		function renumber() {
 			rows.forEach((row, index) => {
 				const number = index + 1;
-				caption(row.address.inputs[0]).textContent = 'DNS Server ' + number;
-				caption(row.host.inputs[0]).textContent = 'DNS Hostname ' + number;
-				if (row.gateway) caption(row.gateway).textContent = 'Gateway ' + number;
-				row.remove.setAttribute('aria-label', 'Delete DNS server ' + number);
-				row.remove.title = 'Delete DNS server ' + number;
+				caption(row.address.inputs[0]).textContent = translated('DNS Server ') + number;
+				caption(row.host.inputs[0]).textContent = translated('DNS Hostname ') + number;
+				if (row.gateway) caption(row.gateway).textContent = translated('Gateway ') + number;
+				row.remove.setAttribute('aria-label', translated('Delete DNS server ') + number);
+				row.remove.title = translated('Delete DNS server ') + number;
 				row.remove.hidden = rows.length < 2;
 			});
 			addButton.disabled = rows.length >= spec.maxItems;
@@ -94,14 +95,14 @@ function dnsServersEditor(descriptor) {
 			const address = buildField(fieldType(addressSpec), addressSpec, value.address, {name: 'dns_servers', errorId, report});
 			const host = buildField(fieldType(hostSpec), hostSpec, value.hostname, {name: 'dns_servers', errorId, report});
 			const cells = el('div');
-			labeled(cells, 'DNS Server', address.inputs[0]);
-			labeled(cells, 'DNS Hostname', host.inputs[0]);
+			labeled(cells, translated('DNS Server'), address.inputs[0]);
+			labeled(cells, translated('DNS Hostname'), host.inputs[0]);
 			let gateway = null;
 			if (withGateway) {
 				const known = Object.keys(labels);
 				const stored = value.gateway ?? 'none';
 				gateway = choices({choices: known.includes(stored) ? known : [...known, stored]}, stored, labels);
-				labeled(cells, 'Gateway', gateway);
+				labeled(cells, translated('Gateway'), gateway);
 			}
 			for (const label of cells.querySelectorAll('label')) label.classList.add('visually-hidden');
 			const remove = iconButton('delete', 'Delete', () => {
@@ -187,10 +188,10 @@ async function generalSetupPage(content, api, signal, saved) {
 	const apply = registry.operations.applyGeneralSetup;
 	if (!save) {
 		const list = el('dl');
-		list.append(el('dt', 'Hostname'), el('dd', state.hostname), el('dt', 'Domain'), el('dd', state.domain),
-			el('dt', 'DNS Servers'), el('dd', state.dns_servers.map(server => server.address).join(', ') || 'None'),
-			el('dt', 'Timezone'), el('dd', state.timezone), el('dt', 'Timeservers'), el('dd', state.timeservers.join(' ')),
-			el('dt', 'Language'), el('dd', state.language));
+		list.append(el('dt', translated('Hostname')), el('dd', state.hostname), el('dt', translated('Domain')), el('dd', state.domain),
+			el('dt', translated('DNS Servers')), el('dd', state.dns_servers.map(server => server.address).join(', ') || 'None'),
+			el('dt', translated('Timezone')), el('dd', state.timezone), el('dt', translated('Timeservers')), el('dd', state.timeservers.join(' ')),
+			el('dt', translated('Language')), el('dd', state.language));
 		content.append(list);
 		return;
 	}

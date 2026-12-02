@@ -81,6 +81,8 @@ use FreeSense\Web\{AccountProfile,DashboardLayout,PackageWidget};
 
 /* Bind the local browser, status API and independent firewall permissions to one front controller. */
 final readonly class ManagementRouter {
+	private \FreeSense\Language\Translations $translations;
+
 	private static function resolverOverview(\DOMDocument $document): array {
 		$settings = ResolverSettings::fromDocument($document);
 		return $settings->forwarding() + ['service' => $settings->serviceSettings(), 'custom' => \FreeSense\Http\Dns\ResolverCustomForm::draft($document)];
@@ -96,7 +98,10 @@ final readonly class ManagementRouter {
 		private ?\Closure $nicSettings = null, private ?\Closure $accounts = null,
 		private ?DiagnosticReaders $diagnosticReaders = null,
 		private ?array $neighborReaders = null, private ?NoticeInbox $notices = null, private ?RestApiRequestLog $requestLog = null,
-		private ?RestApiRuntime $apiRuntime = null) {}
+		private ?RestApiRuntime $apiRuntime = null) {
+		// One set of catalogues and translators for every request this router answers; files are re-read only when they change.
+		$this->translations = new \FreeSense\Language\Translations(new \FreeSense\Language\Catalogues($prefix . '/share/FreeSense/lang'));
+	}
 
 	private static function configurationHistory(ConfigurationStore $store, array $query, bool $canRestore): ManagementResponse {
 		if (!array_key_exists('revision', $query)) {
@@ -141,7 +146,13 @@ final readonly class ManagementRouter {
 	/** Answer one request, then record it in the REST API request log when the saved level asks for it. */
 	public function dispatch(array $server): ManagementResponse {
 		$started = hrtime(true);
-		$response = $this->answer($server);
+		$language = new RequestLanguage();
+		try {
+			$response = $this->answer($server, $language);
+		} catch (FormError $error) {
+			$response = $error->response();
+		}
+		$response = (new ResponseTranslation($this->translations, $this->configDir))->apply($response, $language);
 		$this->record($server, $response, (int)((hrtime(true) - $started) / 1000000));
 		return $response;
 	}
@@ -176,7 +187,7 @@ final readonly class ManagementRouter {
 		}
 	}
 
-	private function answer(array $server): ManagementResponse {
+	private function answer(array $server, RequestLanguage $language): ManagementResponse {
 		$host = $server['HTTP_HOST'] ?? '';
 		if (!in_array($server['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true)
 			|| !preg_match('/\A(?:127\.0\.0\.1|\[::1\])(?::([1-9][0-9]{0,4}))?\z/', $host, $port)
@@ -215,6 +226,7 @@ final readonly class ManagementRouter {
 		}
 		$packages = [];
 		$package = null;
+		$packagePage = null;
 		$moduleFile = null;
 		$extensionRoute = $route === null && preg_match('~^/(?:vpn|status|services|system|assets/packages)/~', $path);
 		if ($form instanceof DashboardForm || in_array($route, [ManagementRoute::SignIn, ManagementRoute::Identity, ManagementRoute::Forms,
@@ -225,6 +237,7 @@ final readonly class ManagementRouter {
 				foreach ($packages as $item) {
 					if ($item->pagePath === $path) {
 						$route = ManagementRoute::Shell;
+						$packagePage = $item;
 						break;
 					}
 					if ($item->module !== null && $path === '/assets/packages/' . $item->module . '/page.js') {
@@ -267,6 +280,8 @@ final readonly class ManagementRouter {
 			}
 			if (!$write && $route === ManagementRoute::PackageDetail && $package !== null) {
 				$query = $package->query($raw);
+			} elseif ($packagePage !== null) {
+				$query = $packagePage->query($raw);
 			} else {
 				$queryPage = $raw !== '' && in_array($route, [ManagementRoute::Shell, ManagementRoute::CatalogData], true) ? PageCatalog::standard()->match($path) : null;
 				$query = $queryPage !== null ? $queryPage->page->query($raw) : ($write || $route === ManagementRoute::PackageDownload
@@ -292,6 +307,7 @@ final readonly class ManagementRouter {
 		}
 		$store = new ConfigurationStore($this->configDir);
 		$document = $store->document();
+		$language->note($document);
 		$signIn = new SignInRoutes($store, $this->webOrigin !== '' ? $this->webOrigin : null);
 		if ($route === ManagementRoute::Login) {
 			if (RestApiAccess::listenerId($server) !== '') {
@@ -300,6 +316,7 @@ final readonly class ManagementRouter {
 			return $signIn->login($server);
 		}
 		$identity = ApiIdentity::authenticate($document, $server['HTTP_AUTHORIZATION'] ?? '', time());
+		$language->note($document, $identity);
 		// A listener serves only the API of its keys; the sign-in service belongs to the WebUI.
 		$refused = RestApiAccess::refusal($document, $identity, $server, SignInRoutes::clientAddress($server));
 		if ($refused !== null) {
@@ -372,9 +389,11 @@ final readonly class ManagementRouter {
 			ManagementRoute::Appearance => new ManagementResponse(200, ['data' =>
 				(new \FreeSense\Web\AccountAppearance($store->directory,$identity))->read() + [
 					'fields' => \FreeSense\Web\AccountAppearance::fields($identity),
-					'choiceLabels' => \FreeSense\Web\AccountAppearance::choices($identity),
-					'systemLanguage' => \FreeSense\Web\AccountAppearance::systemLanguage($document),
+					'choiceLabels' => \FreeSense\Web\AccountAppearance::choices($identity,$this->translations->catalogues()),
+					'systemLanguage' => \FreeSense\Web\AccountAppearance::systemLanguage($document,$this->translations->catalogues()),
 				]]),
+			ManagementRoute::Language => LanguageView::read($this->translations->catalogues(),
+				$store->directory, $document, $identity, $query, $server),
 			ManagementRoute::Forms => $this->forms($identity, $visible, $document),
 			ManagementRoute::ConfigurationHistory => self::configurationHistory($store, $query, $identity->allows(ApiPermission::RestoreConfigurationHistory)),
 			ManagementRoute::GatewayHistory => GatewayStatusView::history($store,$document,$uri,$this->gatewayHistory),
@@ -404,8 +423,8 @@ final readonly class ManagementRouter {
 			ManagementRoute::RemoteSyslogActivation => RemoteSyslogActivationForm::status($store,$document),
 			ManagementRoute::Packages => new ManagementResponse(200, ['data' => array_values(array_map(
 				static fn(PackageRegistration $item): array => ['id' => $item->id, 'title' => $item->title], $visible))]),
-			ManagementRoute::PackageDownload => $package->readFile($raw, $path === $package->archivePath()),
-			ManagementRoute::PackageDetail => $this->packageDetail($package, $identity, $query),
+			ManagementRoute::PackageDownload => $package->readFile($document, $identity, $raw, $path === $package->archivePath()),
+			ManagementRoute::PackageDetail => $this->packageDetail($package, $identity, $document, $query),
 			ManagementRoute::FirewallRules => $this->rules($store, $document, $identity),
 			ManagementRoute::FirewallPortAliases => new ManagementResponse(200, ['data' => AliasCatalog::Ports->draft($document)]),
 			ManagementRoute::FirewallUrlAliases => \FreeSense\Http\Firewall\UrlAliasForm::listing($document),
@@ -484,19 +503,19 @@ final readonly class ManagementRouter {
 			&& $actual === $base . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $asset) ? [$asset, 'text/javascript'] : null;
 	}
 
-	private function packageDetail(?PackageRegistration $package, ApiIdentity $identity, array $query): ManagementResponse {
+	private function packageDetail(?PackageRegistration $package, ApiIdentity $identity, DOMDocument $document, array $query): ManagementResponse {
 		if ($package === null) {
 			return ManagementResponse::error(404, 'not_found', 'No installed package page.');
 		}
 		try {
-			$values = $package->values($query);
+			$values = $package->values($query,$document,$identity);
 		} catch (\FreeSense\Validation\InvalidField $error) {
 			return FormError::validation($error, $package->queryFields, 'Check the package query.')->response();
 		} catch (FormError $error) {
 			return $error->response();
 		}
 		$data = ['id' => $package->id, 'title' => $package->title, 'values' => $values,
-			'operations' => $package->allowed($identity, true) ? array_keys($package->commands) : []] + $package->downloads();
+			'operations' => $package->allowed($identity, true) ? array_keys($package->commands) : []] + $package->downloads($document, $identity);
 		if ($package->queryFields !== []) {
 			$data['queryFields'] = $package->queryFields;
 		}
@@ -517,6 +536,8 @@ final readonly class ManagementRouter {
 		$forms = [];
 		foreach (self::systemCommands($this->prefix) as $id => $form) {
 			if ($form instanceof ProfileForm && !$identity->localAccount) continue;
+			if ($form instanceof \FreeSense\Http\System\FleetChangeForm && !\FreeSense\Http\System\FleetChangeForm::allowed($document,$identity)) continue;
+			if ($form === \FreeSense\Http\Accounts\AccountsForm::FleetConsent && !\FreeSense\Http\Backup\FullAdministrator::allows($document,$identity)) continue;
 			if ($identity->allows($form->permission())) {
 				$schema = match (true) {
 					$form instanceof DashboardForm => $form->schema($document, PackageWidget::visible($packages,$identity)),
@@ -640,6 +661,8 @@ final readonly class ManagementRouter {
 					? PolicyActivation::forStore($store)->withActive($execute, $authorize) : $store->editDocument($execute);
 			} catch (ActivationConflict $error) {
 				throw new FormError(409, 'activation_conflict', $error->getMessage());
+			} catch (Packages\PackageRefused $error) {
+				throw new FormError(409, 'package_refused', $error->getMessage());
 			} catch (\DomainException) {
 				throw new FormError(409, 'revision_conflict', 'The package state changed. Refresh it before submitting.');
 			} catch (\InvalidArgumentException $error) {

@@ -72,7 +72,7 @@ final class FakeAccounts implements AccountOperations {
 
 	public function users(PrivilegeHolder $caller): array {
 		$this->guard('users', [$caller]);
-		return ['revision' => self::REVISION, 'users' => $this->users];
+		return ['revision' => self::REVISION, 'users' => $this->users, 'shellPrograms' => []];
 	}
 
 	public function user(PrivilegeHolder $caller, string $name): array {
@@ -187,7 +187,8 @@ foreach (['www/assets/system/user-manager.js', 'www/assets/system/user-manager.c
 // 3. Registered commands: paths, one write grant each, bounded requests, valid descriptors.
 $commands = ManagementRouter::systemCommands();
 $paths = [];
-$byCommand = [AccountsForm::SaveUser->value => ['revision', 'existing', 'name', 'fullName', 'password', 'passwordConfirm', 'expires', 'disabled', 'groups', 'authorizedKeys',
+$byCommand = [AccountsForm::FleetConsent->value => ['revision', 'enabled'],
+	AccountsForm::SaveUser->value => ['revision', 'existing', 'name', 'fullName', 'password', 'passwordConfirm', 'expires', 'disabled', 'groups', 'authorizedKeys',
 		'ipsecpsk', 'clearIpsecPsk', 'keephistory', 'createCert', 'certName', 'certCaref', 'certKeytype', 'certKeylen', 'certEcname', 'certDigest', 'certLifetime'],
 	AccountsForm::AddUserCertificate->value => ['revision', 'user', 'certName', 'certCaref', 'certKeytype', 'certKeylen', 'certEcname', 'certDigest', 'certLifetime'],
 	AccountsForm::RemoveUserCertificate->value => ['revision', 'user', 'refid'],
@@ -208,7 +209,7 @@ foreach (AccountsForm::cases() as $form) {
 	}
 	FormConditions::register($schema['checks'] ?? [], $schema['fields']);
 }
-checkAccounts(AccountsForm::SaveUser->permission() === ApiPermission::EditUserManager && AccountsForm::DeleteUsers->permission() === ApiPermission::EditUserManager
+checkAccounts(AccountsForm::FleetConsent->permission() === ApiPermission::EditUserManager && AccountsForm::SaveUser->permission() === ApiPermission::EditUserManager && AccountsForm::DeleteUsers->permission() === ApiPermission::EditUserManager
 	&& AccountsForm::SaveGroup->permission() === ApiPermission::EditGroupManager && AccountsForm::DeleteGroups->permission() === ApiPermission::EditGroupManager
 	&& AccountsForm::AddPrivileges->permission() === ApiPermission::EditUserPrivileges && AccountsForm::RemovePrivilege->permission() === ApiPermission::EditUserPrivileges
 	&& AccountsForm::ChangeOwnPassword->permission() === ApiPermission::ChangeOwnPassword, 'A command has the wrong write grant.');
@@ -352,6 +353,7 @@ try {
 	foreach (AccountsForm::cases() as $form) {
 		try {
 			$form->execute($store, $request($form, match ($form) {
+				AccountsForm::FleetConsent => ['revision' => $rev, 'enabled' => true],
 				AccountsForm::SaveUser => $user, AccountsForm::DeleteUsers, AccountsForm::DeleteGroups => $delete, AccountsForm::SaveGroup => $group,
 				AccountsForm::AddPrivileges => $privs, AccountsForm::RemovePrivilege => $remove, AccountsForm::ChangeOwnPassword => $password,
 				AccountsForm::AddUserCertificate => ['revision' => $rev, 'user' => 'bob', 'certName' => 'c', 'certCaref' => '0123456789abc'],

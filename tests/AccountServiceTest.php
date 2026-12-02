@@ -121,6 +121,18 @@ ob_start();
 var_dump(new OsUser('a', '2000', 'A', '/bin/tcsh', '/home/a', false, 'SECRETHASH', ''));
 verify(!str_contains(ob_get_clean() . print_r(new OsUser('a', '2000', 'A', '/bin/tcsh', '/home/a', false, 'SECRETHASH', ''), true), 'SECRETHASH'), 'hash hidden from dumps');
 
+// The service accounts are not the account manager's, even where an older install gave their group a managed ID.
+$env = environment();
+$env['system']->groups['2000'] = ['name' => 'fscgi', 'members' => ''];
+$env['system']->persist();
+$os = new AccountOs($env['system']->run(), $env['root'] . '/os');
+verify(!isset($os->inventory()[1]['2000']) && isset($os->inventory()[1]['2100']), 'service group left out of the inventory');
+verify($os->foreign('fscgi', true), 'a configuration cannot claim a service group');
+verify(thrown(fn() => $os->apply(OsPlan::between([], [], [], ['2000' => new OsGroup('labgroup', '2000', false, [])]))) instanceof RuntimeException
+	&& $env['system']->groups['2000']['name'] === 'fscgi', 'a service group is never renamed');
+$script = file_get_contents(dirname(__DIR__) . '/src/usr/local/libexec/freesense-management-account');
+verify(str_contains($script, 'pw groupadd -n "$name" -g "$(free_id)"') && str_contains($script, '[ "$gid" -ge 1998 ]'), 'service IDs stay below the managed range');
+
 /* ---- reads ---- */
 $env = environment();
 $service = $env['service'];
@@ -131,6 +143,8 @@ $byName = array_column($list['users'], null, 'name');
 verify($byName['ops']['fullName'] === 'Ops Engineer' && $byName['ops']['groups'] === ['operators'] && $byName['ops']['apiKeys'] === 1
 	&& $byName['legacy']['disabled'] === true && $byName['admin']['scope'] === 'system', 'user rows');
 verify($byName['admin']['canEdit'] && !$byName['admin']['canDelete'] && $byName['ops']['canDelete'], 'admin cannot be deleted, ops can');
+// Only the packaged shells some account really gets are named, so a fresh appliance shows no notice.
+verify($list['shellPrograms'] === [], 'no account uses a packaged shell');
 $detail = $service->user($admin, 'ops');
 verify($detail['authorizedKeys'] === 1 && $detail['directPrivileges'] === ['page-dashboard-all', 'user-shell-access'], 'user detail');
 $sources = array_values(array_unique(array_column($detail['privileges'], 'source')));

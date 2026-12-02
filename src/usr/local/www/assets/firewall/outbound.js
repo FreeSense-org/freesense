@@ -2,7 +2,7 @@
 import {applyChanges} from '../shared/apply-changes.js';
 import {editorDialog, listToolbar, rowCommand, settingsForm} from '../shared/settings-form.js';
 import {message as t} from '../shared/language.js';
-import {button, el, emptyState, hint, iconButton, rowActions, tableWrap} from '../shared/ui.js';
+import {addButton, button, el, emptyState, hint, iconButton, rowActions, tableWrap} from '../shared/ui.js';
 import {PORT_PROTOCOLS, PROTOCOL_LABELS, addressSuggestions, commonFilters, familyLabel, hideField, natList, range, showFields, stacked, statusBadge, suggest,
 	suggestPorts, value} from './nat-list.js';
 
@@ -81,7 +81,7 @@ export async function outboundPage(content, api, signal, permissions, selected, 
 		for (const option of scope.querySelectorAll('select[name="mode"] option')) if (MODES[option.value]) option.textContent = t(MODES[option.value]);
 	}
 	const add = [];
-	if (ops.createOutboundMapping) add.push(button(t('Add mapping'), () => open(''), ''), button(t('Add to the top'), () => open('', null, true)));
+	if (ops.createOutboundMapping) add.push(addButton(t('Add mapping'), () => open('')), addButton(t('Add to the top'), () => open('', null, true), 'secondary'));
 	if (!draft && ops.editOutboundMapping) add.push(button(t('Edit by ID'), () => open('known')));
 	if (draft) {
 		if (ops.natMode) settingsForm(content, {operation: 'natMode', descriptor: ops.natMode, values: {revision, mode: draft.mode},

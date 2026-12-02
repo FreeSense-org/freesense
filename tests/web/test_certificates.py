@@ -140,7 +140,7 @@ class CertificatesBrowserTests(AdvancedBrowserCase):
                 self.page.set_viewport_size({"width": width, "height": height})
                 self.open(BASE + "/authorities", "Authorities")
                 self.page.evaluate("m => { document.documentElement.dataset.mode = m; }", mode)
-                self.page.get_by_role("button", name="Add", exact=True).click()
+                self.page.locator("[data-toolbar]").get_by_role("button", name="Add", exact=True).click()
                 dialog = self.page.locator("dialog[open]")
                 expect(dialog).to_be_visible()
                 box = dialog.bounding_box()
@@ -152,7 +152,7 @@ class CertificatesBrowserTests(AdvancedBrowserCase):
 
     def test_create_dialog_shows_the_panels_of_the_chosen_method(self):
         self.open(BASE + "/authorities", "Authorities")
-        self.page.get_by_role("button", name="Add", exact=True).click()
+        self.page.locator("[data-toolbar]").get_by_role("button", name="Add", exact=True).click()
         dialog = self.page.locator("dialog[open]")
         expect(dialog.get_by_role("heading", name="Add Certificate Authority")).to_be_visible()
         expect(dialog.get_by_text("Key and lifetime")).to_be_visible()
@@ -175,7 +175,7 @@ class CertificatesBrowserTests(AdvancedBrowserCase):
 
     def test_internal_authority_sends_the_key_and_subject_rows(self):
         self.open(BASE + "/authorities", "Authorities")
-        self.page.get_by_role("button", name="Add", exact=True).click()
+        self.page.locator("[data-toolbar]").get_by_role("button", name="Add", exact=True).click()
         dialog = self.page.locator("dialog[open]")
         dialog.get_by_label("Descriptive name", exact=True).fill("New root")
         pick(dialog.get_by_label("Key type", exact=True), "ECDSA")
@@ -190,7 +190,7 @@ class CertificatesBrowserTests(AdvancedBrowserCase):
 
     def test_client_validation_uses_the_registered_descriptor(self):
         self.open(BASE + "/authorities", "Authorities")
-        self.page.get_by_role("button", name="Add", exact=True).click()
+        self.page.locator("[data-toolbar]").get_by_role("button", name="Add", exact=True).click()
         dialog = self.page.locator("dialog[open]")
         dialog.get_by_label("Lifetime (days)", exact=True).fill("99999")
         dialog.get_by_label("Descriptive name", exact=True).fill("x")
@@ -244,7 +244,7 @@ class CertificatesBrowserTests(AdvancedBrowserCase):
 
     def test_internal_certificate_with_alternative_names(self):
         self.open(BASE + "/certificates", "Certificates")
-        self.page.get_by_role("button", name="Add", exact=True).click()
+        self.page.locator("[data-toolbar]").get_by_role("button", name="Add", exact=True).click()
         dialog = self.page.locator("dialog[open]")
         expect(dialog.get_by_text("Issuer and key", exact=True)).to_be_visible()
         expect(dialog.get_by_text("Import", exact=True)).to_be_hidden()
@@ -262,7 +262,7 @@ class CertificatesBrowserTests(AdvancedBrowserCase):
 
     def test_import_by_pkcs12_offers_file_and_password(self):
         self.open(BASE + "/certificates", "Certificates")
-        self.page.get_by_role("button", name="Add", exact=True).click()
+        self.page.locator("[data-toolbar]").get_by_role("button", name="Add", exact=True).click()
         dialog = self.page.locator("dialog[open]")
         pick(dialog.get_by_label("Method", exact=True), "import")
         expect(dialog.get_by_label("Certificate data", exact=True)).to_be_visible()
@@ -347,7 +347,7 @@ class CertificatesBrowserTests(AdvancedBrowserCase):
         self.open(BASE + "/authorities", "Authorities")
         unnamed = self.page.evaluate("[...document.querySelectorAll('#content button')].filter(b => !(b.textContent.trim() || b.getAttribute('aria-label'))).length")
         self.assertEqual(unnamed, 0)
-        self.page.get_by_role("button", name="Add", exact=True).click()
+        self.page.locator("[data-toolbar]").get_by_role("button", name="Add", exact=True).click()
         expect(self.page.locator("dialog[open]")).to_have_attribute("aria-labelledby", __import__("re").compile("cert-dialog-title-"))
         self.page.keyboard.press("Escape")
         expect(self.page.locator("dialog[open]")).to_have_count(0)

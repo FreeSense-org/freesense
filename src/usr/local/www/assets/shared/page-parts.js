@@ -131,7 +131,6 @@ function fit(nav) {
 function strip(group, active) {
 	const items = group.items;
 	const nav = tabStrip(message(group.label));
-	nav.dataset.pageTabs = group.id;
 	const current = currentIndex(items, active);
 	items.forEach((item, index) => {
 		const link = tabLink(message(item.label), item.ported ? item.path : '#');
@@ -150,6 +149,12 @@ function strip(group, active) {
 		if (index === current) link.setAttribute('aria-current', 'page');
 		nav.append(link);
 	});
+	return fitPageTabs(nav, group.id);
+}
+
+/** Keep an existing page tab strip to one row, preserving each link and its current state in the overflow menu. */
+export function fitPageTabs(nav, groupId) {
+	nav.dataset.pageTabs = groupId;
 	const more = document.createElement('div');
 	more.dataset.tabsMore = '';
 	more.hidden = true;

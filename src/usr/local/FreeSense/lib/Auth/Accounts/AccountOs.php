@@ -73,6 +73,9 @@ final readonly class AccountOs {
 		return false;
 	}
 
+	/** The local identities of FreeSense services (libexec/freesense-management-account); never an operator's. */
+	public const array SERVICE_ACCOUNTS = ['fscgi', 'fslive', 'fsra', 'fsportal'];
+
 	/**
 	 * The accounts and groups of the system that FreeSense owns: UID 0 other than root and toor, the user IDs from 2000
 	 * and the group IDs from 1998, as the pinned local_sync_accounts() limited its removals. Their hashes are not read.
@@ -93,7 +96,7 @@ final readonly class AccountOs {
 		$groups = [];
 		foreach ($this->records('/etc/group', 3) as $field) {
 			[$name, , $gid] = $field;
-			if (self::managedGid($gid) && preg_match(self::NAME, $name) === 1) {
+			if (self::managedGid($gid) && preg_match(self::NAME, $name) === 1 && !in_array($name, self::SERVICE_ACCOUNTS, true)) {
 				$groups[$gid] = new OsGroup($name, $gid, false, []);
 			}
 		}
@@ -112,7 +115,7 @@ final readonly class AccountOs {
 	public function foreign(string $name, bool $group = false): bool {
 		foreach ($this->records($group ? '/etc/group' : '/etc/passwd', 3) as $field) {
 			if ($field[0] === $name) {
-				return $group ? !self::managedGid($field[2]) : $name === 'toor' || !($field[2] === '0' || self::managedUid($field[2]));
+				return $group ? !self::managedGid($field[2]) || in_array($name, self::SERVICE_ACCOUNTS, true) : $name === 'toor' || !($field[2] === '0' || self::managedUid($field[2]));
 			}
 		}
 		return false;
@@ -532,6 +535,9 @@ endif
 				$this->pw(['groupdel', '-n', self::safe($record['name'])], null, "Could not remove the group {$group->name}.");
 			}
 			return;
+		}
+		if ($record !== null && in_array($record['name'], self::SERVICE_ACCOUNTS, true)) {
+			throw new RuntimeException("Group ID {$group->gid} belongs to a FreeSense service. Restart the WebUI and try again.");
 		}
 		$name = self::safe($group->name);
 		$members = implode(',', array_map(self::safe(...), $group->members));

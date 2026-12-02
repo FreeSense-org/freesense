@@ -149,6 +149,7 @@ export function natList(content, {rows, columns, cells, text, name, filters, bul
 		for (const column of headings) {
 			const th = el('th');
 			th.scope = 'col';
+			if (column === t('Actions')) th.className = 'fs-actions-col';
 			th.append(column);
 			head.append(th);
 		}
@@ -247,24 +248,20 @@ export function showFields(form, names, predicate) {
 		const control = form.querySelector('[name="' + name + '"], [data-computed="' + name + '"]');
 		if (!control) return null;
 		const row = control.closest('[data-field]') ?? control;
-		// settingsForm wraps an optional field in its own fieldset after its "Include" row; panels are fieldsets too.
-		const optional = control.closest('fieldset:not([data-form-panel]):not([data-settings-section])');
-		const include = optional?.previousElementSibling;
-		const toggle = include?.matches('[data-field]') ? include.querySelector('input[type="checkbox"]') : null;
-		return {row, optional: toggle ? optional : null, toggle};
+		// An optional field is one row: its Include switch sits in front of the control.
+		const toggle = row.querySelector('[data-inline-controls] > input[role="switch"]');
+		return {row, toggle};
 	}).filter(Boolean);
 	let hidden;
 	const refresh = () => {
 		const hide = !predicate();
 		if (hide === hidden) return;
 		hidden = hide;
-		for (const {row, optional, toggle} of parts()) {
+		for (const {row, toggle} of parts()) {
 			row.hidden = hide;
 			const output = row.nextElementSibling;
 			if (output?.matches('[data-error-for]')) output.hidden = hide;
 			if (!toggle) continue;
-			optional.hidden = hide;
-			toggle.closest('[data-field]').hidden = hide;
 			if (hide && toggle.checked) {
 				toggle.checked = false;
 				toggle.dispatchEvent(new Event('change', {bubbles: true}));

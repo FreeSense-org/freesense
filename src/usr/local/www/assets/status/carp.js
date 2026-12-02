@@ -24,6 +24,8 @@ function action(ctx, state, registry, operation, label, values, question, done) 
 	registerForm(form, {descriptor, signal: ctx.signal, computed, ...(question ? {confirmation: () => message(question)} : {}),
 		async execute(body) {
 			await ctx.api.request(descriptor.path, {method: descriptor.method, command: operation, body, signal: ctx.signal});
+			// The nodes elect a new master about three advertisements later: reading at once shows the old roles.
+			await new Promise(resolve => setTimeout(resolve, 3500));
 			if (!ctx.signal.aborted) await ctx.reload(message(done));
 		}});
 	return form;

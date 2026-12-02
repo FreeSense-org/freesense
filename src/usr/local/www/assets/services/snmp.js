@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 // Services > SNMP (pinned services_snmp.php): daemon, traps, modules and interface binding. The community strings are never
 // shown; leaving the field empty keeps the stored one. Saving restarts the daemon at once.
-import {multiselectField, settingsForm, withHelp} from '../shared/settings-form.js';
+import {multiselectField, serviceToggle, settingsForm, withHelp} from '../shared/settings-form.js';
 import {message} from '../shared/language.js';
 import {banner, hint, showWhen} from '../shared/ui.js';
 
@@ -38,10 +38,11 @@ export async function render(ctx) {
 		target.append(hint(message('Your account may view but not change these settings.')));
 		return;
 	}
-	settingsForm(target, {operation: 'saveSnmpSettings', descriptor: withHelp(descriptor, help), values: state, title: message('SNMP'), submit: message('Save'), api, signal,
+	const settings = settingsForm(target, {operation: 'saveSnmpSettings', descriptor: withHelp(descriptor, help), values: state, title: message('SNMP'), submit: message('Save'), api, signal,
 		sections: sections(state), accordion: 'services-snmp',
 		fieldEditors: {byName: {bindip: multiselectField()}},
 		saved: receipt => ctx.reload(message(receipt?.message ?? 'SNMP settings saved.'))});
+	serviceToggle(signal, {...settings, name: 'SNMP', enabled: state.enable, installed: state.installed, running: state.running});
 	const form = target.querySelector('form');
 	showWhen(form, ['trapserver', 'trapserverport', 'trapstring'], values => values.trapenable === true);
 	const box = name => form.querySelector('[data-computed="' + name + '"], [name="' + name + '"]');

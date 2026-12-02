@@ -5,7 +5,7 @@
 import {registerForm} from '../shared/commands.js';
 import {message} from '../shared/language.js';
 import {facts} from '../shared/page-parts.js';
-import {settingsForm} from '../shared/settings-form.js';
+import {serviceToggle, settingsForm} from '../shared/settings-form.js';
 import {badge, banner, card, el, errorOutput, hint, labeled} from '../shared/ui.js';
 
 const endpoint = '/api/v1/vpn/l2tp';
@@ -57,10 +57,11 @@ export async function render(ctx) {
 		return;
 	}
 	const required = Object.entries(save.fields).filter(([, spec]) => spec.required).map(([name]) => name);
-	settingsForm(target, {operation: 'saveL2tp', descriptor: {...save, choiceLabels: {paporchap: authLabels}}, values: state, title: message('Configuration'),
+	const settings = settingsForm(target, {operation: 'saveL2tp', descriptor: {...save, choiceLabels: {paporchap: authLabels}}, values: state, title: message('Configuration'),
 		submit: message('Save'), api, signal, sections: sections(state), alwaysSubmit: required, accordion: 'vpn-l2tp',
 		fieldEditors: {byName: {interface: interfaceEditor(state.interfaces)}},
 		saved: () => ctx.reload(message('L2TP settings saved. Apply the changes to start or restart the server.'))});
+	serviceToggle(signal, {...settings, name: 'L2TP Server', short: 'L2TP', enabled: state.enable, running: state.running, staged: true});
 	if (ops.applyL2tp) {
 		const apply = el('form');
 		const submit = el('button', message('Apply Changes'));

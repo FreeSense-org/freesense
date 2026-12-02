@@ -22,6 +22,8 @@ use FreeSense\Network\Interfaces\InterfaceBinding;
 use FreeSense\Network\Interfaces\LanAddress;
 use FreeSense\Network\Diagnostics\SnapshotCollector;
 use FreeSense\Network\Interfaces\WanAddress;
+use FreeSense\Network\Nic\NicSettingsService;
+use FreeSense\System\LocalAdministrator;
 use FreeSense\System\CommandOutput;
 use FreeSense\System\Ntp\NtpService;
 use FreeSense\System\Packages\PackageRepositories;
@@ -39,13 +41,14 @@ if (!match ($action) {
 	'assign-opt' => $argc === 4,
 	'assign-single' => $argc === 4 || $argc === 5,
 	'management-sources' => $argc >= 2,
-	'linkup' => $argc === 3,
+	'linkup', 'nic-arrival' => $argc === 3,
+	'apply-nics' => $argc === 2,
 	'import' => $argc === 2 || ($argc === 3 && $argv[2] === WITHOUT),
 	'init', 'backup', 'restore', 'apply-lan', 'apply-wan', 'apply-opt' => $argc === 2,
 	default => false,
 }) {
 	fwrite(STDERR,
-		"Usage: freesense-config init|backup|restore|apply-lan|apply-wan|apply-opt\n       freesense-config import [--without-unsupported]\n       freesense-config assign-opt optN device\n       freesense-config assign-single device dhcp|address/prefix [gateway]\n       freesense-config management-sources [network ...]\n       freesense-config linkup device\n");
+		"Usage: freesense-config init|backup|restore|apply-lan|apply-wan|apply-opt|apply-nics\n       freesense-config import [--without-unsupported]\n       freesense-config assign-opt optN device\n       freesense-config assign-single device dhcp|address/prefix [gateway]\n       freesense-config management-sources [network ...]\n       freesense-config linkup device\n       freesense-config nic-arrival device\n");
 	exit(64);
 }
 try {
@@ -126,6 +129,16 @@ try {
 			// From now on link events may start DHCP clients; before this, boot owns the interfaces.
 			touch(LINK_EVENTS_READY);
 			break;
+		case 'apply-nics':
+		case 'nic-arrival':
+			LocalAdministrator::requireFreeBsd();
+			if ($action === 'nic-arrival' && (!is_file($directory . '/config.xml') || !InterfaceBinding::validDevice($argv[2]))) {
+				break;
+			}
+			if (NicSettingsService::standard($store)->applySaved($argv[2] ?? null)) {
+				echo "NIC loader settings were updated and take effect at the next boot.\n";
+			}
+			break;
 		case 'linkup':
 			if (!is_file(LINK_EVENTS_READY) || !InterfaceBinding::validDevice($argv[2])) {
 				break;
@@ -183,10 +196,13 @@ try {
 				fwrite(STDERR, "WARNING: $warning\n");
 			}
 			echo json_encode($imported['report'], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT), "\n";
-			fwrite(STDERR, "Imported. Users and passwords changed now; the other settings apply at the next startup. The original file and this report are kept in $directory.\n");
+			fwrite(STDERR, "Imported. Users and passwords changed now. The appliance applies NIC settings immediately and finishes configuration at the next startup. The original file and this report are kept in $directory.\n");
 			break;
 	}
 } catch (Throwable $error) {
+	if ($action === 'nic-arrival') {
+		syslog(LOG_ERR, 'FreeSense NIC attachment: ' . $error->getMessage());
+	}
 	fwrite(STDERR, 'Configuration operation failed: ' . $error->getMessage() . "\n");
 	exit(1);
 }

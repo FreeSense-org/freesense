@@ -6,13 +6,14 @@ import {ApplianceClient, RequestError, registerForm, runRegisteredForm} from '..
 import {endProgress, startProgress} from '../shared/progress.js';
 import {configureLive} from '../shared/live.js';
 import {passwordSignIn} from './sign-in.js';
-import {message as translated, setLanguage, translateStatic} from '../shared/language.js';
+import {configureLanguage, message as translated, setLanguage, translateStatic} from '../shared/language.js';
 import {ShellNavigation, icon, labelHome} from './navigation.js';
 import {NoticeCenter} from './notices.js';
 import {notify} from '../shared/notify.js';
 import {appearanceAttributes,applyColourMode,rememberAppearance} from './account-appearance.js';
 import {facts, node, pageTabs, setTabGroups, table, tabGroupFor, tabGroupLabel} from '../shared/page-parts.js';
 import {legacyPage, legacyTitle} from './legacy-pages.js';
+import {introduce} from './page-intro.js';
 
 const $ = (selector) => document.querySelector(selector);
 const packagePath = /^\/packages\/([a-z][a-z0-9-]{0,47})$/;
@@ -107,6 +108,8 @@ let activeView = null;
 const ruleSelection = {role: ''};
 
 const api = new ApplianceClient(message => { if (permissions) signOut(message); });
+// The bundle belongs to a signed-in session; the sign-in screen stays English.
+configureLanguage(code => permissions ? api.request('/api/v1/language', {query: new URLSearchParams({lang: code})}) : null);
 configureLive({ticket: signal => api.request('/api/v1/status/live-ticket', {method: 'POST', command: 'liveTicket', body: {}, signal}),
 	// The live channel's REST fallback reads the {data} envelope; api.request already unwraps it.
 	address: socketAddress, read: async (path, signal) => ({data: await api.request(path, {signal})})});
@@ -277,7 +280,19 @@ const shell = {
 
 function setCrumb(title) {
 	const crumb = $('#page-crumb');
-	crumb.textContent = navigation.trail(title);
+	// The separators are their own elements so a look can draw them as chevrons; the text stays "Section / Page". One wrapper
+	// keeps the line together where the crumb is a flex box (side menu).
+	const line = document.createElement('span');
+	navigation.trail(title).split(' / ').forEach((part, index) => {
+		if (index) {
+			const separator = document.createElement('span');
+			separator.dataset.crumbSeparator = '';
+			separator.textContent = ' / ';
+			line.append(separator);
+		}
+		line.append(part);
+	});
+	crumb.replaceChildren(line);
 	crumb.toggleAttribute('data-single',!crumb.textContent.includes(' / '));
 }
 
@@ -303,11 +318,12 @@ async function showPage(focus, notice = '', selected = '', refresh = false, alia
 	$('#measurements').replaceChildren();
 	$('#live').hidden = true;
 	$('#refresh').hidden = false;
-	content.lang = name === 'Account' ? document.documentElement.lang : 'en';
+	content.lang = name === 'Account' || groupId === 'fleet' || location.pathname === '/system/central-management' ? document.documentElement.lang : 'en';
 	$('#page-title').textContent = translated(name ?? 'Page unavailable');
 	setPageTitle(translated(name ?? 'Unavailable'));
 	navigation.current(location.pathname);
 	setCrumb(translated(name ?? 'Page unavailable'));
+	if (name) introduce(signal, {path: location.pathname, title: name, packageId: packagePages.get(location.pathname)?.id});
 	if (name === 'Account') $('#account-appearance-link').setAttribute('aria-current', 'page');
 	else $('#account-appearance-link').removeAttribute('aria-current');
 	// A page named like its tab ("Settings", "ACLs") takes the feature's name as its heading; the tab already says which part it is.

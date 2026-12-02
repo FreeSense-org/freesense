@@ -74,11 +74,10 @@ export async function render(ctx) {
 	if (!settings.enable) content.append(banner(t('Vouchers are turned off for this zone. Turn them on under Voucher settings to create rolls.'), undefined, 'warn'));
 	const buttons = [];
 	if (operations.saveVoucherSettings) buttons.push(button(t('Voucher settings'), openSettings));
-	if (operations.createVoucherRoll && settings.enable) {
-		buttons.push(button(t('Add roll'), () => openRoll('createVoucherRoll', t('Add voucher roll'), {number: '', minutes: '', count: '', descr: ''}, {}), ''));
-	}
 	recordList(content, {
 		signal, buttons,
+		create: operations.createVoucherRoll && settings.enable ? {label: t('Add roll'),
+			open: () => openRoll('createVoucherRoll', t('Add voucher roll'), {number: '', minutes: '', count: '', descr: ''}, {})} : null,
 		rows: data.rolls.map((roll, index) => ({...roll, index})),
 		search: t('Search rolls'), noun: t('roll'), nouns: t('rolls'), empty: t('No voucher rolls yet.'),
 		text: row => [String(row.number), row.descr].join(' '),

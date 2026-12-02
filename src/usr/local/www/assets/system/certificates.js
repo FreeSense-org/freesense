@@ -1,9 +1,9 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 // System > Certificates > Certificates. Import (PEM or PKCS #12), create an internal certificate, a signing request or sign a
 // request, complete a request, edit, export, renew and delete. Which panels show depends on the chosen method.
-import {el, emptyState} from '../shared/ui.js';
+import {addButton, el, emptyState} from '../shared/ui.js';
 import {message} from '../shared/language.js';
-import {action, addButton, confirm, day, download, formDialog, keyRows, listView, load, stateBadge, subjectRows, usageCell} from './certificates-common.js';
+import {action, confirm, day, download, formDialog, keyRows, listView, load, stateBadge, subjectRows, usageCell} from './certificates-common.js';
 
 const endpoint = '/api/v1/system/certificates/certificates';
 const renewPage = '/system/certificates/renew/cert/';
@@ -113,9 +113,9 @@ export async function render(ctx) {
 	const loaded = await load(ctx, endpoint);
 	if (ctx.signal.aborted) return;
 	const {data, ops} = loaded;
-	const add = ops.createCertificate ? addButton('Add', event => createDialog(ctx, loaded, event.currentTarget).open()) : null;
+	const add = kind => ops.createCertificate ? addButton(message('Add'), event => createDialog(ctx, loaded, event.currentTarget).open(), kind) : null;
 	const now = Date.now() / 1000;
-	listView(ctx.target, {rows: data.rows, noun: 'certificate', add,
+	listView(ctx.target, {rows: data.rows, noun: 'certificate', add: add(),
 		text: row => [row.descr, row.issuer, row.subject, row.serialNumber, ...row.altNames].join(' '),
 		filters: [{id: 'pending', label: 'Pending', test: row => row.pending}, {id: 'expired', label: 'Expired', test: row => row.expired},
 			{id: 'soon', label: 'Expiring', test: row => !row.expired && row.validUntil !== null && row.validUntil - now < 30 * 86400},
@@ -164,6 +164,6 @@ export async function render(ctx) {
 			}
 			return cell;
 		},
-		empty: emptyState(message('No certificates yet.'), message('Import a certificate or create one with an internal authority.')),
+		empty: emptyState(message('No certificates yet.'), message('Import a certificate or create one with an internal authority.'), add('secondary')),
 	});
 }

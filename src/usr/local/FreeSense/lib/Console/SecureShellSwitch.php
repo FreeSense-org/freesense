@@ -19,7 +19,7 @@ use Throwable;
  */
 final readonly class SecureShellSwitch {
 	public function __construct(private ConfigurationStore $store, private ?AdminAccessApplier $applier = null,
-		private ?ConsoleFacts $console = null) {}
+		private ?ConsoleFacts $console = null, private ConsoleText $text = new ConsoleText()) {}
 
 	public function enabled(): bool {
 		return AdminAccessConfig::stored($this->store->document())['enablesshd'];
@@ -36,13 +36,13 @@ final readonly class SecureShellSwitch {
 				$applier->apply($before, AdminAccessConfig::stored($document), $primary);
 			});
 		} catch (StepFailure $failure) {
-			return $failure->getMessage();
+			return $this->text->message($failure->getMessage());
 		} catch (Throwable) {
-			return 'Secure Shell could not be changed. Check System > Advanced > Admin Access.';
+			return $this->text->t('Secure Shell could not be changed. Check System > Advanced > Admin Access.');
 		}
 		// The two-factor blocks of sshd follow its configuration.
 		$warning = SshTwoFactorService::standard()?->tryApply($this->store);
-		return ($enable ? 'Secure Shell is enabled and running. The firewall rules must permit the connection.'
-			: 'Secure Shell is stopped and disabled at startup.') . ($warning === null ? '' : ' WARNING: ' . $warning);
+		return ($enable ? $this->text->t('Secure Shell is enabled and running. The firewall rules must permit the connection.')
+			: $this->text->t('Secure Shell is stopped and disabled at startup.')) . ($warning === null ? '' : ' ' . $this->text->t('WARNING: {text}', ['text' => $this->text->message($warning)]));
 	}
 }

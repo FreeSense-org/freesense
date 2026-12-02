@@ -158,6 +158,26 @@ class SharedComponentTests(AdvancedBrowserCase):
 
     # ---- tabbed panels ----------------------------------------------------------------------------------------------------
 
+    def test_mobile_form_tabs_scroll_the_selected_label_into_view(self):
+        self.page.set_viewport_size({"width": 360, "height": 800})
+        self.mount("""(ui, forms, host) => {
+            const form = document.createElement('form'); host.append(form);
+            const tabs = ['General settings', 'Authentication servers', 'Address assignments', 'Advanced options'].map((title, i) => {
+                const panel = ui.panel(title, false); form.append(panel);
+                return {title, key: 'tab' + i, panels: [panel]};
+            });
+            ui.tabbedPanels(form, {label: 'Settings', tabs});
+        }""")
+        strip = self.harness.get_by_role("tablist", name="Settings")
+        strip.get_by_role("tab").first.press("End")
+        expect(strip.get_by_role("tab").last).to_be_focused()
+        self.assertTrue(strip.evaluate("""el => {
+            const tabs = [...el.children], last = tabs.at(-1).getBoundingClientRect();
+            return tabs.every(tab => tab.offsetTop === tabs[0].offsetTop) && el.scrollLeft > 0
+                && last.right <= el.getBoundingClientRect().right + 1
+                && document.documentElement.scrollWidth <= innerWidth;
+        }"""))
+
     def test_tabbed_panels_keys_invalid_field_and_fragment(self):
         self.mount("""(ui, forms, host) => {
             const form = document.createElement('form'); form.noValidate = false;

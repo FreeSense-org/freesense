@@ -5,7 +5,6 @@
 import {accordion, actions, badge, button, countLabel, el, emptyState, errorOutput, fieldHelp, helpNote, iconButton, labeled, modal, pager, panel,
 	repeatRow, repeater, toolbar, toolbarFill} from '../shared/ui.js';
 import {registerForm} from '../shared/commands.js';
-import {icon} from '../shared/icons.js';
 import {message} from '../shared/language.js';
 import {notify} from '../shared/notify.js';
 import {table} from '../shared/page-parts.js';
@@ -317,13 +316,6 @@ export function confirm(ctx, {title, body, verb, run, opener}) {
 	dialog.append(heading, el('p', body), output, row);
 	shell.open();
 	return dialog;
-}
-
-/** The standard "Add" button of a list. */
-export function addButton(label, activate) {
-	const add = button(message(label), activate, '');
-	add.prepend(icon('add'), document.createTextNode(' '));
-	return add;
 }
 
 export const keyChoices = options => ({

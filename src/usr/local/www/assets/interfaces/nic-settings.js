@@ -1,7 +1,9 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 import {registerForm} from '../shared/commands.js';
-import {button, el, errorOutput, modal, tabs as tabNav} from '../shared/ui.js';
+import {actionLink, asIconButton, badge as sharedBadge, button, card, el, errorOutput, modal, pillTabs, rowActions, searchField, toolbar, toolbarFill, toSwitch} from '../shared/ui.js';
+import {icon} from '../shared/icons.js';
 import {classes, tableFrame} from '../shared/diagnostic-filters.js';
+import {message as translated} from '../shared/language.js';
 
 const page = '/interfaces/nic-settings';
 const base = '/api/v1' + page;
@@ -27,7 +29,7 @@ function node(tag, text, className = '') {
 }
 
 function badge(text, kind = 'info') {
-	return node('span', text, 'nic-badge is-' + kind);
+	return sharedBadge(text, {up: 'pass', down: 'block', info: 'info'}[kind] ?? 'neutral');
 }
 
 function adapterName(row) {
@@ -62,8 +64,7 @@ export async function nicSettingsPage(content, api, signal, view, announce) {
 	const ops = forms.operations ?? {};
 	const context = {content, api, signal, announce, ops, state};
 
-	const tabs = tabNav('');
-	tabs.setAttribute('aria-label', 'NIC Settings');
+	const tabs = pillTabs('NIC Settings');
 	for (const [key, title, path] of [['adapters', 'Adapters', page], ['profile', 'Profile', page + '/profile']]) {
 		const link = el('a', title);
 		link.href = path;
@@ -80,18 +81,22 @@ function profileLabel(profile) {
 	return profile.profiles.find(item => item.id === profile.profile)?.label ?? profile.profile;
 }
 
+// One offload as the shared badge: green with a tick when on, quiet with a cross when off, struck through with a ban sign when the
+// adapter cannot do it; a pen marks a value set on this adapter. The full state is the tooltip and the accessible name.
 function chip(label, kind, custom, title) {
-	const item = node('span', undefined, 'nic-chip is-' + kind + (custom ? ' is-custom' : ''));
+	const item = sharedBadge('', {on: 'pass', off: 'neutral', na: 'neutral'}[kind]);
+	item.dataset.offload = kind;
 	item.title = title;
 	const hidden = node('span', title, 'visually-hidden');
 	const visible = node('span', label);
 	visible.setAttribute('aria-hidden', 'true');
-	item.append(hidden, visible);
+	item.append(icon({on: 'check', off: 'close', na: 'revocation'}[kind]), visible, hidden);
+	if (custom) item.append(icon('edit'));
 	return item;
 }
 
 function offloadChips(row) {
-	const box = node('div', undefined, 'nic-chips');
+	const box = node('div', undefined, 'nic-offloads');
 	for (const setting of CHIPS) {
 		const offload = row.offloads?.[setting];
 		if (setting === 'ipsec' && !offload) continue;
@@ -104,7 +109,7 @@ function offloadChips(row) {
 	}
 	if (row.tuned) {
 		const tag = node('span', 'tuned', 'nic-custom');
-		tag.title = 'Driver tuning is set on this adapter';
+		tag.title = translated('Driver tuning is set on this adapter');
 		box.append(tag);
 	}
 	return box;
@@ -112,30 +117,20 @@ function offloadChips(row) {
 
 function adaptersTab(context) {
 	const {content, state, api, signal} = context;
-	const section = el('section');
-	const heading = node('div', undefined, 'section-title');
-	heading.append(el('h2', 'Network adapters'));
-	const toolbar = node('div', undefined, 'nic-toolbar');
-	const search = el('input');
-	search.type = 'search';
-	search.placeholder = 'Search adapters, drivers, MAC addresses…';
+	const section = card('Network adapters', {icon: 'network'});
+	const {box: searchBox, input: search} = searchField('Search adapters, drivers, MAC addresses…', 'Search adapters, drivers, MAC addresses…');
 	search.id = 'nic-search';
-	const searchLabel = node('label', 'Search adapters, drivers, MAC addresses…', 'visually-hidden');
-	searchLabel.htmlFor = search.id;
 	const filter = el('select');
 	filter.id = 'nic-assigned';
 	for (const [value, label] of [['', 'All adapters'], ['yes', 'Assigned'], ['no', 'Unassigned']]) filter.add(new Option(label, value));
 	const filterLabel = node('label', 'Show adapters', 'visually-hidden');
 	filterLabel.htmlFor = filter.id;
-	const profile = el('a', 'Profile: ' + profileLabel(state.profile));
-	profile.href = page + '/profile';
-	profile.dataset.page = '';
-	profile.className = 'nic-profile';
-	profile.title = 'Change the profile';
-	toolbar.append(searchLabel, search, filterLabel, filter, profile);
-
-	const count = node('p', undefined, 'quiet');
+	const profile = actionLink(translated('Profile: ') + profileLabel(state.profile), page + '/profile', 'sliders');
+	profile.title = translated('Change the profile');
+	const count = node('span', undefined);
+	count.dataset.count = '';
 	count.setAttribute('role', 'status');
+	const bar = toolbar(searchBox, filterLabel, filter, toolbarFill(), count, profile);
 	const wrap = tableFrame();
 	const grid = el('table');
 	const head = grid.createTHead().insertRow();
@@ -146,6 +141,7 @@ function adaptersTab(context) {
 	}
 	const actionsHead = el('th');
 	actionsHead.scope = 'col';
+	actionsHead.className = 'fs-actions-col';
 	actionsHead.append(node('span', 'Actions', 'visually-hidden'));
 	head.append(actionsHead);
 	const body = grid.createTBody();
@@ -153,21 +149,24 @@ function adaptersTab(context) {
 	const empty = node('p', undefined, 'quiet');
 	const pager = node('div', undefined, 'row-actions nic-pager');
 	pager.setAttribute('role', 'group');
-	pager.setAttribute('aria-label', 'Adapter pages');
-	const previous = button('Previous', () => { state.page -= 1; render(); });
-	const next = button('Next', () => { state.page += 1; render(); });
+	pager.setAttribute('aria-label', translated('Adapter pages'));
+	const previous = button(translated('Previous'), () => { state.page -= 1; render(); });
+	const next = button(translated('Next'), () => { state.page += 1; render(); });
 	const position = node('span', undefined, 'quiet');
 	pager.append(previous, position, next);
-	const legend = node('p', undefined, 'quiet nic-legend');
+	// The caption uses the same badges as the table, one line, hidden from assistive technology (every badge names its own state).
+	const legend = node('p', undefined, 'form-text nic-legend');
+	legend.setAttribute('aria-hidden', 'true');
 	for (const [kind, label, text] of [['on', 'on', 'enabled'], ['off', 'off', 'disabled'], ['na', 'n/a', 'not supported by the adapter'],
-		['on is-custom', 'set', 'set on this adapter instead of the profile']]) {
+		['on', 'set', 'set on this adapter instead of the profile']]) {
 		const item = el('span');
-		const sample = node('span', label, 'nic-chip is-' + kind);
-		sample.setAttribute('aria-hidden', 'true');
+		const sample = chip(label, kind, label === 'set', '');
+		sample.removeAttribute('title');
+		sample.querySelector('.visually-hidden')?.remove();
 		item.append(sample, ' ' + text);
 		legend.append(item);
 	}
-	section.append(heading, toolbar, count, wrap, empty, pager, legend);
+	section.append(bar, wrap, empty, pager, legend);
 	content.append(section);
 
 	function matches(row) {
@@ -191,7 +190,7 @@ function adaptersTab(context) {
 		pager.hidden = pages === 1;
 		previous.disabled = state.page === 0;
 		next.disabled = state.page >= pages - 1;
-		position.textContent = 'Page ' + (state.page + 1) + ' of ' + pages;
+		position.textContent = translated('Page ') + (state.page + 1) + ' of ' + pages;
 	}
 
 	function adapterRow(row) {
@@ -210,20 +209,18 @@ function adaptersTab(context) {
 		mtu.append(row.mtu === null || row.mtu === undefined ? '-' : String(row.mtu));
 		if (row.mtuCustom) {
 			const tag = node('span', 'custom', 'nic-custom');
-			tag.title = 'Set on this adapter';
+			tag.title = translated('Set on this adapter');
 			mtu.append(tag);
 		}
 		tr.insertCell().append(offloadChips(row));
 		const actions = tr.insertCell();
-		const box = node('div', undefined, 'row-actions');
-		const configure = button('Configure', () => openConfigure(context, row.id, configure, refresh));
-		configure.setAttribute('aria-label', 'Configure ' + name);
+		const configure = button(translated('Configure'), () => openConfigure(context, row.id, configure, refresh));
+		configure.setAttribute('aria-label', translated('Configure ') + name);
 		configure.dataset.action = 'configure';
-		const details = button('Details', () => openDetails(context, row.id, details, refresh));
-		details.setAttribute('aria-label', 'Details for ' + name);
+		const details = button(translated('Details'), () => openDetails(context, row.id, details, refresh));
+		details.setAttribute('aria-label', translated('Details for ') + name);
 		details.dataset.action = 'details';
-		box.append(configure, details);
-		actions.append(box);
+		actions.append(rowActions(asIconButton(configure, 'edit'), asIconButton(details, 'view')));
 		return tr;
 	}
 
@@ -232,7 +229,7 @@ function adaptersTab(context) {
 		if (signal.aborted) return;
 		state.inventory = inventory;
 		state.profile = saved;
-		profile.textContent = 'Profile: ' + profileLabel(saved);
+		profile.textContent = translated('Profile: ') + profileLabel(saved);
 		render();
 		if (focus) body.querySelector('tr[data-nic-id="' + focus.id + '"] [data-action="' + focus.action + '"]')?.focus();
 		else search.focus();
@@ -262,7 +259,7 @@ function failure(inner, dialog, error) {
 	const message = node('p', error?.message ?? 'The adapter could not be loaded.', 'error');
 	message.setAttribute('role', 'alert');
 	const actions = node('div', undefined, 'row-actions nic-actions');
-	actions.append(button('Close', () => dialog.close()));
+	actions.append(button(translated('Close'), () => dialog.close()));
 	inner.replaceChildren(message, actions);
 }
 
@@ -302,7 +299,7 @@ async function openConfigure(context, id, opener, refresh) {
 
 function configureForm(detail, descriptor, hooks) {
 	const form = el('form');
-	form.setAttribute('aria-label', 'Adapter settings');
+	form.setAttribute('aria-label', translated('Adapter settings'));
 	const prefix = 'nic-' + detail.id + '-';
 	const settingControls = {};
 	const tuningControls = {};
@@ -397,12 +394,12 @@ function configureForm(detail, descriptor, hooks) {
 	const warning = node('p', 'Applying to an active interface can interrupt traffic for a moment, including this session if it runs over this adapter.', 'nic-warning');
 	warning.setAttribute('role', 'note');
 	const summary = errorOutput();
-	const reload = button('Reload', () => hooks.reload());
+	const reload = button(translated('Reload'), () => hooks.reload());
 	reload.hidden = true;
-	const submit = el('button', 'Save and apply');
+	const submit = el('button', translated('Save and apply'));
 	submit.type = 'submit';
 	submit.disabled = true;
-	form.append(warning, summary, actionRow(reload, button('Cancel', hooks.close), submit));
+	form.append(warning, summary, actionRow(reload, button(translated('Cancel'), hooks.close), submit));
 	if (!descriptor) {
 		for (const control of form.querySelectorAll('select, input')) control.disabled = true;
 		submit.remove();
@@ -463,10 +460,10 @@ function facts(pairs) {
 function detailsView(detail, descriptor, hooks) {
 	const box = el('div');
 	const tuning = detail.tuning ?? {};
-	const capabilities = node('div', undefined, 'nic-chips');
+	const capabilities = node('div', undefined, 'nic-offloads');
 	for (const capability of [...(detail.capabilities ?? [])].sort((a, b) => a.name.localeCompare(b.name))) {
-		const item = node('span', capability.name, 'nic-chip nic-cap is-' + (capability.enabled ? 'on' : 'off'));
-		item.title = capability.enabled ? 'enabled' : 'supported, disabled';
+		const item = chip(capability.name, capability.enabled ? 'on' : 'off', false, capability.name + ': ' + (capability.enabled ? 'enabled' : 'supported, disabled'));
+		item.classList.add('nic-cap');
 		capabilities.append(item);
 	}
 	if (!capabilities.children.length) capabilities.append(node('span', 'None reported', 'quiet'));
@@ -528,19 +525,19 @@ function detailsView(detail, descriptor, hooks) {
 		item.setAttribute('role', 'note');
 		box.append(item);
 	}
-	const configure = el('button', 'Configure');
+	const configure = el('button', translated('Configure'));
 	configure.type = 'button';
 	configure.addEventListener('click', hooks.configure);
-	box.append(actionRow(button('Close', hooks.close), configure));
+	box.append(actionRow(button(translated('Close'), hooks.close), configure));
 	return box;
 }
 
 function applyForm(detail, descriptor, hooks) {
 	const form = node('form', undefined, 'nic-apply');
 	const summary = errorOutput();
-	const reload = button('Reload', () => hooks.reload());
+	const reload = button(translated('Reload'), () => hooks.reload());
 	reload.hidden = true;
-	const submit = el('button', 'Apply recommended');
+	const submit = el('button', translated('Apply recommended'));
 	submit.type = 'submit';
 	submit.disabled = true;
 	form.append(summary, actionRow(reload, submit));
@@ -562,13 +559,13 @@ function profileTab(context) {
 	const profile = state.profile;
 	const descriptor = ops.saveNicProfile;
 	const form = el('form');
-	form.setAttribute('aria-label', 'NIC profile');
+	form.setAttribute('aria-label', translated('NIC profile'));
 	const first = el('section');
-	first.append(el('h2', 'Default profile'),
+	first.append(el('h2', translated('Default profile')),
 		node('p', 'Every adapter setting left at "Profile default" follows this profile. Settings the adapter does not support are never applied.', 'quiet'));
 	const cards = node('div', undefined, 'nic-profiles');
 	cards.setAttribute('role', 'radiogroup');
-	cards.setAttribute('aria-label', 'Default profile');
+	cards.setAttribute('aria-label', translated('Default profile'));
 	for (const item of profile.profiles) {
 		const card = node('label', undefined, 'nic-profile-card');
 		const radio = el('input');
@@ -578,7 +575,7 @@ function profileTab(context) {
 		radio.checked = item.id === profile.profile;
 		const name = node('span', item.label, 'nic-profile-name');
 		if (item.id === 'firewall') name.append(' ', badge('Recommended'));
-		const chips = node('span', undefined, 'nic-chips');
+		const chips = node('span', undefined, 'nic-offloads');
 		for (const setting of ['checksum', 'tso', 'lro', 'vlan']) {
 			const on = item.offloads?.[setting] === 'on';
 			chips.append(chip(SHORT[setting], on ? 'on' : 'off', false, SETTINGS[setting] + ': ' + (on ? 'on' : 'off')));
@@ -591,11 +588,12 @@ function profileTab(context) {
 	if (profile.checksumDefaultOff) {
 		checksum = el('input');
 		checksum.type = 'checkbox';
+		toSwitch(checksum);
 		checksum.id = 'nic-checksum-default';
 		checksum.checked = true;
 		checksum.dataset.computed = 'checksumDefaultOff';
 		const box = node('div', undefined, 'nic-check');
-		const label = el('label', 'Keep checksum offload off on every adapter');
+		const label = el('label', translated('Keep checksum offload off on every adapter'));
 		label.htmlFor = checksum.id;
 		box.append(
 			checksum, label,
@@ -606,14 +604,15 @@ function profileTab(context) {
 		first.append(box);
 	}
 	const virtual = el('section');
-	virtual.append(el('h2', 'Virtual adapters'));
+	virtual.append(el('h2', translated('Virtual adapters')));
 	const altq = el('input');
 	altq.type = 'checkbox';
+	toSwitch(altq);
 	altq.id = 'nic-altq';
 	altq.checked = profile.hnAltq === true;
 	altq.dataset.computed = 'hnAltq';
 	const altqBox = node('div', undefined, 'nic-check');
-	const altqLabel = el('label', 'Enable ALTQ traffic shaping on vtnet and hn adapters');
+	const altqLabel = el('label', translated('Enable ALTQ traffic shaping on vtnet and hn adapters'));
 	altqLabel.htmlFor = altq.id;
 	altqBox.append(altq, altqLabel, node('p', 'Applies to the whole driver and turns off multiqueue. Takes effect after a reboot.', 'quiet nic-help'));
 	virtual.append(
@@ -624,10 +623,10 @@ function profileTab(context) {
 		'quiet'));
 	const summary = errorOutput();
 	const profileError = errorOutput('profile');
-	const submit = el('button', 'Save and apply');
+	const submit = el('button', translated('Save and apply'));
 	submit.type = 'submit';
 	submit.disabled = true;
-	const reload = button('Reload', () => { content.querySelector('[data-tabs] a[aria-current]')?.click(); });
+	const reload = button(translated('Reload'), () => { content.querySelector('[data-pill-tabs] a[aria-current]')?.click(); });
 	reload.hidden = true;
 	form.append(first, profileError, virtual, summary, actionRow(reload, submit));
 	content.append(form);

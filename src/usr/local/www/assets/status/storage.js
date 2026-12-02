@@ -2,7 +2,7 @@
 // Dashboard widgets "ZFS" and "Storage" (1.2 widgets/zfs.js and widgets/storage.js). ZFS: per pool its health, capacity meter, used,
 // fragmented and error counts, the scrub or resilver line and (from Medium up) the device table, plus the boot environment in use.
 // Storage: file system and swap usage; ZFS datasets share their pool's space, so by default only distinct sizes are listed.
-import {el} from '../shared/ui.js';
+import {el, tableWrap} from '../shared/ui.js';
 import {message} from '../shared/language.js';
 
 const number = new Intl.NumberFormat(undefined, {maximumFractionDigits: 1});
@@ -87,7 +87,7 @@ export function zfsWidget(data, size, scrubControl) {
 				body.append(row);
 			}
 			table.append(thead, body);
-			section.append(table);
+			section.append(tableWrap(table));
 		}
 		const control = scrubControl?.(pool);
 		if (control) section.append(control);

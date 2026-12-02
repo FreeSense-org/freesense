@@ -21,6 +21,7 @@ freesense_config_start()
 		echo 'FreeSense configuration ready.'
 		# Virtual devices (VLANs and the like) exist before an assignment on them gets its address.
 		failed=0
+		/usr/local/sbin/freesense-config apply-nics || echo 'WARNING: FreeSense NIC settings failed.' >&2
 		/usr/local/sbin/freesense-devices boot || { echo 'WARNING: FreeSense virtual device startup failed.' >&2; failed=1; }
 		/usr/local/sbin/freesense-config apply-lan || { echo 'WARNING: FreeSense LAN startup failed.' >&2; return 1; }
 		/usr/local/sbin/freesense-config apply-wan || { echo 'WARNING: FreeSense WAN startup failed.' >&2; failed=1; }

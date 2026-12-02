@@ -1,8 +1,9 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 // Services > DHCP Relay (pinned services_dhcp_relay.php); Services > DHCPv6 Relay reuses relayPage(). One panel in the pinned field
 // order; saving reconfigures the relay at once. The relay and the DHCP server of the same family never run together.
-import {settingsForm} from '../shared/settings-form.js';
+import {serviceToggle, settingsForm} from '../shared/settings-form.js';
 import {badge, banner, el, fieldHelp, hint} from '../shared/ui.js';
+import {message as translated} from '../shared/language.js';
 
 export async function relayPage(ctx, family) {
 	const {target, api, signal} = ctx;
@@ -21,7 +22,7 @@ export async function relayPage(ctx, family) {
 	const operation = v6 ? 'saveDhcp6Relay' : 'saveDhcpRelay';
 	const descriptor = registry.operations[operation];
 	if (!descriptor) {
-		target.append(hint('Your account can view but not change the relay settings.'));
+		target.append(hint(translated('Your account can view but not change the relay settings.')));
 		return;
 	}
 	const lists = {
@@ -32,12 +33,13 @@ export async function relayPage(ctx, family) {
 	for (const [name, text] of Object.entries(lists)) fields[name] = {...fields[name], help: text};
 	const roles = Object.keys(state.availableInterfaces);
 	for (const role of state.interfaces) if (!roles.includes(role)) roles.push(role);
-	settingsForm(target, {operation, descriptor: {...descriptor, fields}, title: name + ' Configuration', submit: 'Save', api, signal,
+	const settings = settingsForm(target, {operation, descriptor: {...descriptor, fields}, title: name + ' Configuration', submit: 'Save', api, signal,
 		values: {...state, availableRoles: roles, roleLabels: state.availableInterfaces},
 		sections: [
 			{title: name + ' Configuration', icon: 'dhcp', description: 'Forward client requests from the selected interfaces to upstream servers.',
 			fields: ['enabled', 'interfaces', 'carpStatusVip', 'agentOption', 'servers']}],
 		alwaysSubmit: Object.keys(descriptor.fields), saved: receipt => ctx.reload(receipt.message ?? 'Relay settings saved.')});
+	serviceToggle(signal, {...settings, field: 'enabled', name, enabled: state.enabled, running: {running: true, stopped: false}[state.service] ?? null});
 	const form = target.querySelector('form');
 	const notes = {
 		carpStatusVip: name + ' will be stopped when the chosen VIP is in BACKUP status, and started in MASTER status.',

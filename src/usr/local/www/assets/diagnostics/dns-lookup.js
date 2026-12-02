@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 import {settingsForm} from '../shared/settings-form.js';
-import {button, el} from '../shared/ui.js';
+import {addButton, el} from '../shared/ui.js';
+import {message as translated} from '../shared/language.js';
 
 export async function dnsLookupPage(content, api, signal, table, permissions, openAliasDraft) {
 	const operation = 'lookupDns';
@@ -14,10 +15,10 @@ export async function dnsLookupPage(content, api, signal, table, permissions, op
 		? {hostname: target} : {};
 	const results = el('section');
 	results.setAttribute('aria-live', 'polite');
-	results.append(el('h2', 'Results'), el('p', 'Look up a host to see its records and name server timings.'));
+	results.append(el('h2', translated('Results')), el('p', translated('Look up a host to see its records and name server timings.')));
 	settingsForm(content, {operation, api, signal, descriptor, values, title:'Lookup', submit:'Lookup',
 		saved(result) {
-			results.replaceChildren(el('h2', 'Results'));
+			results.replaceChildren(el('h2', translated('Results')));
 			if (result.answers.length) {
 				results.append(table(['Result', 'Record type'], result.answers.map(record => [record.data, record.type])));
 				const links = el('p');
@@ -36,17 +37,17 @@ export async function dnsLookupPage(content, api, signal, table, permissions, op
 					if (members.length) {
 						const name = result.query.replace(/[^a-z0-9_]/gi, '_').slice(0, 31);
 						const suggested = /^[a-z]/i.test(name) && !/^fs_/i.test(name) ? name : '';
-						results.append(button('Add or update alias', () => openAliasDraft({name:suggested,members})));
+						results.append(addButton(translated('Add or update alias'), () => openAliasDraft({name:suggested,members}), 'secondary'));
 					}
 				}
 			} else {
-				results.append(el('p', 'No matching records were returned.'));
+				results.append(el('p', translated('No matching records were returned.')));
 			}
-			results.append(el('h2', 'Timings'));
+			results.append(el('h2', translated('Timings')));
 			if (result.servers.length) {
 				results.append(table(['Name server', 'Query time'], result.servers.map(server => [server.server, server.query_time])));
 			} else {
-				results.append(el('p', 'No name servers are configured for timing.'));
+				results.append(el('p', translated('No name servers are configured for timing.')));
 			}
 		}});
 	content.append(results);

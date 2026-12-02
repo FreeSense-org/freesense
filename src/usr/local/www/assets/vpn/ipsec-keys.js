@@ -3,7 +3,7 @@
 // a stored IPsec key (read-only, edited in the User Manager), and the add/edit editor as a modal. Keys never reach the browser.
 import {registerForm} from '../shared/commands.js';
 import {settingsForm} from '../shared/settings-form.js';
-import {asIconButton, badge, button, countLabel, el, emptyState, errorOutput, iconButton, labeled, modal, rowActions, toolbar, toolbarFill} from '../shared/ui.js';
+import {addButton, asIconButton, badge, countLabel, el, emptyState, errorOutput, iconButton, labeled, modal, rowActions, toolbar, toolbarFill, formCancel} from '../shared/ui.js';
 import {table} from '../shared/page-parts.js';
 import {message} from '../shared/language.js';
 import {applyBanner, control, endpoint, showWhen} from './ipsec-tunnels.js';
@@ -28,13 +28,13 @@ function openEditor(content, state, row, descriptor, api, signal, reload) {
 	form.querySelector('[name="id"], [data-computed="id"]')?.closest('[data-field]')?.toggleAttribute('hidden', true);
 	if (row) control(form, 'psk').placeholder = message('A key is stored; leave empty to keep it');
 	showWhen(form, ['ident_type', 'pool_address', 'pool_netbits', 'dns_address'], () => control(form, 'type')?.value === 'EAP');
-	form.querySelector('[data-form-actions]')?.prepend(button('Cancel', () => editor.close()));
+	formCancel(form, () => editor.close());
 	editor.open();
 }
 
 function deleteForm(row, state, descriptor, api, signal, reload) {
 	const form = el('form');
-	const submit = el('button', 'Delete');
+	const submit = el('button', message('Delete'));
 	submit.type = 'submit';
 	submit.setAttribute('aria-label', message('Delete key {name}', {name: row.ident}));
 	asIconButton(submit, 'delete', 'danger');
@@ -61,7 +61,7 @@ export async function render(ctx) {
 	search.value = new URLSearchParams(location.search).get('q') ?? '';
 	const count = countLabel('key');
 	bar.append(toolbarFill(), count);
-	if (ops.saveIpsecKey) bar.append(button(message('Add'), () => openEditor(target, state, null, ops.saveIpsecKey, api, signal, reload), ''));
+	if (ops.saveIpsecKey) bar.append(addButton(message('Add'), () => openEditor(target, state, null, ops.saveIpsecKey, api, signal, reload)));
 	const results = el('section');
 	target.append(bar, results);
 	const display = () => {

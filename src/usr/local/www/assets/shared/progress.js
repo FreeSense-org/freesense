@@ -1,4 +1,5 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+import {message as translated} from './language.js';
 // Thin bar along the top of the window while the page loads data or a request is in flight. Several overlapping jobs share one bar.
 // Width changes go through the style object (allowed by the page's style-src 'self'); the look is in theme.css (#fs-progress).
 let bar = null;
@@ -12,7 +13,7 @@ function element() {
 		bar = document.createElement('div');
 		bar.id = 'fs-progress';
 		bar.setAttribute('role', 'progressbar');
-		bar.setAttribute('aria-label', 'Loading');
+		bar.setAttribute('aria-label', translated('Loading'));
 		bar.setAttribute('aria-hidden', 'true');
 		bar.append(document.createElement('div'));
 		document.body.append(bar);

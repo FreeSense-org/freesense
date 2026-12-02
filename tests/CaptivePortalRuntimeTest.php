@@ -44,7 +44,7 @@ portalCheck(count($runtime->sessions->sessions('lobby')) === 1 && portalRequest(
 $native->commands = [];
 portalRequest($runtime, $doc, ['logout_id' => (string)$session['sessionid']]);
 portalCheck($runtime->sessions->sessions('lobby') === [] && $native->rules[$anchor] === '' && in_array('pfctl -q -k 10.9.0.20', $native->commands, true)
-	&& in_array('dnctl -q pipe delete 2000', $native->commands, true) && $runtime->pipes->owned('lobby') === [], 'logout removes rules, states and pipes');
+	&& in_array('dnctl pipe delete 2000', $native->commands, true) && $runtime->pipes->owned('lobby') === [], 'logout removes rules, states and pipes');
 
 // Throttling: five failures, then refused even with the right password.
 for ($i = 0; $i < 5; ++$i) portalRequest($runtime, $doc, ['auth_pass' => "x$i"] + $login, ip: '10.9.0.40');

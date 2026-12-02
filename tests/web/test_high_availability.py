@@ -6,7 +6,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect
 import ui_helpers  # noqa: F401  (installs the form-grid sweep; see ui_helpers.py)
-from ui_helpers import sends
+from ui_helpers import german_texts, sends
 
 from advanced_fixture import STAGE, AdvancedBrowserCase, AdvancedFixture
 
@@ -277,11 +277,11 @@ class HighAvailabilityBrowserTests(AdvancedBrowserCase):
 
     def test_every_translatable_text_has_a_german_entry(self):
         source = (STAGE / "src/usr/local/www/assets/system/high-availability.js").read_text(encoding="utf-8")
-        german = (STAGE / "src/usr/local/www/assets/locales/de.js").read_text(encoding="utf-8")
+        german = german_texts()
         texts = set(re.findall(r"message\('((?:[^'\\]|\\.)*)'\)", source)) | set(re.findall(r"(?:help|label|title|caption): '((?:[^'\\]|\\.)*)'", source))
         texts |= {text for text in re.findall(r"\n\t\t(?:pfsyncenabled|pfsyncinterface|pfsyncpeerip|pfhostid|synchronizetoip|username|syncpeerpin|synctlsinsecure|adminsync): '((?:[^'\\]|\\.)*)'", source)}
         self.assertGreater(len(texts), 20)
-        missing = [text for text in sorted(texts) if '"' + text.replace("\\'", "'").replace('"', '\\"') + '":' not in german]
+        missing = [text for text in sorted(texts) if text.replace("\\'", "'") not in german]
         self.assertEqual(missing, [])
 
 

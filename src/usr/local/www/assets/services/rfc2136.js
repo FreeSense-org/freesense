@@ -3,7 +3,7 @@
 import {message as t, serverMessage} from '../shared/language.js';
 import {recordList} from '../shared/record-list.js';
 import {editorDialog, rowCommand, settingsForm} from '../shared/settings-form.js';
-import {button, el, hint, iconButton} from '../shared/ui.js';
+import {el, hint, iconButton} from '../shared/ui.js';
 import {forceButton, stateBadge, withHelp} from './dynamic-dns.js';
 
 const PAGE = '/services/dynamic-dns/rfc2136';
@@ -61,7 +61,7 @@ export async function render(ctx) {
 		rows: data.rows.map(row => ({...row, disabled: !row.enabled})),
 		search: t('Search RFC 2136 clients'), noun: t('RFC 2136 client'), nouns: t('RFC 2136 clients'),
 		empty: t('No RFC 2136 clients yet.'),
-		buttons: operations.saveRfc2136Client ? [button(t('Add client'), () => open({}), '')] : [],
+		create: operations.saveRfc2136Client ? {label: t('Add client'), open: () => open({})} : null,
 		text: row => [row.interface, row.server, row.hostname, row.cached ?? '', row.cached6 ?? '', row.description].join(' '),
 		columns: [
 			{title: t('Status'), cell: stateBadge},

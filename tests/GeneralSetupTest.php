@@ -430,7 +430,7 @@ try {
 		if ($field['type'] !== 'revision') ScalarInput::validateDescriptor($field);
 	}
 	gs(isset($schema['choiceLabels']['gateway']['WAN2_GW']) && $schema['choiceLabels']['gateway']['none'] === 'none'
-		&& $schema['choiceLabels']['timezone']['Etc/GMT+5'] === 'Etc/GMT+5 (5 hours BEHIND GMT)' && $schema['choiceLabels']['language'] === ['en_US' => 'English', 'de_DE' => 'Deutsch']
+		&& $schema['choiceLabels']['timezone']['Etc/GMT+5'] === 'Etc/GMT+5 (5 hours BEHIND GMT)' && ($schema['choiceLabels']['language']['en_US'] ?? '') === 'English' && ($schema['choiceLabels']['language']['de_DE'] ?? '') === 'Deutsch'
 		&& in_array('Etc/UTC', $schema['fields']['timezone']['choices'], true) && $schema['maxRequestBytes'] === FormInput::limits($schema)[0],
 			'Schema choice labels or limits are wrong.');
 	gs(!isset($save->schema()['choiceLabels']['gateway']['WAN2_GW']) && $save->path() === '/api/v1/system/general'

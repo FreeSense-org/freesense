@@ -10,6 +10,7 @@ use DOMDocument;
 use DomainException;
 use FreeSense\Auth\ApiPermission;
 use FreeSense\Config\ConfigurationStore;
+use FreeSense\Language\Catalogues;
 use FreeSense\System\DnsGatewayCatalog;
 use FreeSense\System\DnsServerEntry;
 use FreeSense\System\GeneralSettings;
@@ -50,6 +51,7 @@ enum GeneralSetupForm: string implements SystemCommand {
 		$fields = ['revision' => ['type' => 'revision', 'required' => true]];
 		$schema = ['method' => 'PUT', 'path' => $this->path(), 'encoding' => 'json', 'fields' => $fields];
 		if ($this === self::Save) {
+			$languages = (new Catalogues())->choices();
 			$zones = array_values(array_unique([...(new TimezoneCatalog())->names(), GeneralSettings::DEFAULT_TIMEZONE]));
 			sort($zones, SORT_STRING);
 			// The gateway is checked against the saved routing configuration when saving. The page offers the configured names.
@@ -68,7 +70,7 @@ enum GeneralSetupForm: string implements SystemCommand {
 				'timezone' => ['type' => 'enum', 'required' => true, 'choices' => $zones, 'label' => 'Timezone'],
 				'timeservers' => ['type' => 'list', 'required' => true, 'minItems' => 1, 'maxItems' => TimeServers::MAX_SERVERS, 'unique' => true,
 					'label' => 'Timeservers', 'items' => ['type' => 'string', 'maxBytes' => 253, 'format' => 'networkHost']],
-				'language' => ['type' => 'enum', 'required' => true, 'choices' => array_keys(GeneralSettings::LANGUAGES), 'label' => 'Language'],
+				'language' => ['type' => 'enum', 'required' => true, 'choices' => array_keys($languages), 'label' => 'Language'],
 			];
 			foreach (array_slice(self::SWITCHES, 1) as $name => $label) {
 				$fields[$name] = ['type' => 'boolean', 'required' => true, 'label' => $label];
@@ -76,7 +78,7 @@ enum GeneralSetupForm: string implements SystemCommand {
 			$fields['login_message'] = ['type' => 'string', 'required' => true, 'maxBytes' => LoginPage::MAX_MESSAGE_BYTES, 'label' => 'Login Message'];
 			$schema['fields'] = $fields;
 			$schema['choiceLabels'] = ['timezone' => array_combine($zones, array_map(TimezoneCatalog::label(...), $zones)),
-				'language' => GeneralSettings::LANGUAGES, 'dns_resolution' => GeneralSettings::DNS_RESOLUTION, 'gateway' => [DnsServerEntry::NO_GATEWAY => 'none'] + $gateways->labels()];
+				'language' => $languages, 'dns_resolution' => GeneralSettings::DNS_RESOLUTION, 'gateway' => [DnsServerEntry::NO_GATEWAY => 'none'] + $gateways->labels()];
 		}
 		$schema['maxRequestBytes'] = FormInput::limits($schema)[0];
 		return $schema;

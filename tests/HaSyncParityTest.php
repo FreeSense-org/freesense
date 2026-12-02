@@ -278,6 +278,10 @@ try {
 		&& $state->read()['results']['synchronizerules']['state'] === HaSyncApplier::HELD, 'The receiver shows what the sender holds back.');
 
 	// Every switch with a service has an owner; users go through the account transaction, certificates have no service.
+// The service commands start daemons: a time limit that supervises them would kill them again.
+if (!str_contains(file_get_contents(dirname(__DIR__) . '/src/usr/local/FreeSense/lib/System/Ha/HaServiceOwners.php'), "['/usr/bin/timeout', '-f',")) {
+	throw new RuntimeException('HA service commands must not supervise the daemons they start.');
+}
 	$owned = array_keys(HaServiceOwners::standard());
 	$without = array_values(array_diff(array_keys(SyncSections::standard()->all()), $owned, SyncSections::FIREWALL));
 	check($without === ['synchronizeusers', 'synchronizecerts'], 'Each switch takes effect through its owner.');

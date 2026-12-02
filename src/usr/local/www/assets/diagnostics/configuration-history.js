@@ -3,6 +3,7 @@ import {asIconButton, emptyState, style, el, errorOutput, labeled} from '../shar
 import {registerForm} from '../shared/commands.js';
 import {rowCommand} from '../shared/settings-form.js';
 import {saveFile} from './backup-file.js';
+import {message as translated} from '../shared/language.js';
 
 const path = '/api/v1/diagnostics/configuration-history';
 const byteCount = new Intl.NumberFormat(undefined, {style: 'unit', unit: 'byte', unitDisplay: 'short'});
@@ -19,7 +20,7 @@ export async function configurationHistoryPage(content, api, signal, table, relo
 	if (retentionDescriptor) {
 		const settings = el('details');
 		const form = el('form');
-		const limit = labeled(form, 'Maximum backups', el('input'));
+		const limit = labeled(form, translated('Maximum backups'), el('input'));
 		limit.type = 'number';
 		limit.dataset.computed = 'limit';
 		limit.min = 0;
@@ -27,12 +28,12 @@ export async function configurationHistoryPage(content, api, signal, table, relo
 		limit.placeholder = retention.defaultLimit;
 		limit.value = retention.limit ?? '';
 		const storedBytes = Object.values(revisionBytes).reduce((total, bytes) => total + bytes, 0);
-		const save = el('button', 'Save retention settings');
+		const save = el('button', translated('Save retention settings'));
 		save.type = 'submit';
 		save.disabled = true;
-		form.append(el('p', 'Older backups are removed when the limit is reduced. Enter 0 to keep none, or leave empty to use the default of ' + retention.defaultLimit + '.'),
-			el('p', 'Retained configuration data: ' + byteCount.format(storedBytes)), save, errorOutput());
-		settings.append(el('summary', 'Configuration history settings'), form);
+		form.append(el('p', translated('Older backups are removed when the limit is reduced. Enter 0 to keep none, or leave empty to use the default of ') + retention.defaultLimit + '.'),
+			el('p', translated('Retained configuration data: ') + byteCount.format(storedBytes)), save, errorOutput());
+		settings.append(el('summary', translated('Configuration history settings')), form);
 		content.append(settings);
 		registerForm(form, {descriptor: retentionDescriptor, signal, computed: {
 			revision: () => retention.editRevision,
@@ -50,7 +51,7 @@ export async function configurationHistoryPage(content, api, signal, table, relo
 	let sequence = 0;
 	async function compare(revision, against) {
 		const active = ++sequence;
-		status.textContent = 'Comparing ' + revision;
+		status.textContent = translated('Comparing ') + revision;
 		details.replaceChildren();
 		try {
 			const query = new URLSearchParams({revision});
@@ -58,15 +59,15 @@ export async function configurationHistoryPage(content, api, signal, table, relo
 			const result = await api.request(path, {query, signal});
 			if (signal.aborted || sequence !== active) return;
 			status.textContent = '';
-			details.append(el('h2', 'Changes from ' + revision + ' to ' + against));
+			details.append(el('h2', translated('Changes from ') + revision + ' to ' + against));
 			details.append(result.changes.length ? table(['Section','Change'], result.changes.map(row => [row.section, labels[row.change]]))
-				: el('p', 'No section changes.'));
+				: el('p', translated('No section changes.')));
 			if (descriptor && result.canRestore) {
 				const form = el('form');
-				const submit = el('button', 'Restore network settings');
+				const submit = el('button', translated('Restore network settings'));
 				submit.type = 'submit';
 				submit.disabled = true;
-				form.append(el('p', 'This saves the earlier network and firewall settings. Apply each affected service separately.'), submit, errorOutput());
+				form.append(el('p', translated('This saves the earlier network and firewall settings. Apply each affected service separately.')), submit, errorOutput());
 				details.append(form);
 				registerForm(form, {descriptor, signal, computed: {id: () => revision, revision: () => result.editRevision},
 					async execute(body) {
@@ -80,7 +81,7 @@ export async function configurationHistoryPage(content, api, signal, table, relo
 	}
 	const rows = [[current, 'Current', format, byteCount.format(currentBytes), '']];
 	for (const [revision, timestamp] of entries) {
-		const button = el('button', 'Compare with current');
+		const button = el('button', translated('Compare with current'));
 		button.type = 'button';
 		style(button, 'button.secondary');
 		button.addEventListener('click', () => compare(revision, 'current'), {signal});
@@ -100,11 +101,11 @@ export async function configurationHistoryPage(content, api, signal, table, relo
 		}
 		if (remove) {
 			const form = el('form');
-			const submit = el('button', 'Delete backup');
+			const submit = el('button', translated('Delete backup'));
 			style(submit, 'button.secondary');
 			submit.type = 'submit';
 			submit.disabled = true;
-			submit.setAttribute('aria-label', 'Delete backup ' + revision);
+			submit.setAttribute('aria-label', translated('Delete backup ') + revision);
 			asIconButton(submit, 'delete', 'danger');
 			form.append(submit, errorOutput());
 			actions.append(form);
@@ -120,9 +121,9 @@ export async function configurationHistoryPage(content, api, signal, table, relo
 	content.append(listing);
 	if (entries.length) {
 		const filters = el('div');
-		const search = labeled(filters, 'Search configuration history', el('input'));
+		const search = labeled(filters, translated('Search configuration history'), el('input'));
 		search.type = 'search';
-		const empty = emptyState('No backups match the search.');
+		const empty = emptyState(translated('No backups match the search.'));
 		empty.hidden = true;
 		empty.setAttribute('role', 'status');
 		const previous = [...listing.querySelectorAll('tbody tr')].slice(1);
@@ -140,8 +141,8 @@ export async function configurationHistoryPage(content, api, signal, table, relo
 	}
 	if (entries.length) {
 		const form = el('form');
-		const older = labeled(form, 'Older revision', el('select'));
-		const newer = labeled(form, 'Newer revision', el('select'));
+		const older = labeled(form, translated('Older revision'), el('select'));
+		const newer = labeled(form, translated('Newer revision'), el('select'));
 		older.name = 'revision';
 		newer.name = 'against';
 		newer.add(new Option('Current', 'current'));
@@ -160,7 +161,7 @@ export async function configurationHistoryPage(content, api, signal, table, relo
 		}
 		older.addEventListener('change', constrainNewer, {signal});
 		constrainNewer();
-		const button = el('button', 'Compare revisions');
+		const button = el('button', translated('Compare revisions'));
 		button.type = 'submit';
 		button.disabled = true;
 		form.append(button, errorOutput());
@@ -170,6 +171,6 @@ export async function configurationHistoryPage(content, api, signal, table, relo
 			against:{type:'enum', required:true, choices:['current', ...options]},
 		}}, execute: values => compare(values.revision, values.against)});
 	}
-	if (!entries.length) content.append(emptyState('No previous configurations saved.'));
+	if (!entries.length) content.append(emptyState(translated('No previous configurations saved.')));
 	content.append(status, details);
 }

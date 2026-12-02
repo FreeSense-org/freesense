@@ -22,6 +22,7 @@ final readonly class PackageInstaller {
 	private const string REPOSITORY = 'FreeSense';
 	private const string NAME = '/\A[A-Za-z0-9][A-Za-z0-9._+-]{0,127}\z/D';
 
+	public const string OPTIONAL_CONFIGURATION = '/usr/local/etc/pkg/repos/FreeSense-optional.conf';
 	private const string KEY_DIRECTORY = '/usr/share/keys/freesense';
 
 	/** The public key a signed installer medium carries. The installed system keeps it at the same path. */
@@ -97,6 +98,32 @@ final readonly class PackageInstaller {
 			return [];
 		}
 		return [self::KEY_DIRECTORY . '/trusted/freesense' => "function: sha256\nfingerprint: {$this->fingerprint}\n"];
+	}
+
+	/** Only a qualified amd64 medium carries the digest of the published, signed Optional Package catalogue archive. */
+	public function installedRepositoryFiles(): array {
+		$files = $this->keyFiles();
+		if ($this->publicKey === null || $this->url !== 'file:///media/repo' || $this->abi !== 'FreeBSD:16:amd64') {
+			return $files;
+		}
+		$marker = $this->publicKey . '.optional';
+		if (!file_exists($marker)) {
+			return $files;
+		}
+		$digest = file_get_contents($marker, length: 65);
+		if ($digest === false) {
+			throw new \RuntimeException('Cannot read the Optional Package snapshot on the installer medium.');
+		}
+		$files[self::OPTIONAL_CONFIGURATION] = self::optionalRepositoryConfiguration($digest);
+		return $files;
+	}
+
+	public static function optionalRepositoryConfiguration(string $digest): string {
+		if (!preg_match('/\A[a-f0-9]{64}\z/D', $digest)) {
+			throw new InvalidArgumentException('Invalid signed Optional Package snapshot.');
+		}
+		$url = "https://pkg2.freesense.org/v2/optional/$digest/amd64/";
+		return "FreeSense-optional: {\n\turl: \"$url\",\n\tsignature_type: \"pubkey\",\n\tpubkey: \"" . self::MEDIA_KEY . "\",\n\tenabled: yes\n}\n";
 	}
 
 	public function configurationPath(): string {

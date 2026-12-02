@@ -46,11 +46,11 @@ final readonly class PacketFilter {
 
 	/** A bandwidth of 0 does not limit. */
 	public function pipe(int $number, int $kbit): void {
-		$this->command(['/sbin/dnctl', '-q', 'pipe', (string)$number, 'config', 'bw', max(0, $kbit) . 'Kbit/s', 'queue', '100', 'buckets', '16']);
+		$this->command(['/sbin/dnctl', 'pipe', (string)$number, 'config', 'bw', max(0, $kbit) . 'Kbit/s', 'queue', '100', 'buckets', '16']);
 	}
 
 	public function deletePipe(int $number): void {
-		$this->command(['/sbin/dnctl', '-q', 'pipe', 'delete', (string)$number], tolerate: true);
+		$this->command(['/sbin/dnctl', 'pipe', 'delete', (string)$number], tolerate: true);
 	}
 
 	public function prepare(): void {

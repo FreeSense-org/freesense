@@ -6,6 +6,7 @@ namespace FreeSense\Auth\Accounts;
 use Closure;
 use FreeSense\Config\ConfigurationHistory;
 use FreeSense\Config\ConfigurationStore;
+use FreeSense\Network\Nic\NicSettingsService;
 use FreeSense\System\SetupGuide\SetupGuideMarker;
 
 /**
@@ -41,7 +42,18 @@ final readonly class ConfigurationReplacement {
 			if ($beforeCommit !== null) $beforeCommit();
 		};
 		if ($this->accounts !== null) {
-			return $this->accounts->replaceConfiguration($next, $beforeCommit);
+			$warnings = $this->accounts->replaceConfiguration($next, $beforeCommit);
+			if (self::appliance($this->store)) {
+				try {
+					if (NicSettingsService::standard($this->store)->applySaved()) {
+						$warnings[] = 'NIC loader settings changed. Restart to apply them.';
+					}
+				} catch (\RuntimeException $error) {
+					$warnings[] = 'Configuration saved, but NIC settings could not be applied. Check Interfaces > NIC Settings.';
+					syslog(LOG_ERR, 'FreeSense NIC settings after configuration replacement: ' . $error->getMessage());
+				}
+			}
+			return $warnings;
 		}
 		return $this->store->exchange(static function (string $current, ConfigurationHistory $history, Closure $commit) use ($next, $beforeCommit): array {
 			$xml = $next($current, $history);

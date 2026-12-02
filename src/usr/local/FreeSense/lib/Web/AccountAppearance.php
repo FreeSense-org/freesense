@@ -8,6 +8,7 @@ use DOMXPath;
 use FreeSense\Auth\{ApiIdentity,ApiPermission};
 use FreeSense\Config\{JsonInput,PrivateFile,XmlFields};
 use FreeSense\Http\ScalarInput;
+use FreeSense\Language\Catalogues;
 use FreeSense\System\PrivateServiceState;
 use FreeSense\Validation\InvalidField;
 use InvalidArgumentException;
@@ -27,9 +28,8 @@ final readonly class AccountAppearance {
 		'nav'=>['top'=>'Top menu bar','side'=>'Side menu'],
 		'topnav'=>['scroll'=>'Scrolls with the page','fixed'=>'Fixed (stays visible at the top of the page)'],
 		'menu_icons'=>[''=>'Icons and text','auto'=>'Automatic','icons'=>'Icons only'],
-		'page_width'=>[''=>'Classic (1200 px)','wide'=>'Wide (1680 px)','full'=>'Full window width'],
+		'page_width'=>[''=>'Default (1680 px)','classic'=>'Classic (1200 px)','wide'=>'Wide (1920 px)','full'=>'Full window width'],
 		'hostname_menu'=>[''=>'Default (No hostname)','hostonly'=>'Hostname only','fqdn'=>'Fully Qualified Domain Name'],
-		'language'=>[''=>'System default','en_US'=>'English','de_DE'=>'German (Germany)'],
 		'start_page'=>['/'=>'Dashboard','/interfaces'=>'Status > Interfaces','/firewall'=>'Firewall > Rules',
 			'/status/logs/firewall'=>'Status > System Logs > Firewall','/status/gateways'=>'Status > Gateways'],
 		'live'=>['on'=>'Live: widgets keep updating','off'=>'Paused: widgets load once; press Live to resume'],
@@ -46,16 +46,17 @@ final readonly class AccountAppearance {
 	private const int FILE_LIMIT = 2048;
 	private string $file;
 
-	public function __construct(string $configDir, private ApiIdentity $identity) {
+	/** `language` is not listed in CHOICES: the picker offers the languages that are installed (Catalogues::choices()). */
+	public function __construct(string $configDir, private ApiIdentity $identity, private Catalogues $catalogues = new Catalogues()) {
 		$this->file = UserProfiles::path($configDir, $identity->preferenceOwner);
 	}
 
-	public static function systemLanguage(DOMDocument $document): string {
+	public static function systemLanguage(DOMDocument $document, ?Catalogues $catalogues = null): string {
 		$systems = (new DOMXPath($document))->query('/freesense/system');
 		if ($systems->length === 1) {
 			try {
 				$code = XmlFields::optionalText($systems->item(0),'language');
-				if ($code !== null && $code !== '' && isset(self::CHOICES['language'][$code])) return $code;
+				if ($code !== null && $code !== '' && array_key_exists($code,($catalogues ?? new Catalogues())->choices())) return $code;
 			} catch (InvalidArgumentException) {
 				// A malformed display preference must still leave the account interface readable.
 			}
@@ -64,8 +65,12 @@ final readonly class AccountAppearance {
 	}
 
 	/** Each enum can be updated independently, including both remembered top-bar options. */
-	public static function choices(?ApiIdentity $identity = null): array {
-		$choices = self::CHOICES;
+	public static function choices(?ApiIdentity $identity = null, ?Catalogues $catalogues = null): array {
+		$choices = [];
+		foreach (self::CHOICES as $name=>$labels) {
+			if ($name === 'start_page') $choices['language'] = [''=>'System default'] + ($catalogues ?? new Catalogues())->choices();
+			$choices[$name] = $labels;
+		}
 		if ($identity !== null) {
 			foreach (self::START_PERMISSIONS as $page=>$permission) {
 				if (!$identity->allows($permission)) unset($choices['start_page'][$page]);
@@ -75,16 +80,16 @@ final readonly class AccountAppearance {
 		return $choices;
 	}
 
-	public static function fields(?ApiIdentity $identity = null): array {
+	public static function fields(?ApiIdentity $identity = null, ?Catalogues $catalogues = null): array {
 		$fields = [];
-		foreach (self::choices($identity) as $name=>$choices) {
+		foreach (self::choices($identity,$catalogues) as $name=>$choices) {
 			$fields[$name] = ['type'=>'enum','label'=>self::LABELS[$name],'choices'=>array_keys($choices),'required'=>false];
 		}
 		return $fields;
 	}
 
-	private static function preferences(array $values, ?ApiIdentity $identity = null): array {
-		$fields = self::fields($identity);
+	private function preferences(array $values, ?ApiIdentity $identity = null): array {
+		$fields = self::fields($identity,$this->catalogues);
 		foreach ($values as $name=>$value) {
 			if (!isset($fields[$name])) throw new InvalidArgumentException('Unrecognized appearance preference.');
 			try {
@@ -104,7 +109,10 @@ final readonly class AccountAppearance {
 			try {
 				$object = JsonInput::decode($bytes,self::FILE_LIMIT);
 				if (!$object instanceof \stdClass) throw new InvalidArgumentException('Expected a preferences object.');
-				$values = array_replace($values,self::preferences(get_object_vars($object)));
+				$saved = get_object_vars($object);
+				// A language that is no longer installed leaves the page readable: the system default applies.
+				if (isset($saved['language']) && is_string($saved['language']) && !array_key_exists($saved['language'],$this->catalogues->choices())) $saved['language'] = '';
+				$values = array_replace($values,$this->preferences($saved));
 			} catch (InvalidArgumentException $error) {
 				throw new RuntimeException('The saved account appearance is unreadable.',previous:$error);
 			}
@@ -115,7 +123,7 @@ final readonly class AccountAppearance {
 	private function snapshot(array $values): array {
 		$revision = hash('sha256',json_encode(['appearance',$this->identity->preferenceOwner,$values],JSON_THROW_ON_ERROR));
 		// A more narrowly scoped credential sees its usual home page and leaves the owner's choice intact.
-		if (!isset(self::choices($this->identity)['start_page'][$values['start_page']])) $values['start_page'] = '/';
+		if (!isset(self::choices($this->identity,$this->catalogues)['start_page'][$values['start_page']])) $values['start_page'] = '/';
 		return ['revision'=>$revision] + $values;
 	}
 
@@ -127,7 +135,7 @@ final readonly class AccountAppearance {
 	public function change(string $revision, array $changes): array {
 		$current = $this->stored();
 		if (!hash_equals($this->snapshot($current)['revision'],$revision)) throw new \DomainException('Your account settings changed. Refresh before saving.');
-		$next = array_replace($current,self::preferences($changes,$this->identity));
+		$next = array_replace($current,$this->preferences($changes,$this->identity));
 		if ($next !== $current) {
 			$overrides = array_diff_assoc($next,self::DEFAULTS);
 			PrivateFile::replace($this->file,json_encode((object)$overrides,JSON_THROW_ON_ERROR)."\n");

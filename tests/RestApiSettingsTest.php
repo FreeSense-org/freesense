@@ -262,7 +262,8 @@ try {
 
 	// Explorer: generated from the registered routes, cut to the caller's grants, no stored values.
 	$explorer = $call('GET', '/api/v1/system/rest-api/explorer', 'reader');
-	raCheck($explorer['status'] === 200, 'The grant reads the explorer.');
+	raCheck($explorer['status'] === 200 && is_bool($explorer['body']['data']['enabled']) && is_string($explorer['body']['data']['username']),
+		'The grant reads the explorer and its current API and identity summary.');
 	$paths = array_column($explorer['body']['data']['endpoints'], 'method', 'path');
 	raCheck(($paths['/api/v1/system/rest-api/settings'] ?? '') === 'GET' && !isset($paths['/api/v1/system/advanced/network']),
 		'The list holds the reads the caller may use and no others.');

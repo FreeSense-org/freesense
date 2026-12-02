@@ -454,7 +454,7 @@ class PfBrowserTests(unittest.TestCase):
         expect(facts.locator("div", has_text="States")).to_contain_text("13")
         table = self.page.locator("table")
         expect(table.locator("tbody tr")).to_have_count(3)
-        expect(table.locator("tbody button", has_text="Remove")).to_have_count(2)
+        expect(table.locator("tbody button[aria-label^=\"Remove\"]")).to_have_count(2)
         expect(self.page.locator("#content").get_by_role("link", name="States", exact=True)).to_have_attribute("href", "/diagnostics/states")
         self.shot("source-tracking.png")
         self.field("sourceTracking", "filter").fill("2001")

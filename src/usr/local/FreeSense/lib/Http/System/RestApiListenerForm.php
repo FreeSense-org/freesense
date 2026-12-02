@@ -45,7 +45,7 @@ enum RestApiListenerForm: string implements SystemCommand {
 		$fields = match ($this) {
 			self::Save => $revision + ['id' => $text('Listener', 8), 'enable' => $flag('Enable'), 'descr' => $text('Description', 80),
 				'address' => $text('Listen on', 64, 1), 'port' => ['type' => 'integer', 'required' => true, 'label' => 'Port', 'min' => 1, 'max' => 65535],
-				'certref' => $text('Certificate', 64, 1), 'readonly' => $flag('Read-only'), 'allowednetworks' => $text('Allowed networks', 2048),
+				'certref' => $text('Certificate', 64), 'readonly' => $flag('Read-only'), 'allowednetworks' => $text('Allowed networks', 2048),
 				'ratelimit' => ['type' => 'integer', 'required' => true, 'label' => 'Rate limit', 'min' => 0, 'max' => 1000], 'firewall' => $flag('Firewall rule')],
 			self::Delete => $revision + ['id' => $text('Listener', 8, 8)],
 			self::State => $revision + ['id' => $text('Listener', 8, 8), 'enable' => $flag('Enable')],

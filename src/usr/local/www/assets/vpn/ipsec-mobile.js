@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 // VPN > IPsec > Mobile Clients (pinned vpn_ipsec_mobile.php): the same checkbox-then-value rows in the pinned order, grouped in
 // accordion panels; values only show while their checkbox is on. Saving stages the change; Apply on this tab activates it.
-import {settingsForm} from '../shared/settings-form.js';
+import {serviceToggle, settingsForm} from '../shared/settings-form.js';
 import {banner, hint} from '../shared/ui.js';
 import {message} from '../shared/language.js';
 import {applyBanner, endpoint, showWhen, control} from './ipsec-tunnels.js';
@@ -34,9 +34,10 @@ export async function render(ctx) {
 		target.append(hint(message('Your account can view but not change these settings.')));
 		return;
 	}
-	settingsForm(target, {operation: 'saveIpsecMobile', descriptor: {...descriptor, choiceLabels: {...descriptor.choiceLabels, user_source: state.sources, auth_groups: state.groups}},
+	const settings = settingsForm(target, {operation: 'saveIpsecMobile', descriptor: {...descriptor, choiceLabels: {...descriptor.choiceLabels, user_source: state.sources, auth_groups: state.groups}},
 		values: {...state.values, revision: state.revision}, title: message('Mobile Clients'), submit: 'Save', api, signal, sections, accordion: 'vpn-ipsec-mobile',
 		alwaysSubmit: Object.keys(descriptor.fields), saved: () => ctx.reload(message('Saved IPsec Mobile Clients configuration. Apply the changes to activate them.'))});
+	serviceToggle(signal, {...settings, name: 'Mobile Clients', short: 'mobile clients', enabled: state.values.enable === true, staged: true});
 	// The settings form is the last one: the Apply Changes banner has its own form above it.
 	const form = [...target.querySelectorAll('form')].at(-1);
 	const on = name => control(form, name)?.checked === true;

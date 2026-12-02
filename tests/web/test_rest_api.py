@@ -362,7 +362,21 @@ class RestApiBrowserTests(unittest.TestCase):
         self.page.goto(self.url + "/system/rest-api/guide")
         expect(self.page.locator("[data-accordion] > details")).to_have_count(4)
         self.page.goto(self.url + "/system/rest-api/explorer")
-        expect(self.page.locator("[data-rest-api-explorer]")).to_be_visible()
+        catalog = self.page.locator("[data-rest-api-explorer]")
+        expect(catalog).to_be_visible()
+        search = catalog.get_by_role("searchbox")
+        search.fill("no-such-operation-explorer-test")
+        expect(catalog.get_by_text("No matching endpoints.")).to_be_visible()
+        search.fill("")
+        catalog.get_by_role("combobox", name="All methods").select_option("GET")
+        first = catalog.locator("[data-fs-explorer-endpoints] button").first
+        first.click()
+        expect(catalog.locator("[data-fs-explorer-reference] > header code")).to_have_text(first.locator("code").inner_text())
+        self.page.set_viewport_size({"width": 360, "height": 800})
+        left = catalog.locator("[data-fs-explorer-catalog]").bounding_box()
+        right = catalog.locator("[data-fs-explorer-reference]").bounding_box()
+        self.assertAlmostEqual(left["x"], right["x"], delta=1)
+        self.assertGreaterEqual(right["y"], left["y"] + left["height"] - 1)
 
 
 if __name__ == "__main__":

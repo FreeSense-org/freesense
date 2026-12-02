@@ -38,11 +38,18 @@ final class AccountsView {
 		return $identity->holder($owner?->uid);
 	}
 
+	/** @param array<string,mixed> $users @return array<string,mixed> */
+	private static function withMissingShells(array $users): array {
+		$users['missingPrograms'] = (new ProgramAvailability())->missing($users['shellPrograms']);
+		unset($users['shellPrograms']);
+		return $users;
+	}
+
 	public static function read(ManagementRoute $route, array $query, AccountOperations $service, PrivilegeHolder $caller): ManagementResponse {
 		try {
 			$data = match ($route) {
-				// The copy-files and tunnel shells need their packages; the Users tab says so instead of offering a broken shell.
-				ManagementRoute::AccountUsers => $service->users($caller) + ['missingPrograms' => (new ProgramAvailability())->missing(['scponly', 'scponlyc', 'ssh_tunnel_shell'])],
+				// The copy-files and tunnel shells need their packages; the Users tab says so when an account uses one.
+				ManagementRoute::AccountUsers => self::withMissingShells($service->users($caller)),
 				ManagementRoute::AccountGroups => $service->groups($caller),
 				ManagementRoute::AccountPrivileges => ['privileges' => $service->privileges($caller)],
 				ManagementRoute::AccountUser => $service->user($caller, $query['name']),

@@ -48,7 +48,7 @@ class Fixture(AdvancedFixture):
     def read(self, path):
         base = path.split("?")[0]
         if base == "/api/v1/services/dynamic-dns":
-            return {"revision": self.revision, "rows": ROWS, "clients": [CLIENT, CLIENT | {"type": "cloudflare", "disable": True}],
+            return {"revision": self.revision, "rows": self.server.state.get("dnsRows", ROWS), "clients": [CLIENT, CLIENT | {"type": "cloudflare", "disable": True}],
                     "providers": PROVIDERS, "proxy": False}
         if base == "/api/v1/services/dynamic-dns/rfc2136":
             return {"revision": self.revision, "rows": [{"index": 0, "enabled": True, "interface": "WAN", "server": "ns1.example.org",
@@ -111,6 +111,19 @@ class DnsServicesBrowserTests(AdvancedBrowserCase):
 
     def overflows(self):
         return self.page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+
+    def test_empty_dynamic_dns_create_action(self):
+        self.server.state["dnsRows"] = []
+        self.sign_in("/services/dynamic-dns")
+        header_add = self.page.locator("[data-fs-record-panel] .fs-toolbar").get_by_role("button", name="Add client")
+        empty_add = self.page.locator("[data-fs-record-panel] [data-empty]").get_by_role("button", name="Add client")
+        expect(header_add).to_be_visible()
+        expect(empty_add).to_be_visible()
+        empty_add.click()
+        dialog = self.page.get_by_role("dialog")
+        expect(dialog.get_by_role("button", name="Save", exact=True)).to_be_visible()
+        dialog.get_by_role("button", name="Cancel", exact=True).click()
+        expect(empty_add).to_be_focused()
 
     def test_dynamic_dns_list_and_editor(self):
         self.sign_in("/services/dynamic-dns")

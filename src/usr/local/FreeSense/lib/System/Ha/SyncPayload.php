@@ -54,7 +54,7 @@ final readonly class SyncPayload {
 				$query = $parent === '' ? "/*/*[local-name()='$tag']" : "/*/*[local-name()='$parent']/*[local-name()='$tag']";
 				$xml = '';
 				foreach ($path->query($query) as $node) {
-					if ($section->flag === 'synchronizeusers' && $tag === 'user' && !$adminSync && self::isAdministrator($node)) {
+					if ($section->flag === 'synchronizeusers' && $tag === 'user' && (self::isNodeAccount($node) || (!$adminSync && self::isAdministrator($node)))) {
 						continue;
 					}
 					if ($section->flag === 'synchronizevirtualip') {
@@ -176,9 +176,9 @@ final readonly class SyncPayload {
 				$elements = self::parse($texts[$index], $tag);
 				$holder = self::holder($target, $parent);
 				$kept = [];
-				if ($flag === 'synchronizeusers' && $tag === 'user' && !$this->adminSync) {
+				if ($flag === 'synchronizeusers' && $tag === 'user') {
 					foreach (self::children($holder, $tag) as $own) {
-						if (self::isAdministrator($own)) {
+						if (self::isNodeAccount($own) || (!$this->adminSync && self::isAdministrator($own))) {
 							$kept[] = $own->cloneNode(true);
 						}
 					}
@@ -195,6 +195,10 @@ final readonly class SyncPayload {
 					$merged = NodeLocalSettings::merge($target, self::children($holder, $tag)[0] ?? null, $elements[0] ?? null);
 					$nodes = $merged === null ? [] : [$merged];
 				} else {
+					// A sender without this rule may still include its own Fleet account.
+					if ($flag === 'synchronizeusers' && $tag === 'user') {
+						$elements = array_values(array_filter($elements, static fn(DOMElement $element): bool => !self::isNodeAccount($element)));
+					}
 					$nodes = [...$kept, ...array_map(static fn(DOMElement $element): DOMNode => $target->importNode($element, true), $elements)];
 				}
 				$anchor = self::replaceChildren($holder, $tag);
@@ -250,6 +254,11 @@ final readonly class SyncPayload {
 			}
 		}
 		return $copy;
+	}
+
+	/** The account a Fleet enrollment made for its controller belongs to that enrollment, so to this node. */
+	private static function isNodeAccount(DOMNode $user): bool {
+		return str_starts_with(self::text($user, 'managed'), 'fleet-');
 	}
 
 	private static function isAdministrator(DOMNode $user): bool {

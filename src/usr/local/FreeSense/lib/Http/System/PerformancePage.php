@@ -32,7 +32,7 @@ final readonly class PerformancePage implements PageReader {
 			'hardware' => $hardware->toArray(),
 			'offered' => ['crypto_hardware' => CryptoPlan::choices($hardware), 'thermal_hardware' => $thermal,
 				'crypto_qat' => $hardware->hasModule('qat') && $hardware->hasModule('qat_c2xxx'), 'crypto_ccp' => $hardware->hasModule('ccp'), 'crypto_ccr' => $hardware->hasModule('ccr'),
-				'hwpstate' => $hardware->hwpstateSupported(), 'hwpstate_control_level' => $hardware->hwpstate === 'intel' || ($hardware->hwpstateDisabled && $hardware->vendor === 'intel'),
+				'hwpstate' => $hardware->hwpstateSupported(), 'hwpstate_control_level' => $hardware->supportsControlLevel(),
 				'hwpstate_epp' => $hardware->hwpstate !== null, 'pti_disabled' => $hardware->hasPti(), 'mds_disable' => $hardware->hasMds(),
 				'microcode_early' => $hardware->microcodeFile !== null, 'netisr_threads' => true],
 			'pendingReboot' => PerformanceLoader::pending(PerformanceLoader::values($settings, $hardware), $facts),

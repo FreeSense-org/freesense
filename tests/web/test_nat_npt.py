@@ -52,6 +52,10 @@ class NptBrowserTests(AdvancedBrowserCase):
         expect(self.page.get_by_role("cell", name="Delegated Prefix: LAN", exact=True)).to_be_visible()
         expect(self.page.get_by_role("button", name="Move up Office prefix", exact=True)).to_be_disabled()
         self.no_overflow()
+        heading = self.page.get_by_role("columnheader", name="Actions", exact=True)
+        actions = self.page.get_by_role("row").nth(1).locator("td").last
+        expect(heading).to_have_css("position", "sticky")
+        self.assertAlmostEqual(heading.bounding_box()["x"], actions.bounding_box()["x"], delta=1)
         self.shot("list-desktop")
         self.page.set_viewport_size({"width": 360, "height": 800})
         self.no_overflow()
@@ -59,7 +63,10 @@ class NptBrowserTests(AdvancedBrowserCase):
 
     def test_a_new_mapping_is_sent_with_its_prefixes(self):
         self.sign_in(PAGE)
-        self.page.get_by_role("button", name="Add mapping", exact=True).click()
+        add = self.page.get_by_role("button", name="Add mapping", exact=True)
+        expect(add.locator("i.fa-plus[aria-hidden=true]")).to_have_count(1)
+        self.assertIn("theme-primary", add.get_attribute("class").split())
+        add.click()
         dialog = self.page.locator("dialog[open]")
         expect(dialog).to_be_visible()
         dialog.get_by_label("Internal IPv6 prefix", exact=True).fill("fd00:3::/64")

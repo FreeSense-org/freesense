@@ -69,6 +69,16 @@ export async function render(ctx) {
 			result.scrollIntoView({block: 'nearest'});
 		}});
 	restores.querySelector('section > h2').hidden = true;
+	const consent = registry.operations?.saveFleetBackupConsent;
+	if (state.fleetBackup && consent) {
+		const box = document.createElement('div');
+		target.append(box);
+		settingsForm(box, {operation:'saveFleetBackupConsent', descriptor:consent, api, signal,
+			title:message('Fleet controller backup access'), submit:message('Save Fleet backup permission'),
+			values:state.fleetBackup, sections:[{title:message('Fleet controller backup access'), fields:['enabled'],
+				description:message('Controller {controller} can retrieve a restorable configuration over managed Fleet connections when enabled.', {controller:state.fleetBackup.controller})}],
+			saved:async () => { target.replaceChildren(); await render(ctx); }});
+	}
 	// Two separate actions on one page, not one page Save: neither bar floats over the other form.
 	for (const bar of target.querySelectorAll('form > [data-form-actions]')) bar.dataset.bare = '';
 	showWhen(restores.querySelector('form'), ['decrypt_password'], values => values.decrypt === true);

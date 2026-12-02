@@ -3,7 +3,8 @@
 // field; a setting that is saved but not yet read by a service says so under its field. The proxy password is never shown: the
 // page says whether one is saved, and the Include box replaces or (saved empty) removes it.
 import {settingsForm} from '../shared/settings-form.js';
-import {el, hint, style} from '../shared/ui.js';
+import {el, hint, note as noteLine, style} from '../shared/ui.js';
+import {message as translated} from '../shared/language.js';
 
 const operation = 'saveMiscSettings';
 
@@ -80,7 +81,7 @@ function annotate(form, state) {
 		}
 		if (state.deferred?.[name]) extra.push(state.deferred[name]);
 		for (const text of extra) {
-			const added = hint(text);
+			const added = noteLine(text, state.deferred?.[name] === text ? 'warn' : 'info');
 			added.dataset.helpFor = name;
 			last.after(added);
 			last = added;
@@ -94,11 +95,11 @@ export async function render(ctx) {
 	if (signal.aborted) return;
 	const kept = Object.entries(state.held ?? {}).filter(([, present]) => present).map(([name]) => heldLabels[name]);
 	if (kept.length) {
-		target.append(style(el('p', 'Imported settings kept unchanged and not editable here: ' + kept.join(', ') + '.'), 'notice'));
+		target.append(style(el('p', translated('Imported settings kept unchanged and not editable here: ') + kept.join(', ') + '.'), 'notice'));
 	}
 	const descriptor = registry.operations[operation];
 	if (!descriptor) {
-		target.append(el('h2', 'Miscellaneous'), el('p', 'Your key does not allow changing the miscellaneous settings.'));
+		target.append(el('h2', translated('Miscellaneous')), el('p', translated('Your key does not allow changing the miscellaneous settings.')));
 		return;
 	}
 	settingsForm(target, {operation, descriptor, values: state, title: 'Miscellaneous', submit: 'Save', api, signal, sections, accordion: 'system-advanced-misc', collapse: true,

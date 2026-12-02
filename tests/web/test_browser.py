@@ -834,9 +834,9 @@ class WebShellTests(unittest.TestCase):
             upload.set_input_files({"name": "icmp.json", "mimeType": "application/json",
                                     "buffer": json.dumps([{**expected, **fields}]).encode()})
         for invalid, error in [
-            ({"icmp_types": []}, "selection count"), ({"icmp_types": [8, 8]}, "distinct"),
+            ({"icmp_types": []}, "Select at least one entry"), ({"icmp_types": [8, 8]}, "distinct"),
             ({"icmp_types": [256]}, "integer"), ({"icmp_types": ["8"]}, "integer"),
-            ({"icmp_types": list(range(257))}, "selection count"),
+            ({"icmp_types": list(range(257))}, "Select no more than 256 entries"),
             ({"protocol": "udp"}, "Choose ICMP"), ({"destination_port": 53}, "Choose TCP or UDP")]:
             choose(invalid)
             send.click()

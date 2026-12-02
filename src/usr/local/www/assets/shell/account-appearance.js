@@ -42,7 +42,7 @@ const help = {
 	nav: 'Both layouts use the same menus. On a small screen they use one collapsed menu.',
 	topnav: 'Choose whether the top menu stays visible while you scroll on a larger screen.',
 	menu_icons: 'Automatic adapts the labels to the available space. Small screens always show menu names.',
-	page_width: 'Classic keeps the content at 1200 px. Wide and Full use more of the available space.',
+	page_width: 'Default keeps the content at 1680 px. Classic is narrower; Wide and Full window width use more of the screen.',
 	language: 'Use the system language or select a language for your account.',
 	hostname_menu: 'Replaces the Help menu title with the system hostname or FQDN.',
 };

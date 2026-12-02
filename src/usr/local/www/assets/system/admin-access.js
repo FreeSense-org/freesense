@@ -46,7 +46,7 @@ async function adminAccessPage(content, api, signal, saved) {
 	const descriptor = registry.operations.saveAdminAccess;
 	if (!descriptor) {
 		content.append(el('h2', 'webConfigurator'));
-		content.append(hint('Your key does not allow changing the admin access settings.'));
+		content.append(hint(message('Your key does not allow changing the admin access settings.')));
 		return;
 	}
 	const required = Object.entries(descriptor.fields).filter(([, spec]) => spec.required).map(([name]) => name);

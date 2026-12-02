@@ -19,47 +19,48 @@ final readonly class UpdateScreen {
 
 	/** @param Closure(string): void $progress @param Closure(): void $pause waits between job polls */
 	public function __construct(private SystemUpdate $update, private UpdateSettings $settings, private BootEnvironmentSettings $environments,
-		private Closure $progress, private ?Closure $pause = null) {}
+		private Closure $progress, private ?Closure $pause = null, private ConsoleText $text = new ConsoleText()) {}
 
 	public function run(Closure $ask): string {
+		$t = $this->text;
 		try {
-			($this->progress)('Checking the FreeSense repositories for updates...');
+			($this->progress)($t->t('Checking the FreeSense repositories for updates...'));
 			$this->update->check();
 			if ($this->wait() !== 'succeeded') {
-				return 'The update check failed. Check the connection and DNS, then try again.';
+				return $t->t('The update check failed. Check the connection and DNS, then try again.');
 			}
 			$state = $this->update->state($this->settings);
 			if ($state['reasons'] !== []) {
-				return implode("\n", $state['reasons']);
+				return implode("\n", array_map($t->message(...), $state['reasons']));
 			}
 			if ($state['upToDate']) {
-				return 'The system is up to date (' . ($state['installedVersion'] ?? 'unknown version') . ').';
+				return $t->t('The system is up to date ({version}).', ['version' => $state['installedVersion'] ?? $t->t('unknown version')]);
 			}
-			$summary = 'Installed ' . ($state['installedVersion'] ?? 'unknown') . ', available ' . ($state['availableVersion'] ?? 'unknown') . ".\n"
-				. ($state['rebootAfter'] ? "The firewall reboots to finish this update.\n" : '');
-			if ($ask($summary . 'Type ' . self::CONFIRM . ' to install. Anything else cancels.') !== self::CONFIRM) {
-				return 'Update cancelled.';
+			$summary = $t->t('Installed {installed}, available {available}.', ['installed' => $state['installedVersion'] ?? $t->t('unknown'), 'available' => $state['availableVersion'] ?? $t->t('unknown')]) . "\n"
+				. ($state['rebootAfter'] ? $t->t('The firewall reboots to finish this update.') . "\n" : '');
+			if ($ask($summary . $t->t('Type {word} to install. Anything else cancels.', ['word' => self::CONFIRM])) !== self::CONFIRM) {
+				return $t->t('Update cancelled.');
 			}
 			try {
 				$this->update->start($this->settings, false, $this->environments);
 			} catch (UfsConfirmationRequired $required) {
-				if ($ask($required->getMessage() . "\nType " . self::WITHOUT_ROLLBACK . ' to continue. Anything else cancels.') !== self::WITHOUT_ROLLBACK) {
-					return 'Update cancelled.';
+				if ($ask($t->message($required->getMessage()) . "\n" . $t->t('Type {word} to continue. Anything else cancels.', ['word' => self::WITHOUT_ROLLBACK])) !== self::WITHOUT_ROLLBACK) {
+					return $t->t('Update cancelled.');
 				}
 				$this->update->start($this->settings, true, $this->environments);
 			}
-			($this->progress)('Installing the update. Do not power off...');
+			($this->progress)($t->t('Installing the update. Do not power off...'));
 			$result = $this->wait();
 			if ($result !== 'succeeded') {
-				return "The update did not finish ($result). Open System > Update in the WebUI for the log.";
+				return $t->t('The update did not finish ({result}). Open System > Update in the WebUI for the log.', ['result' => $result]);
 			}
-			if ($ask("The update is installed.\nType REBOOT to restart now. Anything else leaves the firewall running.") !== 'REBOOT') {
-				return 'Update installed. Reboot the firewall to finish.';
+			if ($ask($t->t('The update is installed.') . "\n" . $t->t('Type {word} to restart now. Anything else leaves the firewall running.', ['word' => 'REBOOT'])) !== 'REBOOT') {
+				return $t->t('Update installed. Reboot the firewall to finish.');
 			}
 			$this->update->reboot();
-			return 'Reboot requested.';
+			return $t->t('Reboot requested.');
 		} catch (DomainException | RuntimeException $error) {
-			return $error->getMessage();
+			return $t->message($error->getMessage());
 		}
 	}
 

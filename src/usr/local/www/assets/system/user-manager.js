@@ -1,5 +1,5 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
-import {asIconButton, badge as pill, style, button, el, errorOutput, modal} from '../shared/ui.js';
+import {addButton, asIconButton, badge as pill, emptyState, style, button, el, errorOutput, modal, toSwitch} from '../shared/ui.js';
 import {classes, tableFrame} from '../shared/diagnostic-filters.js';
 import {RequestError, registerForm} from '../shared/commands.js';
 import {missingPrograms} from '../shared/page-parts.js';
@@ -87,7 +87,7 @@ function dialogShell(context, title, opener, wide = false) {
 function failure(inner, dialog, error) {
 	const message = node('p', error?.message ?? 'The details could not be loaded.', 'error');
 	message.setAttribute('role', 'alert');
-	inner.replaceChildren(message, actionRow(button('Close', () => dialog.close())));
+	inner.replaceChildren(message, actionRow(button(message('Close'), () => dialog.close())));
 }
 
 function actionRow(...items) {
@@ -126,7 +126,8 @@ function textInput(id, value, type = 'text') {
 	return input;
 }
 
-function checkbox(id, labelText, checked) {
+// `pick`: one choice of a list stays a checkbox; the other options are switches.
+function checkbox(id, labelText, checked, {pick = false} = {}) {
 	const input = el('input');
 	input.type = 'checkbox';
 	input.id = id;
@@ -134,7 +135,7 @@ function checkbox(id, labelText, checked) {
 	const label = el('label');
 	label.className = 'um-check';
 	label.htmlFor = id;
-	label.append(input, node('span', labelText));
+	label.append(pick ? input : toSwitch(input), node('span', labelText));
 	return {input, label};
 }
 
@@ -152,13 +153,13 @@ function checkList(id, label, items, selected, {disabled = false, empty = '', lo
 	group.setAttribute('role', 'group');
 	group.setAttribute('aria-label', label);
 	const search = textInput(id + '-search', '', 'search');
-	search.placeholder = 'Search ' + label.toLowerCase() + '…';
-	search.setAttribute('aria-label', 'Search ' + label.toLowerCase());
+	search.placeholder = message('Search ') + label.toLowerCase() + '…';
+	search.setAttribute('aria-label', message('Search ') + label.toLowerCase());
 	search.hidden = items.length <= 8;
 	const list = node('div', undefined, 'um-checklist-items');
 	const boxes = new Map();
 	for (const [index, item] of items.entries()) {
-		const {input, label: wrapper} = checkbox(id + '-' + index, item + (locked.has(item) ? ' (remote group)' : ''), selected.has(item));
+		const {input, label: wrapper} = checkbox(id + '-' + index, item + (locked.has(item) ? ' (remote group)' : ''), selected.has(item), {pick: true});
 		input.value = item;
 		input.disabled = disabled || locked.has(item);
 		boxes.set(item, input);
@@ -216,15 +217,15 @@ function pager(state, onChange, label) {
 	const box = node('div', undefined, 'row-actions um-pager');
 	box.setAttribute('role', 'group');
 	box.setAttribute('aria-label', label);
-	const previous = button('Previous', () => { state.page -= 1; onChange(); });
-	const next = button('Next', () => { state.page += 1; onChange(); });
+	const previous = button(message('Previous'), () => { state.page -= 1; onChange(); });
+	const next = button(message('Next'), () => { state.page += 1; onChange(); });
 	const position = node('span', undefined, 'quiet');
 	box.append(previous, position, next);
 	return {box, update(pages) {
 		box.hidden = pages <= 1;
 		previous.disabled = state.page === 0;
 		next.disabled = state.page >= pages - 1;
-		position.textContent = 'Page ' + (state.page + 1) + ' of ' + pages;
+		position.textContent = message('Page ') + (state.page + 1) + ' of ' + pages;
 	}};
 }
 
@@ -260,7 +261,7 @@ function confirmCommand(context, {title, lead, items = [], descriptor, command, 
 	submit.type = 'submit';
 	style(submit, 'button.danger');
 	submit.disabled = true;
-	const cancel = button('Cancel', () => dialog.close());
+	const cancel = button(message('Cancel'), () => dialog.close());
 	form.append(summary, actionRow(cancel, submit));
 	inner.replaceChildren(form);
 	if (!descriptor) {
@@ -288,16 +289,16 @@ async function openPrivilegeAdder(context, {target, name, held, revision, opener
 	catch (error) { if (!signal.aborted) failure(inner, dialog, error); return; }
 	if (signal.aborted) return;
 	const form = el('form');
-	form.setAttribute('aria-label', 'Add privileges');
+	form.setAttribute('aria-label', message('Add privileges'));
 	form.append(node('p', 'Tick the privileges to add. Search matches names and descriptions.', 'quiet'));
 	const toolbar = node('div', undefined, 'um-toolbar');
 	const search = el('input');
 	search.type = 'search';
 	search.id = 'um-priv-search';
-	search.placeholder = 'Search privileges…';
+	search.placeholder = message('Search privileges…');
 	const searchLabel = node('label', 'Search privileges', 'visually-hidden');
 	searchLabel.htmlFor = search.id;
-	const only = checkbox('um-priv-only', 'Selected only', false);
+	const only = checkbox('um-priv-only', 'Selected only', false, {pick: true});
 	toolbar.append(searchLabel, search, only.label);
 	const count = node('p', undefined, 'quiet');
 	count.setAttribute('role', 'status');
@@ -308,7 +309,7 @@ async function openPrivilegeAdder(context, {target, name, held, revision, opener
 	for (const [index, item] of catalogue.entries()) {
 		const already = held.has(item.id);
 		const unavailable = already || item.held === false;
-		const {input, label} = checkbox('um-priv-' + index, item.label || item.id, false);
+		const {input, label} = checkbox('um-priv-' + index, item.label || item.id, false, {pick: true});
 		input.value = item.id;
 		input.disabled = unavailable;
 		label.className = 'um-check um-privilege';
@@ -342,10 +343,10 @@ async function openPrivilegeAdder(context, {target, name, held, revision, opener
 	warning.setAttribute('role', 'note');
 	warning.hidden = !catalogue.some(item => item.warning);
 	const summary = errorOutput();
-	const submit = el('button', 'Add privileges');
+	const submit = addButton(message('Add privileges'));
 	submit.type = 'submit';
 	submit.disabled = true;
-	const cancel = button('Cancel', () => dialog.close());
+	const cancel = button(message('Cancel'), () => dialog.close());
 	form.append(toolbar, count, list, empty, warning, errorOutput('privileges'), summary, actionRow(cancel, submit));
 	inner.replaceChildren(form);
 	filter();
@@ -374,14 +375,14 @@ function privilegeTable(context, detail, {target, name, canEdit, revision, fetch
 	const search = el('input');
 	search.type = 'search';
 	search.id = 'um-eff-search-' + (++sequence);
-	search.placeholder = 'Search effective privileges…';
+	search.placeholder = message('Search effective privileges…');
 	const searchLabel = node('label', 'Search effective privileges', 'visually-hidden');
 	searchLabel.htmlFor = search.id;
 	toolbar.append(searchLabel, search);
 	const canAdd = canEdit && !copied && permissions.userPrivileges && ops.addAccountPrivileges;
 	let add = null;
 	if (canAdd) {
-		add = button('Add privileges', () => openPrivilegeAdder(context, {target, name, held: new Set(rows.filter(row => (row.source ?? 'direct') === 'direct').map(row => row.id)),
+		add = addButton(message('Add privileges'), () => openPrivilegeAdder(context, {target, name, held: new Set(rows.filter(row => (row.source ?? 'direct') === 'direct').map(row => row.id)),
 			revision: () => revision.value, opener: add, saved: async receipt => { announce(receipt.message); await reload(receipt); }}));
 		add.dataset.action = 'add-privileges';
 		toolbar.append(add);
@@ -390,7 +391,7 @@ function privilegeTable(context, detail, {target, name, canEdit, revision, fetch
 	count.setAttribute('role', 'status');
 	const wrap = tableFrame();
 	const table = el('table');
-	table.setAttribute('aria-label', 'Effective privileges');
+	table.setAttribute('aria-label', message('Effective privileges'));
 	headerRow(table, ['Privilege', target === 'group' ? 'Status' : 'Source', visuallyHidden('Actions')]);
 	const body = table.createTBody();
 	wrap.append(table);
@@ -429,11 +430,11 @@ function privilegeTable(context, detail, {target, name, canEdit, revision, fetch
 		tr.insertCell().append(target === 'group' ? badge('Assigned', 'info', 'Assigned to this group') : sourceBadge(row.source ?? 'direct'));
 		const action = tr.insertCell();
 		if (canEdit && !copied && (row.source ?? 'direct') === 'direct' && ops.removeAccountPrivilege) {
-			const remove = button('Remove', () => confirmCommand(context, {title: 'Remove privilege', lead: 'Remove this privilege from ' + name + '?',
+			const remove = button(message('Remove'), () => confirmCommand(context, {title: 'Remove privilege', lead: 'Remove this privilege from ' + name + '?',
 				items: [row.label || row.id], descriptor: ops.removeAccountPrivilege, command: 'removeAccountPrivilege',
 				body: {revision: revision.value, target, name, privilege: row.id}, confirmLabel: 'Remove', opener: remove,
 				done: async receipt => { announce(receipt.message); await reload(receipt); }}));
-			remove.setAttribute('aria-label', 'Remove privilege ' + (row.label || row.id));
+			remove.setAttribute('aria-label', message('Remove privilege ') + (row.label || row.id));
 			remove.dataset.action = 'remove-privilege';
 			asIconButton(remove, 'delete', 'danger');
 			action.append(remove);
@@ -454,17 +455,17 @@ async function usersTab(context) {
 	if (signal.aborted) return;
 	const sectionNode = el('section');
 	const heading = node('div', undefined, 'section-title');
-	heading.append(el('h2', 'Users'));
-	let add = null;
-	if (ops.saveAccountUser) {
-		add = button('Add user', () => openUserEditor(context, null, add, refresh, () => state.data.revision));
-		add.dataset.action = 'add-user';
-		heading.append(add);
+	heading.append(el('h2', message('Users')));
+	const add = kind => addButton(message('Add user'), event => openUserEditor(context, null, event.currentTarget, refresh, () => state.data.revision), kind);
+	const launch = ops.saveAccountUser ? add() : null;
+	if (launch) {
+		launch.dataset.action = 'add-user';
+		heading.append(launch);
 	}
 	// The copy-files and tunnel-only shells come from packages; say when one is missing (System\ProgramAvailability).
 	const missing = missingPrograms(state.data.missingPrograms);
 	const controls = listControls(state, change, 'Search users…', {status: [['', 'All users'], ['enabled', 'Enabled'], ['disabled', 'Disabled']]});
-	const bulk = el('button', 'Delete selected');
+	const bulk = el('button', message('Delete selected'));
 	bulk.type = 'button';
 	style(bulk, 'button.danger');
 	bulk.dataset.action = 'bulk-delete';
@@ -475,16 +476,16 @@ async function usersTab(context) {
 	count.setAttribute('role', 'status');
 	const wrap = tableFrame();
 	const table = el('table');
-	table.setAttribute('aria-label', 'Users');
+	table.setAttribute('aria-label', message('Users'));
 	const headRow = headerRow(table, ['', 'Username', 'Full name', 'Status', 'Groups', message('Two-factor'), visuallyHidden('Actions')]);
 	const selectAll = el('input');
 	selectAll.type = 'checkbox';
-	selectAll.setAttribute('aria-label', 'Select all users on this page');
+	selectAll.setAttribute('aria-label', message('Select all users on this page'));
 	selectAll.hidden = !ops.deleteAccountUsers;
 	headRow.cells[0].append(selectAll);
 	const body = table.createTBody();
 	wrap.append(table);
-	const empty = node('p', undefined, 'quiet');
+	const empty = el('div');
 	const nav = pager(state, change, 'User pages');
 	const info = node('div', undefined, 'um-callout');
 	info.append(
@@ -515,7 +516,8 @@ async function usersTab(context) {
 		count.textContent = users.length === all.length ? all.length + (all.length === 1 ? ' user' : ' users') : users.length + ' of ' + all.length + ' users';
 		wrap.hidden = users.length === 0;
 		empty.hidden = users.length !== 0;
-		empty.textContent = all.length === 0 ? 'No users.' : 'No matching users.';
+		empty.replaceChildren(all.length === 0 ? emptyState(message('No users.'), undefined, ops.saveAccountUser ? add('secondary') : undefined)
+			: emptyState(message('No matching users.')));
 		nav.update(pages);
 		const deletable = visible.filter(user => user.canDelete);
 		selectAll.disabled = deletable.length === 0;
@@ -540,7 +542,7 @@ async function usersTab(context) {
 			box.type = 'checkbox';
 			box.checked = state.selected.has(user.name);
 			box.disabled = !user.canDelete;
-			box.setAttribute('aria-label', 'Select ' + user.name);
+			box.setAttribute('aria-label', message('Select ') + user.name);
 			box.addEventListener('change', () => {
 				if (box.checked) state.selected.add(user.name); else state.selected.delete(user.name);
 				updateBulk();
@@ -565,12 +567,12 @@ async function usersTab(context) {
 			() => openUserEditor(context, user.name, edit, refresh, () => state.data.revision, user.canEdit && !!ops.saveAccountUser));
 		edit.setAttribute('aria-label', (user.canEdit && ops.saveAccountUser ? 'Edit ' : 'View ') + user.name);
 		edit.dataset.action = 'edit';
-		const remove = button('Delete', () => confirmDelete([user.name], remove));
-		remove.setAttribute('aria-label', 'Delete ' + user.name);
+		const remove = button(message('Delete'), () => confirmDelete([user.name], remove));
+		remove.setAttribute('aria-label', message('Delete ') + user.name);
 		remove.dataset.action = 'delete';
 		style(remove, 'button.danger');
 		remove.disabled = !user.canDelete || !ops.deleteAccountUsers;
-		if (remove.disabled) remove.title = 'System accounts, your own account and protected accounts cannot be deleted.';
+		if (remove.disabled) remove.title = message('System accounts, your own account and protected accounts cannot be deleted.');
 		asIconButton(edit, user.canEdit && ops.saveAccountUser ? 'edit' : 'info');
 		asIconButton(remove, 'delete', 'danger');
 		box.append(edit);
@@ -600,7 +602,7 @@ async function usersTab(context) {
 		if (signal.aborted) return;
 		render();
 		if (focus) body.querySelector('tr[data-user="' + CSS.escape(focus.name) + '"] [data-action="' + focus.action + '"]')?.focus();
-		else (add ?? controls.search).focus();
+		else (launch ?? controls.search).focus();
 	}
 
 	selectAll.addEventListener('change', () => {
@@ -736,7 +738,7 @@ function userCertificateTable(context, detail, {revision, editable, opener, relo
 	else {
 		const wrap = tableFrame();
 		const table = el('table');
-		table.setAttribute('aria-label', 'User certificates');
+		table.setAttribute('aria-label', message('User certificates'));
 		headerRow(table, ['Name', 'CA', visuallyHidden('Actions')]);
 		const body = table.createTBody();
 		for (const certificate of certificates) {
@@ -749,12 +751,12 @@ function userCertificateTable(context, detail, {revision, editable, opener, relo
 			tr.insertCell().append(certificate.ca ?? '');
 			const actions = tr.insertCell();
 			if (editable && ops.removeAccountUserCertificate) {
-				const remove = button('Remove', () => confirmCommand(context, {
+				const remove = button(message('Remove'), () => confirmCommand(context, {
 					title: 'Remove certificate association', lead: 'Remove this certificate from the user? The certificate itself is not deleted.',
 					items: [certificate.descr], descriptor: ops.removeAccountUserCertificate, command: 'removeAccountUserCertificate',
 					body: {revision: revision.value, user: detail.name, refid: certificate.refid}, confirmLabel: 'Remove', opener: remove,
 					done: async receipt => { context.announce(receipt.message); await reload(); }}));
-				remove.setAttribute('aria-label', 'Remove certificate ' + certificate.descr);
+				remove.setAttribute('aria-label', message('Remove certificate ') + certificate.descr);
 				remove.dataset.action = 'remove-certificate';
 				asIconButton(remove, 'delete', 'danger');
 				actions.append(remove);
@@ -765,7 +767,7 @@ function userCertificateTable(context, detail, {revision, editable, opener, relo
 		box.append(wrap);
 	}
 	if (editable && ops.addAccountUserCertificate) {
-		const add = button('Add certificate', () => openCertificateAdder(
+		const add = addButton(message('Add certificate'), () => openCertificateAdder(
 			context, detail, {revision, opener: add, saved: async receipt => { context.announce(receipt.message); await reload(); }}));
 		add.dataset.action = 'add-certificate';
 		box.append(add);
@@ -778,14 +780,14 @@ async function openCertificateAdder(context, detail, {revision, opener, saved}) 
 	const descriptor = ops.addAccountUserCertificate;
 	const {dialog, inner} = dialogShell(context, 'Create certificate for ' + detail.name, opener, true);
 	const form = el('form');
-	form.setAttribute('aria-label', 'Create certificate for user');
+	form.setAttribute('aria-label', message('Create certificate for user'));
 	const block = certificateFields('um-add-', descriptor, detail.certificateAuthorities ?? []);
 	const summary = errorOutput();
-	const submit = el('button', 'Create certificate');
+	const submit = addButton(message('Create certificate'));
 	submit.type = 'submit';
 	submit.disabled = true;
 	submit.hidden = !block.ready;
-	form.append(block.grid, summary, actionRow(button('Cancel', () => dialog.close()), submit));
+	form.append(block.grid, summary, actionRow(button(message('Cancel'), () => dialog.close()), submit));
 	inner.replaceChildren(form);
 	if (!block.ready) return;
 	form.querySelector('input')?.focus();
@@ -836,7 +838,7 @@ function userForm(context, detail, groups, hooks) {
 	const {creating, editable, revision} = hooks;
 	const descriptor = ops.saveAccountUser;
 	const form = el('form');
-	form.setAttribute('aria-label', 'User properties');
+	form.setAttribute('aria-label', message('User properties'));
 	const system = detail.scope === 'system';
 	const prefix = 'um-user-';
 
@@ -847,7 +849,7 @@ function userForm(context, detail, groups, hooks) {
 	disabled.input.dataset.computed = 'disabled';
 	const disabledCell = el('div');
 	disabledCell.append(disabled.label, errorOutput('disabled'));
-	grid.append(el('span', 'Disabled'), disabledCell);
+	grid.append(el('span', message('Disabled')), disabledCell);
 	const username = field(grid, creating ? '*Username' : 'Username', textInput(prefix + 'name', detail.name), 'name');
 	username.dataset.computed = 'name';
 	username.readOnly = system;
@@ -952,9 +954,9 @@ function userForm(context, detail, groups, hooks) {
 	form.append(shell);
 
 	const summary = errorOutput();
-	const reload = button('Reload', () => hooks.reload());
+	const reload = button(message('Reload'), () => hooks.reload());
 	reload.hidden = true;
-	const submit = el('button', creating ? 'Add user' : 'Save');
+	const submit = creating ? addButton(message('Add user')) : el('button', message('Save'));
 	submit.type = 'submit';
 	submit.disabled = true;
 	const cancel = button(editable ? 'Cancel' : 'Close', hooks.close);
@@ -998,23 +1000,23 @@ async function groupsTab(context) {
 	if (signal.aborted) return;
 	const sectionNode = el('section');
 	const heading = node('div', undefined, 'section-title');
-	heading.append(el('h2', 'Groups'));
-	let add = null;
-	if (ops.saveAccountGroup) {
-		add = button('Add group', () => openGroupEditor(context, null, add, refresh, () => state.data.revision));
-		add.dataset.action = 'add-group';
-		heading.append(add);
+	heading.append(el('h2', message('Groups')));
+	const add = kind => addButton(message('Add group'), event => openGroupEditor(context, null, event.currentTarget, refresh, () => state.data.revision), kind);
+	const launch = ops.saveAccountGroup ? add() : null;
+	if (launch) {
+		launch.dataset.action = 'add-group';
+		heading.append(launch);
 	}
 	const controls = listControls(state, change, 'Search groups…');
 	const count = node('p', undefined, 'quiet');
 	count.setAttribute('role', 'status');
 	const wrap = tableFrame();
 	const table = el('table');
-	table.setAttribute('aria-label', 'Groups');
+	table.setAttribute('aria-label', message('Groups'));
 	headerRow(table, ['Group name', 'Description', 'Member Count', visuallyHidden('Actions')]);
 	const body = table.createTBody();
 	wrap.append(table);
-	const empty = node('p', undefined, 'quiet');
+	const empty = el('div');
 	const nav = pager(state, change, 'Group pages');
 	sectionNode.append(heading, controls.toolbar, count, wrap, empty, nav.box);
 	content.append(sectionNode);
@@ -1036,7 +1038,8 @@ async function groupsTab(context) {
 		count.textContent = groups.length === all.length ? all.length + (all.length === 1 ? ' group' : ' groups') : groups.length + ' of ' + all.length + ' groups';
 		wrap.hidden = groups.length === 0;
 		empty.hidden = groups.length !== 0;
-		empty.textContent = all.length === 0 ? 'No groups.' : 'No matching groups.';
+		empty.replaceChildren(all.length === 0 ? emptyState(message('No groups.'), undefined, ops.saveAccountGroup ? add('secondary') : undefined)
+			: emptyState(message('No matching groups.')));
 		nav.update(pages);
 	}
 
@@ -1058,22 +1061,22 @@ async function groupsTab(context) {
 		asIconButton(edit, writable ? 'edit' : 'info');
 		box.append(edit);
 		if (ops.saveAccountGroup) {
-			const copy = button('Copy', () => openGroupEditor(context, group.name, copy, refresh, () => state.data.revision, true, true));
-			copy.setAttribute('aria-label', 'Copy ' + group.name);
+			const copy = button(message('Copy'), () => openGroupEditor(context, group.name, copy, refresh, () => state.data.revision, true, true));
+			copy.setAttribute('aria-label', message('Copy ') + group.name);
 			copy.dataset.action = 'copy';
 			copy.disabled = group.scope === 'system' && group.name === ALL_GROUP;
 			asIconButton(copy, 'copy');
 			box.append(copy);
 		}
 		if (ops.deleteAccountGroups) {
-			const remove = button('Delete', () => confirmCommand(context, {title: 'Delete group', lead: 'Delete this group?', items: [group.name],
+			const remove = button(message('Delete'), () => confirmCommand(context, {title: 'Delete group', lead: 'Delete this group?', items: [group.name],
 				descriptor: ops.deleteAccountGroups, command: 'deleteAccountGroups', body: {revision: state.data.revision, names: [group.name]},
 				confirmLabel: 'Delete', opener: remove, done: async receipt => { announce(receipt.message); await refresh(); }}));
-			remove.setAttribute('aria-label', 'Delete ' + group.name);
+			remove.setAttribute('aria-label', message('Delete ') + group.name);
 			remove.dataset.action = 'delete';
 			style(remove, 'button.danger');
 			remove.disabled = !group.canDelete;
-			if (remove.disabled) remove.title = 'System groups and protected groups cannot be deleted.';
+			if (remove.disabled) remove.title = message('System groups and protected groups cannot be deleted.');
 			asIconButton(remove, 'delete', 'danger');
 			box.append(remove);
 		}
@@ -1086,7 +1089,7 @@ async function groupsTab(context) {
 		if (signal.aborted) return;
 		render();
 		if (focus) body.querySelector('tr[data-group="' + CSS.escape(focus.name) + '"] [data-action="' + focus.action + '"]')?.focus();
-		else (add ?? controls.search).focus();
+		else (launch ?? controls.search).focus();
 	}
 	render();
 }
@@ -1125,7 +1128,7 @@ function groupForm(context, detail, users, hooks) {
 	const {creating, copy, editable, revision} = hooks;
 	const descriptor = ops.saveAccountGroup;
 	const form = el('form');
-	form.setAttribute('aria-label', 'Group properties');
+	form.setAttribute('aria-label', message('Group properties'));
 	const system = !copy && detail.scope === 'system';
 	const fixed = !copy && (detail.name === ALL_GROUP || detail.gid === '1998' || detail.fixedMembership === true);
 	const prefix = 'um-group-';
@@ -1190,9 +1193,9 @@ function groupForm(context, detail, users, hooks) {
 	}
 
 	const summary = errorOutput();
-	const reload = button('Reload', () => hooks.reload());
+	const reload = button(message('Reload'), () => hooks.reload());
 	reload.hidden = true;
-	const submit = el('button', creating ? 'Add group' : 'Save');
+	const submit = creating ? addButton(message('Add group')) : el('button', message('Save'));
 	submit.type = 'submit';
 	submit.disabled = true;
 	const cancel = button(editable ? 'Cancel' : 'Close', hooks.close);
@@ -1236,7 +1239,7 @@ function passwordTab(context) {
 	const {content, api, signal, ops, announce} = context;
 	const descriptor = ops.changeOwnPassword;
 	const sectionNode = el('section');
-	sectionNode.append(el('h2', 'Change Password'));
+	sectionNode.append(el('h2', message('Change Password')));
 	sectionNode.append(
 		node(
 		'p',
@@ -1250,15 +1253,15 @@ function passwordTab(context) {
 		return;
 	}
 	const form = el('form');
-	form.setAttribute('aria-label', 'Change password');
+	form.setAttribute('aria-label', message('Change password'));
 	const grid = node('div', undefined, 'um-form');
-	grid.append(el('span', 'Database'), node('p', 'Local Authentication'));
+	grid.append(el('span', message('Database')), node('p', 'Local Authentication'));
 	const current = field(grid, '*Current password', textInput('um-pw-current', '', 'password'), 'current', ['Your current password confirms that you are the account owner.']);
 	current.autocomplete = 'current-password';
 	const next = field(grid, '*Password', textInput('um-pw-new', '', 'password'), 'new', ['Enter a new password.', PASSWORD_HINT]);
 	const confirm = field(grid, '*Confirmation', textInput('um-pw-confirm', '', 'password'), 'confirm', ['Type the new password again for confirmation.']);
 	const summary = errorOutput();
-	const submit = el('button', 'Save');
+	const submit = el('button', message('Save'));
 	submit.type = 'submit';
 	submit.disabled = true;
 	form.append(grid, summary, actionRow(submit));

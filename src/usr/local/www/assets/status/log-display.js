@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 import {style, el} from '../shared/ui.js';
 import {settingsForm} from '../shared/settings-form.js';
+import {message as translated} from '../shared/language.js';
 
 export async function logDisplayPage(content, api, signal, permissions, saved) {
 	const [state,registry,logging] = await Promise.all([api.request('/api/v1/logs/settings',{signal}),api.request('/api/v1/forms',{signal}),
@@ -19,7 +20,7 @@ export async function logDisplayPage(content, api, signal, permissions, saved) {
 			{title:'Matching rules',fields:['filterdescriptions'],help:'Shows the current saved description for a matching tracker when your account can read that rule.'},
 		]});
 	} else {
-		content.append(el('h2','Log display'));
+		content.append(el('h2',translated('Log display')));
 		const list = el('dl');
 		for (const [label,value] of [['GUI log entries',state.nentries],['Order',state.reverse ? 'Newest first' : 'Oldest first'],
 			['Raw logs',state.rawfilter ? 'Raw' : 'Formatted'],['Rule descriptions',state.descriptionChoices[state.filterdescriptions]]]) {
@@ -35,14 +36,14 @@ export async function logDisplayPage(content, api, signal, permissions, saved) {
 			submit:'Save firewall logging',api,signal,saved:() => saved('Firewall logging draft saved. Review and apply the firewall policy to activate it.'),
 			sections:[{title:'Firewall',fields:['logdefaultblock','logdefaultpass'],help}]});
 	} else {
-		content.append(el('h2','What to log'));
+		content.append(el('h2',translated('What to log')));
 		const list = el('dl');
-		list.append(el('dt','Default block'),el('dd',logging.logdefaultblock ? 'Logged' : 'Silent'),
-			el('dt','Default passes'),el('dd',logging.logdefaultpass ? 'Logged' : 'Silent'));
+		list.append(el('dt',translated('Default block')),el('dd',logging.logdefaultblock ? 'Logged' : 'Silent'),
+			el('dt',translated('Default passes')),el('dd',logging.logdefaultpass ? 'Logged' : 'Silent'));
 		content.append(list);
 	}
 	const disclosure = el('details');
-	disclosure.append(el('summary','Storage and rotation'));
+	disclosure.append(el('summary',translated('Storage and rotation')));
 	content.append(disclosure);
 	let loaded = false;
 	disclosure.addEventListener('toggle',async () => {
@@ -66,10 +67,10 @@ export async function logDisplayPage(content, api, signal, permissions, saved) {
 				submit:'Save storage settings',api,signal,saved:() => saved('Log rotation settings saved.'),
 				sections:[{title:'Rotation policy',fields:['logfilesize','logcompressiontype','rotatecount'],help:note + ' Changing compression preserves existing archives.'}]});
 		} else {
-			disclosure.append(el('h2','Firewall decision log'),el('p',note));
+			disclosure.append(el('h2',translated('Firewall decision log')),el('p',note));
 		}
 		const effective = state.effective;
-		disclosure.append(el('p','Effective firewall log policy: ' + effective.logfilesize.toLocaleString()
+		disclosure.append(el('p',translated('Effective firewall log policy: ') + effective.logfilesize.toLocaleString()
 			+ ' bytes, ' + effective.logcompressiontype + ', ' + effective.rotatecount + ' retained generations.'));
 	},{signal});
 }

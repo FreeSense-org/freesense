@@ -6,7 +6,7 @@
 import {registerForm} from '../shared/commands.js';
 import {message} from '../shared/language.js';
 import {certificateField, multiselectField, settingsForm} from '../shared/settings-form.js';
-import {asIconButton, badge, button, countLabel, el, errorOutput, fieldHelp, labeled, modal, pager, rowActions, iconButton, tableWrap, toolbar, toolbarFill} from '../shared/ui.js';
+import {addButton, asIconButton, badge, countLabel, el, errorOutput, fieldHelp, labeled, modal, pager, rowActions, iconButton, tableWrap, toolbar, toolbarFill, formCancel} from '../shared/ui.js';
 import {table} from '../shared/page-parts.js';
 
 const pageSize = 25;
@@ -344,7 +344,7 @@ function openEditor(content, kind, entry, duplicate, state, operations, api, sig
 	if (values.has_tls_key && field(form, 'tls')) field(form, 'tls').placeholder = message('Stored key kept when empty');
 	if (values.has_shared_key && field(form, 'shared_key')) field(form, 'shared_key').placeholder = message('Stored key kept when empty');
 	wire(form, kind);
-	form.querySelector('[data-form-actions]')?.prepend(button(message('Cancel'), () => editor.close()));
+	formCancel(form, () => editor.close());
 	dialog.append(body);
 	editor.open(field(dialog, kind === 'csc' ? 'common_name' : 'description'));
 }
@@ -412,7 +412,7 @@ function listing(content, kind, state, operations, api, signal, refresh) {
 	search.value = filters.search;
 	const count = countLabel(message(spec.noun), message(spec.noun + 's'));
 	bar.append(count, toolbarFill());
-	if (operations[spec.save]) bar.append(button(message('Add'), () => openEditor(content, kind, null, false, state, operations, api, signal, refresh), ''));
+	if (operations[spec.save]) bar.append(addButton(message('Add'), () => openEditor(content, kind, null, false, state, operations, api, signal, refresh)));
 	const results = el('div');
 	const pages = el('div');
 	content.append(bar, results, pages);

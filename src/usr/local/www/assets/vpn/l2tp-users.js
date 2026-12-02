@@ -6,7 +6,7 @@ import {registerForm} from '../shared/commands.js';
 import {message} from '../shared/language.js';
 import {table} from '../shared/page-parts.js';
 import {settingsForm} from '../shared/settings-form.js';
-import {asIconButton, banner, button, countLabel, el, emptyState, errorOutput, iconButton, labeled, modal, rowActions, toolbar, toolbarFill} from '../shared/ui.js';
+import {addButton, asIconButton, banner, countLabel, el, emptyState, errorOutput, iconButton, labeled, modal, rowActions, toolbar, toolbarFill, formCancel} from '../shared/ui.js';
 
 const endpoint = '/api/v1/vpn/l2tp';
 let serial = 0;
@@ -27,7 +27,7 @@ function openEditor(content, state, row, operation, descriptor, api, signal, rel
 	editor.labelBy(heading);
 	const id = form.querySelector('[name="id"], [data-computed="id"]');
 	if (id) { id.type = 'hidden'; id.closest('[data-field]').hidden = true; }
-	form.querySelector('[data-form-actions]')?.prepend(button(message('Cancel'), () => editor.close()));
+	formCancel(form, () => editor.close());
 	editor.open();
 }
 
@@ -58,7 +58,7 @@ export async function render(ctx) {
 	search.type = 'search';
 	const count = countLabel('user');
 	bar.append(toolbarFill(), count);
-	if (ops.createL2tpUser) bar.append(button(message('Add'), () => openEditor(target, state, null, 'createL2tpUser', ops.createL2tpUser, api, signal, reload), ''));
+	if (ops.createL2tpUser) bar.append(addButton(message('Add'), () => openEditor(target, state, null, 'createL2tpUser', ops.createL2tpUser, api, signal, reload)));
 	const results = el('section');
 	target.append(bar, results);
 	if (state.radiusEnable) target.append(banner(message('RADIUS authentication is enabled. The local user database will not be used.'), undefined, 'warn'));

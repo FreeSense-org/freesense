@@ -20,12 +20,12 @@ final readonly class GeneralSettingsWriter {
 			throw new InvalidArgumentException('Expected a single system section.');
 		}
 		$system = $sections->item(0) ?? $document->documentElement->appendChild($document->createElement('system'));
-		foreach (['hostname' => $settings->hostname, 'domain' => $settings->domain, 'timezone' => $settings->timezone,
-			'timeservers' => $settings->timeServers->stored(), 'language' => $settings->language] as $name => $text) {
+		foreach (['hostname' => $settings->hostname, 'domain' => $settings->domain] as $name => $text) {
 			self::setText($document, $system, $name, $text);
 		}
-		$this->dns($document, $system, $settings);
-		self::setFlag($document, $system, 'dnsallowoverride', $settings->dnsAllowOverride);
+		$this->writeTime($document,$system,$settings->timezone,$settings->timeServers);
+		self::setText($document,$system,'language',$settings->language);
+		$this->writeDns($document, $system, $settings->dnsServers, $settings->dnsAllowOverride);
 		if ($settings->dnsResolution === '') self::remove($system, 'dnslocalhost');
 		else self::setText($document, $system, 'dnslocalhost', $settings->dnsResolution);
 		$message = $settings->login->encoded();
@@ -45,8 +45,14 @@ final readonly class GeneralSettingsWriter {
 		}
 	}
 
+	public function writeTime(DOMDocument $document,DOMElement $system,string $timezone,TimeServers $servers): void {
+		self::setText($document,$system,'timezone',$timezone);
+		self::setText($document,$system,'timeservers',$servers->stored());
+	}
+
 	/** Replace the whole DNS group (`dnsserver`, `dnsNgw`, `dnsNhost`) at the place of the first old entry, keeping positions aligned. */
-	private function dns(DOMDocument $document, DOMElement $system, GeneralSettings $settings): void {
+	public function writeDns(DOMDocument $document, DOMElement $system, array $servers, bool $override): void {
+		self::setFlag($document, $system, 'dnsallowoverride', $override);
 		$old = [];
 		foreach ($system->childNodes as $node) {
 			if ($node instanceof DOMElement && ($node->tagName === 'dnsserver' || preg_match('/\Adns[0-9]+(?:gw|host)\z/', $node->tagName) === 1)) {
@@ -59,8 +65,8 @@ final readonly class GeneralSettingsWriter {
 		}
 		$anchor ??= $old[0] ?? null;
 		$new = [];
-		foreach ($settings->dnsServers as $entry) $new[] = self::element($document, 'dnsserver', $entry->address);
-		foreach ($settings->dnsServers as $index => $entry) {
+		foreach ($servers as $entry) $new[] = self::element($document, 'dnsserver', $entry->address);
+		foreach ($servers as $index => $entry) {
 			$new[] = self::element($document, 'dns' . ($index + 1) . 'gw', $entry->gateway);
 			if ($entry->hostname !== null) $new[] = self::element($document, 'dns' . ($index + 1) . 'host', $entry->hostname);
 		}

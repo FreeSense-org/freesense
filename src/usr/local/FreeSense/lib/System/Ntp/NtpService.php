@@ -142,6 +142,7 @@ final readonly class NtpService {
 		$full = $this->root . $path;
 		if (!is_dir(dirname($full))) @mkdir(dirname($full), 0755, true);
 		$this->files->write($full, $text, $mode);
+		if ($this->files->read($full,strlen($text)) !== $text) throw new StepFailure('An NTP runtime file differs from its saved settings.');
 	}
 
 	private function run(array $argv, int $limit = 4096): CommandOutput {

@@ -32,6 +32,40 @@ final readonly class NicSettingsService implements NicSettingsOperations {
 		private TuningRecommender $recommender = new TuningRecommender(),
 	) {}
 
+	public static function standard(ConfigurationStore $store): self {
+		$inventory = new NicInventory();
+		return new self($store, $inventory, new NicApplier($inventory));
+	}
+
+	/** Reapply the committed policy on boot, configuration replacement or physical device arrival. */
+	public function applySaved(?string $device = null): bool {
+		return $this->store->withLockedDocument(function (DOMDocument $doc) use ($device): bool {
+			$cfg = new NicSettingsDocument($doc);
+			if ($device !== null) {
+				$adapter = NicInventory::physical($device) ? $this->inventory->adapter($device) : null;
+				if ($adapter !== null) {
+					$this->applier->apply($adapter, $this->effective($adapter, $cfg), $cfg->saved($adapter->id()));
+				}
+				return false;
+			}
+			// A driver refusing its settings must not prevent the remaining adapters from receiving theirs.
+			$errors = [];
+			foreach ($this->inventory->adapters() as $adapter) {
+				try {
+					$this->applier->apply($adapter, $this->effective($adapter, $cfg), $cfg->saved($adapter->id()));
+				} catch (RuntimeException $error) {
+					$errors[] = $adapter->device() . ': ' . $error->getMessage();
+				}
+			}
+			$lines = NicBootFile::lines($cfg->bootTuning(), $cfg->hnAltq());
+			$previous = $this->applier->writeBoot($lines);
+			if ($errors !== []) {
+				throw new RuntimeException(implode(' ', $errors));
+			}
+			return ($previous ?? '') !== NicBootFile::render($lines);
+		});
+	}
+
 	public function inventory(): array {
 		$cfg = new NicSettingsDocument($this->store->document());
 		$assignments = $cfg->assignments();

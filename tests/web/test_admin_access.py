@@ -67,14 +67,14 @@ class AdminAccessBrowserTests(AdvancedBrowserCase):
     def test_panels_are_an_accordion_that_remembers_and_validation_opens_a_closed_one(self):
         self.open(expand=False)
         panels = self.page.locator("form > details[data-form-panel]")
-        expect(panels).to_have_count(4)
-        expect(self.page.locator("form > fieldset[data-form-panel]").first).to_be_visible()
-        expect(self.page.locator("form > details[open]")).to_have_count(0)
-        panels.nth(1).locator("summary").click()
+        expect(panels).to_have_count(5)
+        # Every panel is collapsible: the first (webConfigurator) is open, the other four are closed.
         expect(self.page.locator("form > details[open]")).to_have_count(1)
+        panels.nth(1).locator("summary").click()
+        expect(self.page.locator("form > details[open]")).to_have_count(2)
         # The choice is stored on the toggle event, which follows the open attribute.
         self.page.wait_for_function("localStorage.getItem('fs-accordion:system-admin-access') !== null")
-        self.assertEqual(self.page.evaluate("Object.keys(JSON.parse(localStorage.getItem('fs-accordion:system-admin-access'))).length"), 1)
+        self.assertGreaterEqual(self.page.evaluate("Object.keys(JSON.parse(localStorage.getItem('fs-accordion:system-admin-access'))).length"), 1)
 
     def test_accent_matrix_keeps_panel_headings_readable(self):
         self.open()

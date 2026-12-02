@@ -2,7 +2,7 @@
 import {applyChanges} from '../shared/apply-changes.js';
 import {editorDialog, listToolbar, rowCommand, settingsForm} from '../shared/settings-form.js';
 import {message as t} from '../shared/language.js';
-import {button, el, hint, iconButton, rowActions} from '../shared/ui.js';
+import {addButton, button, el, hint, iconButton, rowActions} from '../shared/ui.js';
 import {commonFilters, hideField, natList, stacked, statusBadge, suggest} from './nat-list.js';
 
 function external(row) {
@@ -37,7 +37,7 @@ export async function nptPage(content, api, signal, permissions, saved) {
 		return box;
 	};
 	const add = [];
-	if (ops.createNpt) add.push(button(t('Add mapping'), () => open(''), ''), button(t('Add to the top'), () => open('', null, true)));
+	if (ops.createNpt) add.push(addButton(t('Add mapping'), () => open('')), addButton(t('Add to the top'), () => open('', null, true), 'secondary'));
 	if (!draft && ops.editNpt) add.push(button(t('Edit by ID'), () => open('known')));
 	if (add.length) content.append(listToolbar(...add));
 	if (draft) {

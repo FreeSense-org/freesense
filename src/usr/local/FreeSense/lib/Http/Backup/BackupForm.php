@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace FreeSense\Http\Backup;
 
 use DOMDocument;
+use FreeSense\Fleet\NodeBackup;
+use FreeSense\Fleet\NodeFiles;
 use FreeSense\Auth\ApiPermission;
 use FreeSense\Config\Backup\BackupArea;
 use FreeSense\Config\Backup\BackupBuilder;
@@ -22,6 +24,7 @@ use RuntimeException;
  * history (pinned diag_confbak.php). Every command takes a full administrator.
  */
 enum BackupForm: string implements SystemCommand {
+	case FleetConsent = 'saveFleetBackupConsent';
 	case Download = 'downloadConfigurationBackup';
 	case Restore = 'restoreConfigurationBackup';
 	case DownloadRevision = 'downloadConfigurationRevision';
@@ -33,7 +36,7 @@ enum BackupForm: string implements SystemCommand {
 
 	public function path(): string {
 		return self::PATH . match ($this) {
-			self::Download => '/download', self::Restore => '/restore', self::DownloadRevision => '/revision', self::RestoreRevision => '/revert',
+			self::FleetConsent => '/fleet-consent', self::Download => '/download', self::Restore => '/restore', self::DownloadRevision => '/revision', self::RestoreRevision => '/revert',
 		};
 	}
 
@@ -48,6 +51,7 @@ enum BackupForm: string implements SystemCommand {
 		$flag = static fn(string $label): array => ['type' => 'boolean', 'required' => true, 'label' => $label];
 		$id = ['type' => 'string', 'format' => 'configurationRevision', 'required' => true, 'maxBytes' => 20];
 		$schema = ['method' => 'PUT', 'path' => $this->path(), 'encoding' => 'json', 'fields' => match ($this) {
+			self::FleetConsent => ['revision'=>['type'=>'revision','required'=>true], 'enabled'=>$flag('Allow this Fleet controller to retrieve the full configuration, including credentials')],
 			self::Download => [
 				'backuparea' => ['type' => 'enum', 'choices' => $areas, 'required' => true, 'label' => 'Backup area'],
 				'nopackages' => $flag('Skip packages'), 'backupdata' => $flag('Include extra data'), 'backupssh' => $flag('Backup SSH keys'),
@@ -64,6 +68,7 @@ enum BackupForm: string implements SystemCommand {
 			self::DownloadRevision => ['id' => $id],
 			self::RestoreRevision => ['id' => $id, 'reboot' => $flag('Reboot after restoring')],
 		}];
+		if ($this === self::FleetConsent) $schema['confirmation'] = 'Apply this Fleet backup permission to the enrolled controller?';
 		if ($this === self::Restore) {
 			$schema['encoding'] = 'multipart';
 		}
@@ -82,6 +87,15 @@ enum BackupForm: string implements SystemCommand {
 		$again = static fn(DOMDocument $document) => FullAdministrator::permit($document, $authorize, self::DENIED);
 		try {
 			return match ($this) {
+				self::FleetConsent => $store->withLockedDocument(static function (DOMDocument $doc) use ($store,$again,$values): array {
+					$again($doc);
+					$files = new NodeFiles($store->directory);
+					$status = NodeBackup::status($files,$doc);
+					if ($status === null || !hash_equals($status['revision'],$values['revision'])) throw new FormError(409,'revision_conflict','Refresh the managed enrollment before changing backup access.');
+					if ($values['enabled']) NodeBackup::enable($files,$doc);
+					else NodeBackup::disable($files);
+					return NodeBackup::status($files,$doc);
+				}),
 				self::Download => $this->download($store, $values, $builder ?? new BackupBuilder()),
 				self::DownloadRevision => $this->revision($store, $values['id']),
 				self::Restore => $runner->run(self::upload($values), $values['restorearea'] === '' ? null : BackupArea::from($values['restorearea']),

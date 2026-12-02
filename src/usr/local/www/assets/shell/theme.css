@@ -24,6 +24,9 @@
 	/* Type scale (px values of the 1.2 WebUI; the base is 14px) and spacing steps. */
 	--fs-text-xs: 12px; --fs-text-sm: 13px; --fs-text-base: 14px; --fs-text-md: 16px; --fs-text-lg: 20px; --fs-text-xl: 24px;
 	--fs-space-1: .25rem; --fs-space-2: .5rem; --fs-space-3: .75rem; --fs-space-4: 1rem; --fs-space-5: 1.5rem; --fs-space-6: 2rem;
+	/* Rhythm of a page: the gap between sibling blocks (header, tabs, panels, lists, footer) and the inset of content in a panel. */
+	--fs-block-gap: var(--fs-space-5);
+	--fs-panel-inset: var(--fs-space-5);
 	--fs-r-sm: 6px;
 	--fs-r-md: 8px;
 	--fs-r-lg: 12px;
@@ -294,7 +297,7 @@ h1[tabindex="-1"]:focus { outline: 0; }
 [data-pill-tabs] a { padding: .25rem .85rem; border-radius: 999px; color: var(--muted); text-decoration: none; font-size: .88rem; font-weight: 550; }
 [data-pill-tabs] a[aria-current] { color: var(--ink); background: var(--surface); box-shadow: inset 0 -2px 0 var(--fs-orange); }
 [data-breadcrumb] ol { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 .25rem; padding: 0; list-style: none; font-size: .85rem; color: var(--muted); }
-[data-breadcrumb] li + li::before { content: "A"; margin-inline-end: .4rem; }
+[data-breadcrumb] li + li::before { content: "ÂƒA"; margin-inline-end: .4rem; }
 [data-breadcrumb] a { color: var(--muted); text-decoration: none; }
 [data-breadcrumb] a:hover { color: var(--accent); }
 [data-banner] { display: flex; align-items: center; gap: 1rem; padding: .7rem 1rem; margin: 1rem 0; background: color-mix(in srgb, var(--fs-info) 9%, var(--surface)); border: 1px solid color-mix(in srgb, var(--fs-info) 40%, var(--line)); border-radius: var(--fs-r-md); }
@@ -307,8 +310,8 @@ h1[tabindex="-1"]:focus { outline: 0; }
 
 /* 5. Shared lists (U2): repeatable rows, the table look, row-action icon buttons, toolbar, badges, empty state. Built by
    shared/ui.js (repeater, iconButton, rowActions, badge, toolbar, emptyState, pager) and shared/page-parts.js table(). */
-[data-repeat] { display: grid; grid-template-columns: minmax(9rem, 17%) minmax(0, 1fr); column-gap: 1rem; align-items: start; min-width: 0; }
-[data-form-panel] > [data-repeat], [data-form-panel] > fieldset > [data-repeat] { padding: var(--row-space, .72rem) 1rem; border-top: 1px solid var(--line); }
+[data-repeat] { display: grid; grid-template-columns: var(--fs-label-col) minmax(0, 1fr); column-gap: var(--fs-row-gap-x); align-items: start; min-width: 0; }
+[data-form-panel] > [data-repeat], [data-form-panel] > fieldset > [data-repeat] { padding: var(--fs-row-pad-y) var(--fs-panel-inset); }
 [data-form-panel] > [data-panel-header] + [data-repeat] { border-top: 0; }
 [data-repeat-label] { padding-top: .4rem; font-weight: 600; }
 [data-repeat-body] { grid-column: 2; min-width: 0; max-width: 46rem; display: grid; gap: .35rem; }
@@ -323,7 +326,7 @@ h1[tabindex="-1"]:focus { outline: 0; }
 [data-repeat-foot] { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .9rem; margin-top: .15rem; }
 [data-repeat-foot] > .form-text { flex: 1 0 100%; margin: .15rem 0 0; order: 2; }
 [data-repeat] + :is([data-error-for], .form-text) { grid-column: 2; }
-[data-form-panel] > [data-repeat] + [data-error-for]:not(:empty) { width: auto; margin: 0 1rem .6rem calc(2rem + max(9rem, 17% - .34rem)); }
+[data-form-panel] > [data-repeat] + [data-error-for]:not(:empty) { width: auto; margin: 0; padding: 0 var(--fs-panel-inset) var(--fs-row-pad-y) var(--fs-control-start); }
 @media (max-width: 52rem) {
 	[data-repeat] { grid-template-columns: minmax(0, 1fr); row-gap: .3rem; }
 	[data-repeat-body] { grid-column: 1; }
@@ -334,7 +337,7 @@ h1[tabindex="-1"]:focus { outline: 0; }
 	/* The column headings are gone: each cell carries its own, and a rule separates one record from the next. */
 	[data-repeat-row] > [data-caption]::before { content: attr(data-caption) / ""; display: block; margin-bottom: .15rem; color: var(--muted); font-size: .8rem; font-weight: 600; }
 	[data-repeat-list] > [data-repeat-row]:has(> [data-caption]) + [data-repeat-row] { border-top: 1px solid var(--line); padding-top: .6rem; margin-top: .25rem; }
-	[data-form-panel] > [data-repeat] + [data-error-for]:not(:empty) { margin-inline-start: 1rem; }
+	[data-form-panel] > [data-repeat] + [data-error-for]:not(:empty) { padding-inline-start: var(--fs-panel-inset); }
 }
 
 /* Tables: uppercase .72rem muted header on a 2px rule, 2.25rem rows, tabular numbers, hover tint. Applies to every table in a frame. */
@@ -354,6 +357,8 @@ h1[tabindex="-1"]:focus { outline: 0; }
 /* Row-action icon buttons: a 2rem hit area, quiet until hovered, delete turns red. */
 .fs-actions { display: inline-flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: .15rem; }
 .fs-icon-btn { display: inline-grid; place-items: center; width: 2rem; height: 2rem; padding: 0; border: 0; border-radius: var(--fs-r-sm); background: none; color: var(--muted); font-size: .85rem; cursor: pointer; }
+/* 32 px is the smallest hit area of an icon-only control. */
+.fs-icon-btn { min-inline-size: 32px; min-block-size: 32px; }
 .fs-icon-btn:hover:not(:disabled) { color: var(--ink); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .fs-icon-btn[data-danger]:hover:not(:disabled) { color: var(--fs-block); background: color-mix(in srgb, var(--fs-block) 12%, transparent); }
 .fs-icon-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
@@ -364,19 +369,25 @@ h1[tabindex="-1"]:focus { outline: 0; }
 .fs-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin: 0 0 .75rem; }
 [data-table-wrap] ~ .fs-toolbar, .fs-toolbar[data-pager] { margin: .75rem 0 0; }
 .fs-toolbar > h2, .fs-toolbar > h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+[data-fs-record-list] { min-width: 0; border: 1px solid var(--line); border-radius: var(--fs-r-lg); background: var(--surface); }
+[data-fs-record-list] > .fs-toolbar { margin: 0; border-radius: var(--fs-r-lg) var(--fs-r-lg) 0 0; }
+[data-fs-record-list] > .fs-toolbar > [data-field] { min-width: 0; max-width: 100%; }
+[data-fs-record-list] > .fs-toolbar input[type="search"] { width: 32ch; min-width: 0; max-width: 100%; }
+[data-fs-record-list] > div > [data-table-wrap] { margin: 0; border: 0; border-radius: 0; }
+[data-fs-record-list] > div > [data-pager] { margin: 0; padding: .5rem 1rem; }
 [data-toolbar-fill] { flex: 1 1 auto; }
 [data-count] { color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
 .fs-toolbar [data-field], .list-filters [data-field] { margin: 0; }
 .fs-toolbar input[type="search"], .fs-toolbar select, .fs-toolbar .fs-select { width: auto; min-width: 9rem; }
 
 /* Status badges: text always says the state, tone is a tinted pill. */
-.fs-badge { display: inline-flex; align-items: center; padding: 0 .55rem; border-radius: 999px; font-size: .75rem; font-weight: 600; line-height: 1.5; white-space: nowrap; color: var(--fs-neutral); background: color-mix(in srgb, var(--fs-neutral) 14%, var(--surface)); }
+.fs-badge { display: inline-flex; align-items: center; gap: .3rem; padding: 0 .55rem; border-radius: 999px; font-size: .75rem; font-weight: 600; line-height: 1.5; white-space: nowrap; color: var(--fs-neutral); background: color-mix(in srgb, var(--fs-neutral) 14%, var(--surface)); }
 .fs-badge[data-badge="pass"] { color: var(--fs-pass); background: color-mix(in srgb, var(--fs-pass) 14%, var(--surface)); }
 .fs-badge[data-badge="block"] { color: var(--fs-block); background: color-mix(in srgb, var(--fs-block) 14%, var(--surface)); }
 .fs-badge[data-badge="reject"] { color: var(--fs-reject); background: color-mix(in srgb, var(--fs-reject) 14%, var(--surface)); }
 .fs-badge[data-badge="warn"] { color: var(--fs-warn); background: color-mix(in srgb, var(--fs-warn) 16%, var(--surface)); }
 .fs-badge[data-badge="info"] { color: var(--fs-info); background: color-mix(in srgb, var(--fs-info) 14%, var(--surface)); }
-.um-badge, .nic-badge { border: 0; font-size: .75rem; padding: 0 .55rem; }
+.um-badge { border: 0; font-size: .75rem; padding: 0 .55rem; }
 
 /* Empty state replaces an empty table. */
 .fs-empty { display: grid; justify-items: center; gap: .3rem; padding: 2rem 1rem; color: var(--muted); text-align: center; }
@@ -453,6 +464,8 @@ td > form:has(> .fs-icon-btn) { display: flex; justify-content: flex-end; margin
 [data-help-popover] { background: transparent; border: 0; color: var(--muted); padding: .1rem .35rem; margin-inline-start: .35rem; border-radius: var(--fs-r-sm); cursor: pointer; }
 [data-help-popover]:hover, [data-help-popover][aria-expanded="true"] { color: var(--accent); }
 .popover { --bs-popover-max-width: 22rem; }
+/* Icon labels can overlap an adjacent action while keyboard focus returns from a dialog. */
+.fs-icon-tooltip { pointer-events: none; }
 /* Accordion panels: height animates (Chrome 131+/Safari 26 interpolate-size; others just toggle). */
 [data-accordion] { interpolate-size: allow-keywords; }
 [data-accordion] > details::details-content { block-size: 0; overflow: clip; transition: block-size var(--fs-t-slow) var(--fs-ease), content-visibility var(--fs-t-slow) allow-discrete; }
@@ -509,9 +522,212 @@ details[data-form-panel]:not([open]) > [data-panel-description] { display: none;
 [data-form-tabs] > [role="tab"][aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
 [data-form-tabs] > [role="tab"]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 [data-form-tabs] [data-tab-error] { width: .45rem; height: .45rem; border-radius: 50%; background: var(--fs-block); }
+@media (width < 720px) {
+	[data-form-tabs] { flex-wrap: nowrap; overflow-x: auto; }
+	[data-form-tabs] > [role="tab"] { flex: 0 0 auto; max-width: 100%; margin-bottom: 0; overflow-wrap: anywhere; }
+}
 @media (prefers-reduced-motion: reduce) { [data-nested-table] [data-nested-toggle] > i { transition: none; } }
 
 @media (max-width: 45rem) {
 	main .nav-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
 	main .nav-tabs .nav-link { padding-inline: .5rem; white-space: nowrap; }
 }
+
+[data-fs-probe-history] { display: grid; grid-template-columns: repeat(48, minmax(2px, 1fr)); gap: 2px; min-width: 12rem; }
+[data-fs-probe-history] > span { height: 1rem; border-radius: 2px; background: var(--line); }
+[data-fs-probe-history] > [data-fs-result="pass"] { background: var(--fs-pass); }
+[data-fs-probe-history] > [data-fs-result="block"] { background: var(--fs-block); }
+
+[data-fs-fleet-display]:fullscreen { padding: clamp(1rem, 5vw, 5rem); background: var(--paper); }
+
+/* 6. The 2.0 page look, switched on by shared/ui.js pageIntro() (`data-page-look` on the workspace) so pages adopt it one at a
+   time. Header: concept icon, title and description; status pill, primary action, divider, labelled Refresh and Help. */
+#workspace [data-page-header] { align-items: center; border-bottom: 0; padding-bottom: 0; margin-bottom: 1.5rem; gap: .75rem 1.5rem; }
+#workspace .page-heading-main { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 1.1rem; align-items: center; flex-basis: 22rem; }
+#workspace .page-crumb { grid-column: 1 / -1; margin-bottom: .6rem; }
+#workspace [data-page-icon] { grid-column: 1; width: 2rem; text-align: center; font-size: 1.6rem; color: var(--accent); }
+#workspace .page-heading-main > h1 { grid-column: 2; }
+#workspace .page-heading-main > [data-page-lead] { grid-column: 2; margin-top: .15rem; }
+#workspace .page-crumb [data-crumb-separator] { font-size: 0; }
+#workspace .page-crumb [data-crumb-separator]::after { content: ""; display: inline-block; inline-size: .4rem; block-size: .7rem; margin-inline: .5rem; background: currentColor; mask: url(/assets/shell/icons/chevron.svg) center / contain no-repeat; }
+#workspace [data-page-actions] { gap: .75rem; }
+#workspace [data-page-own-actions] > form { margin: 0; max-width: none; }
+#workspace [data-page-actions] :is(.btn-outline, .btn-solid), #workspace #refresh, #workspace #page-help { min-height: 2.6rem; padding-inline: 1.1rem; gap: .5rem; }
+#workspace #page-help { width: auto; color: var(--ink); }
+#workspace .page-help-label { display: inline; }
+[data-page-divider] { align-self: stretch; border-inline-start: 1px solid var(--line); margin-inline: .5rem -.25rem; }
+[data-status-pill] { display: inline-flex; align-items: center; gap: .55rem; padding: .45rem .85rem; border: 1px solid var(--line); border-radius: var(--fs-r-md); background: var(--inset, var(--surface)); font-size: .9rem; font-weight: 600; }
+[data-status-pill]::before { content: ""; flex: none; inline-size: .65rem; block-size: .65rem; border-radius: 50%; background: var(--fs-neutral); }
+[data-status-pill="pass"]::before { background: var(--fs-pass); }
+[data-status-pill="warn"]::before { background: var(--fs-warn); }
+[data-status-pill="block"]::before { background: var(--fs-block); }
+
+/* Panels: a taller heading bar with icon, title, optional hint and the chevron. */
+#workspace #content [data-form-panel]:not(dialog *) { margin-bottom: var(--fs-block-gap); }
+#workspace #content [data-form-panel]:not(dialog *) > [data-panel-header] { gap: 1rem; min-height: 3.9rem; padding: .75rem 1.5rem; font-size: 1.1rem; }
+#workspace #content [data-panel-header]:not(dialog *) > [data-panel-icon] { width: 1.75rem; font-size: 1.3rem; }
+#workspace #content details[data-form-panel] > summary[data-panel-header]:not(dialog *)::after { inline-size: .65rem; block-size: 1.05rem; }
+[data-panel-header] > [data-panel-note] { display: flex; align-items: center; gap: .55rem; min-width: 0; padding: .4rem .8rem; border-radius: var(--fs-r-md); background: color-mix(in srgb, var(--fs-info) 12%, var(--surface)); font-size: .82rem; font-weight: 400; }
+[data-panel-note] > i { color: var(--fs-info); }
+
+/* A repeated list in a panel: label on the left, then the fields, an empty hint while there are none, and Add under them. */
+[data-repeat-empty] { margin: 0; padding: .7rem 1rem; color: var(--muted); border: 1px dashed var(--line); border-radius: var(--fs-r-md); }
+[data-repeat-list]:not(:empty) ~ [data-repeat-empty] { display: none; }
+[data-repeat-label] { font-weight: 600; }
+
+/* The list panel (recordList with `panel`): toolbar strip, then the table or the empty state. */
+[data-fs-record-panel]:not([data-form-panel]) { margin-bottom: var(--fs-block-gap); overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: var(--fs-r-lg); }
+[data-fs-record-panel] > .fs-toolbar { clear: both; gap: .75rem 1rem; margin: 0; padding: .85rem 1.5rem; border-bottom: 1px solid var(--line); }
+[data-fs-record-panel] [data-toolbar-divider] { align-self: stretch; border-inline-start: 1px solid var(--line); }
+[data-search] { display: flex; flex: 0 1 22rem; width: auto; min-width: 12rem; margin: 0; align-items: center; }
+[data-search] > .form-adorn-icon { color: var(--muted); }
+.fs-toolbar [data-search] > input[type="search"] { min-width: 0; width: 100%; }
+[data-fs-record-panel] [data-table-wrap] { margin: 0; border: 0; border-radius: 0; }
+[data-fs-record-panel] [data-pager]:not([hidden]) { margin: 0; padding: .5rem 1.5rem; }
+[data-form-panel][data-fs-record-panel] > .form-text { margin: 0; padding: .75rem 1.5rem; border-top: 1px solid var(--line); }
+[data-fs-record-panel] .fs-empty { padding: 1.5rem 1rem 2rem; }
+[data-fs-record-panel] .fs-empty > span:not([data-empty-icon]) { max-width: 38rem; }
+[data-fs-record-panel] .fs-empty strong { font-size: 1.1rem; }
+[data-fs-record-panel] .fs-empty > :is(.btn-solid, .btn-outline) { margin-top: .75rem; }
+[data-empty-icon] { display: grid; place-items: center; inline-size: 4.5rem; block-size: 4.5rem; margin-bottom: .75rem; border: 1px solid var(--line); border-radius: var(--fs-r-lg); background: var(--inset, var(--surface)); color: var(--accent); font-size: 1.8rem; }
+
+@media (max-width: 720px) {
+	[data-form-panel] [data-field][data-switch]:not([data-repeat] [data-field]) { grid-template-columns: 3.25rem minmax(0, 1fr); column-gap: 1rem; }
+	[data-form-panel] [data-field][data-switch]:not([data-repeat] [data-field]) > [data-field-help] { grid-column: 2 !important; grid-row: auto !important; }
+	#workspace [data-page-actions] { margin-inline-start: 0; }
+	#workspace [data-page-divider] { display: none; }
+	#workspace .page-heading-main { column-gap: .75rem; }
+	#workspace #content [data-form-panel]:not(dialog *) > [data-panel-header] { flex-wrap: wrap; row-gap: .6rem; gap: .75rem; padding-inline: 1rem; }
+	[data-panel-header] > [data-panel-title] { flex-basis: 0; }
+	/* The hint takes its own line under the title and chevron. */
+	[data-panel-header] > [data-panel-note] { order: 1; flex: 1 0 100%; }
+	[data-form-panel] [data-field][data-switch]:not([data-repeat] [data-field]) { margin-inline: 1rem; padding-inline: 0; }
+	[data-fs-record-panel] > .fs-toolbar { padding-inline: 1rem; }
+	[data-fs-record-panel] [data-toolbar-divider], [data-fs-record-panel] [data-toolbar-fill] { display: none; }
+	[data-search] { flex: 1 0 100%; }
+}
+
+/* A search box anywhere shows its magnifier (the adorned box of recordList draws its own). */
+input[type="search"]:not(.form-ghost, .fs-select-search, .menu-search-input *) { padding-inline-start: 2.2rem; background: url(/assets/shell/icons/search.svg) .7rem 50% / 1rem no-repeat; }
+
+/* Rhythm of a page: the blocks directly in #content are one --fs-block-gap apart (no block brings its own margin), the header and the tab
+   strip leave the same gap, and the footer too. Panels inside a form keep the same gap between each other. */
+#workspace #content > :is(section, [data-card], [data-form-panel], [data-fs-record-panel], form, .account-form, [data-table-wrap], [data-accordion], [data-banner], [data-pill-tabs], .nav-tabs) { margin-block: 0; }
+#workspace #content > * + :is(section, [data-card], [data-form-panel], [data-fs-record-panel], form, .account-form, [data-table-wrap], [data-accordion], [data-banner]) { margin-top: var(--fs-block-gap); }
+#workspace #content > [data-pill-tabs] { margin-bottom: var(--fs-block-gap); }
+#workspace #content [data-form-panel]:not(dialog *):last-child { margin-bottom: 0; }
+#workspace [data-page-header] { margin-bottom: var(--fs-block-gap); }
+#workspace #page-tabs:not(:empty) { margin-bottom: var(--fs-block-gap); }
+#workspace #page-tabs .nav-tabs { margin-bottom: 0; }
+#workspace [data-page-footer] { margin-top: var(--fs-block-gap); }
+form > [data-form-panel] ~ [data-form-panel] { margin-top: 0; }
+
+/* Gateway charts: a grid of chart cards with gaps; the widget lists compact charts. Filter forms of the status pages are one panel. */
+.fs-gw-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: var(--fs-space-4); }
+.fs-gw-charts { display: grid; gap: var(--fs-space-2); }
+[data-gateway-history] > .fs-gw-grid, [data-gateway-history] > div > .fs-gw-grid { margin-top: var(--fs-space-4); }
+.fs-wlink { margin-top: var(--fs-space-3); }
+#workspace #content > [data-diagnostic-filters] { padding: var(--fs-space-4) var(--fs-panel-inset); background: var(--surface); border: 1px solid var(--line); border-radius: var(--fs-r-lg); }
+#workspace #content > [data-pill-tabs] + * { margin-top: 0; }
+
+/* The Fleet widget and the Fleet pulse: a verdict line with its icon, stat tiles, availability bars with time labels. */
+.fs-fleet-verdict { display: flex; align-items: center; gap: var(--fs-space-3); margin-bottom: var(--fs-space-3); }
+.fs-fleet-verdict[data-tone="pass"] [data-icon-chip] { color: var(--fs-pass); background: color-mix(in srgb, var(--fs-pass) 14%, var(--surface)); }
+.fs-fleet-verdict[data-tone="warn"] [data-icon-chip] { color: var(--fs-warn); background: color-mix(in srgb, var(--fs-warn) 16%, var(--surface)); }
+.fs-fleet-subtitle { margin: var(--fs-space-3) 0 var(--fs-space-2); color: var(--muted); font-weight: 600; }
+.fs-fleet-times { display: flex; justify-content: space-between; margin-top: var(--fs-space-1); color: var(--muted); font-size: var(--fs-text-xs); }
+.fs-fleet-widget [data-fs-probe-history] { min-width: 0; }
+
+/* ============================================================================================================================
+   7. THE FORM ROW. One definition for every row in every panel and dialog (settingsForm, ui.labeled and the page builders).
+   Reference:
+   - Grid: a row is [label column | control column], one gap (--fs-row-gap-x). The label column is fixed (--fs-label-col, 17rem = about 260 px;
+     a German label wraps inside it). Under 52rem the label sits above the control.
+   - Control: starts at the control column, at most --fs-control-max wide (a textarea or a table may use the whole column).
+   - Help (.form-text) and notes ([data-note], ui.note): in the control column, left edge exactly the control's left edge, --fs-help-size in
+     --fs-help-color, --fs-help-gap under the control, at most --fs-help-measure wide. Long help goes into the ? popover (ui.fieldHelp).
+     A note after a row belongs to that row: a status line from the server is a ui.note, never a bare paragraph.
+   - Error: the same place as the help, in --danger; while it shows it replaces the help.
+   - Row: --fs-row-pad-y above and below, never shorter than a control; ONE separator style (--fs-row-line), only between rows.
+   - Required: a * after the label. Unit or suffix: a .input-group addon inside the control column, not in the label.
+   - Optional value: ONE row, the Include switch and the control on one line ([data-inline-controls]); the control is disabled until the
+     switch is on. Nested or dependent rows are hidden, not indented.
+   - On/off: a switch row ([data-switch]): the switch in its own fixed column, then the bold label with its description beneath it.
+   ============================================================================================================================ */
+:root {
+	--fs-label-col: 17rem;
+	--fs-row-gap-x: var(--fs-space-5);
+	--fs-control-max: 36rem;
+	--fs-help-measure: 46rem;
+	--fs-help-size: .85rem;
+	--fs-help-color: var(--muted);
+	--fs-help-gap: var(--fs-space-1);
+	--fs-row-pad-y: var(--fs-space-3);
+	--fs-row-line: 1px solid var(--line);
+	--fs-label-pad: .4rem;
+	--fs-switch-col: 3.25rem;
+	--fs-control-start: calc(var(--fs-panel-inset) + var(--fs-label-col) + var(--fs-row-gap-x));
+}
+@media (max-width: 52rem) { :root { --fs-control-start: var(--fs-panel-inset); } }
+
+/* The row. */
+[data-form-panel] [data-field]:not([data-repeat] [data-field], [data-switch]) {
+	display: grid; grid-template-columns: var(--fs-label-col) minmax(0, 1fr); column-gap: var(--fs-row-gap-x); row-gap: var(--fs-help-gap); align-items: start;
+	margin: 0; padding: var(--fs-row-pad-y) var(--fs-panel-inset); min-height: calc(var(--fs-control-h) + 2 * var(--fs-row-pad-y)); border: 0;
+}
+[data-form-panel] :is([data-field], [data-repeat]):not([data-repeat] [data-field]) ~ :is([data-field], [data-repeat]):not([data-repeat] [data-field]) { border-top: var(--fs-row-line); }
+[data-form-panel] [data-field]:not([data-repeat] [data-field], [data-switch]) > label { grid-column: 1; grid-row: 1; margin: 0; padding-top: var(--fs-label-pad); font-weight: 600; overflow-wrap: anywhere; hyphens: auto; }
+[data-form-panel] [data-field][data-required]:not([data-repeat] [data-field], [data-switch]) > label::after { content: "*" / ""; margin-inline-start: .25em; color: var(--accent); }
+[data-form-panel] [data-field]:not([data-repeat] [data-field], [data-switch]) > :not(label, .form-text, [data-note], [data-error-for], [data-field-help], .visually-hidden) { grid-column: 2; min-width: 0; }
+[data-form-panel] [data-field]:not([data-repeat] [data-field], [data-switch]) > :is(input:not([type="checkbox"], [type="radio"]), select, .fs-select, [data-input-group], [data-inline-controls]) { max-width: var(--fs-control-max); }
+[data-form-panel] [data-field]:not([data-repeat] [data-field], [data-switch]) > :is(.form-text, [data-note], [data-error-for]) { grid-column: 2; grid-row: auto; margin: 0; max-width: var(--fs-help-measure); }
+[data-form-panel] [data-field]:not([data-repeat] [data-field], [data-switch]) > :is(.form-text, [data-note]) { color: var(--fs-help-color); font-size: var(--fs-help-size); line-height: 1.45; }
+[data-form-panel] [data-field]:not([data-repeat] [data-field], [data-switch]) > [data-error-for] { font-size: var(--fs-help-size); line-height: 1.45; }
+[data-form-panel] [data-field]:has(> [data-error-for]:not(:empty)) > .form-text { display: none; }
+[data-error-for]:empty { display: none; }
+[data-form-panel] [data-field]:not([data-repeat] [data-field], [data-switch]) > [data-field-help] { grid-column: 1 !important; grid-row: 1 !important; justify-self: end; align-self: start; margin: .3rem 0 0; padding: .1rem .25rem; }
+[data-form-panel] [data-field]:has(> [data-field-help]):not([data-repeat] [data-field], [data-switch]) > label { padding-inline-end: 1.9rem; }
+
+/* A note: a line with a small icon (info, or warn). */
+[data-note] { margin: 0; }
+[data-note]::before { content: "\f05a" / ""; font: var(--fa-font-solid, 900 .9em/1 "Font Awesome 6 Free"); margin-inline-end: .45rem; color: var(--fs-info); }
+[data-note="warn"]::before { content: "\f071" / ""; color: var(--fs-warn); }
+[data-note="warn"] { color: var(--ink); }
+
+/* Help or a note a page puts after a row, in the panel (anchor.after(note)): it belongs to the row above, in the control column. */
+[data-form-panel] > :is(.form-text, [data-note]), [data-form-panel] > fieldset:not([data-form-panel]) > :is(.form-text, [data-note]) {
+	margin: calc(var(--fs-help-gap) - var(--fs-row-pad-y)) 0 0; padding: 0 var(--fs-panel-inset) 0 var(--fs-control-start);
+	max-width: calc(var(--fs-control-start) + var(--fs-help-measure)); color: var(--fs-help-color); font-size: var(--fs-help-size); line-height: 1.45;
+}
+[data-form-panel] > :is(.form-text, [data-note]) + :is(.form-text, [data-note]) { margin-top: var(--fs-help-gap); }
+[data-form-panel] > :is(.form-text, [data-note]):not(:has(+ :is(.form-text, [data-note]))) { padding-bottom: var(--fs-row-pad-y); }
+[data-form-panel] > :is(.form-text, [data-note]):first-child { margin-top: 0; padding-top: var(--fs-row-pad-y); }
+
+/* Optional value: the Include switch and the control share one line. */
+[data-inline-controls] { display: flex; align-items: center; gap: var(--fs-space-3); }
+[data-inline-controls] > :is(input:not([type="checkbox"]), select, .fs-select, .fs-select-native) { flex: 1 1 auto; min-width: 0; }
+
+/* Switch row: the switch in its own fixed column, label and description beside it. */
+[data-field][data-switch] { display: grid; grid-template-columns: var(--fs-switch-col) auto minmax(0, 1fr); column-gap: var(--fs-space-2); row-gap: var(--fs-help-gap); align-items: center; }
+[data-field][data-switch] > input[role="switch"] { grid-column: 1; grid-row: 1 / span 4; align-self: start; justify-self: start; margin: .05rem 0 0; }
+[data-field][data-switch] > label { grid-column: 2; grid-row: 1; margin: 0; padding: 0; font-weight: 600; }
+[data-field][data-switch] > :not(input, label, [data-field-help]) { grid-column: 2 / -1; grid-row: auto; margin: 0; padding: 0; border: 0; }
+[data-field][data-switch] > [data-field-help] { grid-column: 3 !important; grid-row: 1 !important; justify-self: start; margin: 0; padding: .1rem .25rem; }
+[data-repeat-row] [data-field][data-switch] { display: flex; align-items: center; padding: 0; }
+[data-form-panel] [data-field][data-switch]:not([data-repeat] [data-field]) { grid-template-columns: var(--fs-switch-col) auto minmax(0, 1fr); column-gap: var(--fs-space-3); margin: 0; padding: var(--fs-row-pad-y) var(--fs-panel-inset); min-height: calc(var(--fs-control-h) + 2 * var(--fs-row-pad-y)); }
+[data-form-panel] [data-field][data-switch]:not([data-repeat] [data-field]) > label { grid-column: 2; padding: 0; font-size: 1rem; }
+[data-form-panel] [data-field][data-switch]:not([data-repeat] [data-field]) > :not(input, label, [data-field-help]) { grid-column: 2 / -1; max-width: var(--fs-help-measure); padding: 0; }
+[data-form-panel] [data-field][data-switch]:not([data-repeat] [data-field]) > [data-field-help] { grid-column: 3 !important; grid-row: 1 !important; }
+
+@media (max-width: 52rem) {
+	[data-form-panel] [data-field]:not([data-repeat] [data-field], [data-switch]) { grid-template-columns: minmax(0, 1fr); }
+	[data-form-panel] [data-field]:not([data-repeat] [data-field], [data-switch]) > * { grid-column: 1 !important; }
+	[data-form-panel] [data-field]:not([data-repeat] [data-field], [data-switch]) > [data-field-help] { grid-row: 1 !important; justify-self: end; }
+	[data-form-panel] [data-field][data-switch]:not([data-repeat] [data-field]) { grid-template-columns: var(--fs-switch-col) minmax(0, 1fr); }
+	[data-form-panel] [data-field][data-switch]:not([data-repeat] [data-field]) > :not(input, [data-field-help]) { grid-column: 2; }
+	[data-form-panel] [data-field][data-switch]:not([data-repeat] [data-field]) > [data-field-help] { grid-column: 2 !important; grid-row: auto !important; }
+}
+
+/* Help or a note after a switch row sits under its label (the column after the switch), not in the control column. */
+[data-form-panel] > :is([data-switch] + :is(.form-text, [data-note]), [data-switch] + :is(.form-text, [data-note]) + :is(.form-text, [data-note]),
+	[data-switch] + :is(.form-text, [data-note]) + :is(.form-text, [data-note]) + :is(.form-text, [data-note])) { padding-inline-start: calc(var(--fs-panel-inset) + var(--fs-switch-col) + var(--fs-space-3)); }

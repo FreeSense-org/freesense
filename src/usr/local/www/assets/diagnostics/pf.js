@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 import {registerForm} from '../shared/commands.js';
 import {diagnosticPage, node, sortableHeaders} from '../shared/diagnostic-filters.js';
+import {message as translated} from '../shared/language.js';
 
 const numeric = new Intl.Collator(undefined, {numeric: true});
 const reasonLabels = {rows: 'row limit', records: 'record limit', bytes: 'scan byte limit', time: 'time limit', response: 'response size limit'};
@@ -267,7 +268,7 @@ function removeForm(row, descriptor, api, signal, reload) {
 	const form = node('form');
 	const button = node('button', 'Remove', 'secondary');
 	button.type = 'submit'; button.disabled = true;
-	button.setAttribute('aria-label', 'Remove all source tracking entries from ' + row.source + ' to ' + row.destination);
+	button.setAttribute('aria-label', translated('Remove all source tracking entries from ') + row.source + ' to ' + row.destination);
 	const error = node('p', '', 'error');
 	error.dataset.formError = ''; error.setAttribute('role', 'alert');
 	form.append(button, error);

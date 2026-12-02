@@ -21,7 +21,7 @@ final class RestApiExplorer {
 				continue;
 			}
 			$list[] = ['id' => $page->id, 'group' => $page->menuParent ?? $page->menuSection, 'method' => 'GET', 'path' => PageCatalog::API_PREFIX . $page->path,
-				'summary' => $page->title, 'grant' => $page->readGrant->value, 'tryable' => $page->queryFields === [], 'fields' => []];
+				'summary' => $page->title, 'grant' => $page->readGrant->value, 'tryable' => $page->queryFields === [], 'query' => array_keys($page->queryFields), 'fields' => []];
 		}
 		foreach (ManagementRouter::systemCommands($prefix) as $id => $command) {
 			if (!$identity->allows($command->permission())) {

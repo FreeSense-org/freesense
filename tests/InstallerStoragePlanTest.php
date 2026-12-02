@@ -82,11 +82,15 @@ foreach ($cases as $layout => [$names, $word]) {
 			&& has($prepare, "gpart add -t freebsd-zfs -a 1m -l zfs$n $name"), "Every ZFS $layout disk gets an EFI and a ZFS partition.");
 		checkPlan(has(lines($zfs->finalize), "cp /mnt/boot/loader.efi /tmp/fs-esp$n/EFI/BOOT/BOOTX64.EFI"), "Every ZFS $layout disk can boot alone.");
 	}
-	checkPlan($zfs->loader === ['zfs_load' => 'YES'] && $zfs->rc === ['zfs_enable' => 'YES'], "ZFS $layout loader and rc entries.");
+	checkPlan($zfs->loader === ['zfs_load' => 'YES'] && $zfs->rc === ['zfs_enable' => 'YES', 'dumpdev' => 'NO', 'savecore_enable' => 'NO'], "ZFS $layout loader and rc entries.");
 	checkPlan(!str_contains($zfs->fstab, "\t/\t"), 'ZFS has no root fstab line.');
 	checkPlan(lines($zfs->teardown) === ['zfs umount -a', 'zpool export tank'], 'ZFS exports at the end.');
 	checkPlan($zfs->rootSpec === 'zfs:tank/ROOT/default', 'ZFS root specification.');
 }
+
+checkPlan($ufs->rc === ['dumpdev' => 'AUTO', 'savecore_enable' => 'YES', 'fsck_y_enable' => 'YES', 'background_fsck' => 'NO'],
+	'UFS with swap enables dumps and foreground repair.');
+checkPlan($bios->rc['dumpdev'] === 'NO' && $bios->rc['fsck_y_enable'] === 'YES', 'Swapless UFS still repairs its root.');
 
 // ZFS on BIOS writes gptzfsboot to every disk.
 $mirror = StoragePlan::for(new StorageRequest($disk('da0', 'da1'), 'bios', 'zfs', 'mirror', 1024));
@@ -94,6 +98,8 @@ checkPlan(has(lines($mirror->finalize), 'gpart bootcode -b /mnt/boot/pmbr -p /mn
 	&& has(lines($mirror->finalize), 'gpart bootcode -b /mnt/boot/pmbr -p /mnt/boot/gptzfsboot -i 1 da1'), 'Both mirror disks get gptzfsboot.');
 checkPlan(has(lines($mirror->prepare), 'gpart add -t freebsd-swap -a 1m -s 1024m -l swap0 da0')
 	&& !has(lines($mirror->prepare), 'gpart add -t freebsd-swap -a 1m -s 1024m -l swap0 da1'), 'Swap only on the first disk.');
+
+checkPlan($mirror->rc['dumpdev'] === 'AUTO' && $mirror->rc['savecore_enable'] === 'YES', 'ZFS uses the installed swap for dumps.');
 
 // The installer addresses partitions, not labels, because label nodes appear a moment after gpart add.
 checkPlan(

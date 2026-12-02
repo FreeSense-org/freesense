@@ -83,8 +83,9 @@ check(ApplianceTopology::of($document)->single && value($single['xml'], '//inter
 $permit = ManagementPermit::fromDocument($document);
 check($permit !== null && $permit->input['lockout'] === [22] && $permit->input['sources'] === ManagementSources::PRIVATE, 'One card permits SSH from private networks.');
 $text = SavedCandidate::fromDocument($document)->text;
-check(str_contains($text, 'from 10.0.0.0/8 to (vtnet0) port 22') && !preg_match('/pass in[^\n]* from any /', $text) && !str_contains($text, 'port 443'),
-	'One card opens nothing else: ' . $text);
+// An sshguard block on the WebUI port can coexist with the private SSH permit.
+check(str_contains($text, 'from 10.0.0.0/8 to (vtnet0) port 22') && !preg_match('/pass in[^\n]* from any /', $text)
+	&& !preg_match('/^pass in\b[^\n]*\bport\b[^\n]*\b443\b/m', $text), 'Single-interface provisioning exposed an inbound management service.');
 check(str_contains(implode(' ', $single['notes']), '10.0.0.0/8'), 'The console names who may connect.');
 // The datasource's management networks replace the default; "any", wide prefixes and IPv6 never open it.
 $limited = $apply($query([['name' => 'vtnet0', 'dhcp4' => true]], ['freesense' => ['management_cidrs' => ['203.0.113.7/32', '0.0.0.0/0', '2001:db8::/32']]]), [$cards[0]]);
