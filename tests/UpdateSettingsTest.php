@@ -13,9 +13,23 @@ use FreeSense\Http\Update\UpdateSettingsPage;
 use FreeSense\System\Update\UpdateChannel;
 use FreeSense\System\Update\UpdateChannelCatalog;
 use FreeSense\System\Update\UpdateSettings;
+use FreeSense\System\Update\UpdateBehaviour;
+use FreeSense\System\Update\UpdateInterval;
+use FreeSense\System\Update\UpdatePolicy;
+use FreeSense\System\Update\UpdateRunner;
+use FreeSense\System\Update\UpdateStatus;
 use FreeSense\Validation\InvalidField;
 
 require dirname(__DIR__) . '/src/usr/local/FreeSense/autoload.php';
+
+/** A release updater that records its calls. */
+final class FakeRunner implements UpdateRunner {
+	public array $calls = [];
+	public function __construct(public UpdateStatus $status, private ?Throwable $fails = null) {}
+	public function status(): UpdateStatus { return $this->status; }
+	public function check(): UpdateStatus { $this->calls[] = 'check'; return $this->fails === null ? $this->status : throw $this->fails; }
+	public function apply(): UpdateStatus { $this->calls[] = 'apply'; return $this->fails === null ? $this->status : throw $this->fails; }
+}
 
 function updCheck(bool $ok, string $message): void {
 	if (!$ok) {
@@ -26,84 +40,162 @@ function updSection(DOMDocument $d, string $tag): string {
 	return $d->saveXML((new DOMXPath($d))->query('/freesense/' . $tag)->item(0));
 }
 
-// 1. Channel names: a stored name, an old repository path, an unknown value.
-updCheck(UpdateChannel::fromStored('testing') === UpdateChannel::Testing && UpdateChannel::fromStored('devel') === UpdateChannel::Development
-	&& UpdateChannel::fromStored('/usr/local/etc/pkg/repos/FreeSense-repo-testing.conf') === UpdateChannel::Testing
-	&& UpdateChannel::fromStored('FreeSense-repo-devel') === UpdateChannel::Development, 'A name or an old repository path selects its channel.');
-updCheck(UpdateChannel::fromStored(null) === UpdateChannel::Stable && UpdateChannel::fromStored('') === UpdateChannel::Stable
-	&& UpdateChannel::fromStored('nightly') === UpdateChannel::Stable && UpdateChannel::fromStored('../../etc/passwd') === UpdateChannel::Stable, 'An unknown channel means Stable.');
-updCheck(UpdateChannel::Stable->warning() === null && str_starts_with((string)UpdateChannel::Testing->warning(), 'Testing installs nightly builds'),
-	'Testing carries the pinned warning.');
+// 1. Channels, intervals and behaviours.
+updCheck(array_column(UpdateChannel::cases(), 'value') === ['test', 'devel', 'stable'], 'The channel names are those of the signed channel documents.');
+updCheck(UpdateChannel::Stable->warning() === null && UpdateChannel::Test->warning() !== null && UpdateChannel::Development->warning() !== null,
+	'Test and Development carry a warning, Stable none.');
+updCheck(array_column(UpdateInterval::cases(), 'value') === ['off', 'daily', 'weekly', 'monthly']
+	&& array_column(UpdateBehaviour::cases(), 'value') === ['notify', 'download', 'install'], 'Interval and behaviour values are the policy values.');
+$devOffer = array_column(UpdateChannelCatalog::forBuild('2.0.0-dev.20261203.36', null)->choices(), 'value');
+$stableOffer = array_column(UpdateChannelCatalog::forBuild('2.0.0', null)->choices(), 'value');
+updCheck($devOffer === ['test', 'devel', 'stable'] && $stableOffer === ['devel', 'stable']
+	&& array_column(UpdateChannelCatalog::forBuild(null, null)->choices(), 'value') === ['devel', 'stable'], 'The test channel is offered on Development builds only.');
 
-// 2. Read from a 1.2 configuration; GitSync stays out of the model.
+// 2. Defaults: no policy element, an imported 1.2 configuration and its retired elements.
 $fixture = '<freesense format="2.0"><system><hostname>fw</hostname><pkg_repo_conf_path>/usr/local/etc/pkg/repos/FreeSense-repo-testing.conf</pkg_repo_conf_path>'
 	. '<firmware><disablecheck/></firmware><gitsync><repositoryurl>https://example.invalid/x.git</repositoryurl><branch>main</branch><dryrun/></gitsync></system>'
 	. '<interfaces><wan><if>em0</if></wan></interfaces><filter><rule><tracker>1</tracker></rule></filter></freesense>';
 $doc = ConfigurationDocument::parse($fixture);
-$read = UpdateSettings::read($doc);
-updCheck($read->channel === UpdateChannel::Testing && $read->checkDisabled === true, 'The 1.2 channel path and flag are read.');
-$bare = UpdateSettings::read(ConfigurationDocument::parse('<freesense format="2.0"><system/></freesense>'));
-updCheck($bare->channel === UpdateChannel::Stable && $bare->checkDisabled === false, 'Absent settings read as Stable with the check on.');
+$defaults = UpdatePolicy::read($doc);
+updCheck($defaults == UpdatePolicy::defaults() && $defaults->view() === ['check_interval' => 'weekly', 'check_day' => 0, 'check_time' => '03:00', 'behaviour' => 'notify',
+	'security_auto' => false, 'channel' => 'devel', 'window_start' => '02:00', 'window_end' => '05:00'], 'A configuration without the policy reads as the defaults.');
+updCheck(!UpdateSettings::read($doc)->policy->checkDisabled(), 'The retired 1.2 check flag and branch are not read.');
+$bare = UpdatePolicy::read(ConfigurationDocument::parse('<freesense format="2.0"><system/></freesense>'));
+updCheck($bare == UpdatePolicy::defaults() && UpdatePolicy::read(ConfigurationDocument::parse('<freesense format="2.0"/>')) == UpdatePolicy::defaults(),
+	'An empty or absent system section reads as the defaults.');
 $draft = UpdateSettings::draft($doc);
-updCheck(strlen($draft['revision']) === 64 && $draft['fwbranch'] === 'testing' && $draft['disablecheck'] === true, 'The draft carries a revision and the values.');
+updCheck(strlen($draft['revision']) === 64 && $draft['check_interval'] === 'weekly' && $draft['security_auto'] === false, 'The draft carries a revision and the values.');
+// A stored policy, and stored values that are not valid.
+$stored = ConfigurationDocument::parse('<freesense format="2.0"><system><update><policy><check_interval>monthly</check_interval><check_day>15</check_day>'
+	. '<check_time>04:30</check_time><behaviour>install</behaviour><security_auto>yes</security_auto><channel>stable</channel><window_start>22:00</window_start>'
+	. '<window_end>01:30</window_end></policy></update></system></freesense>');
+$policy = UpdatePolicy::read($stored);
+updCheck($policy->interval === UpdateInterval::Monthly && $policy->checkDay === 15 && $policy->checkTime === '04:30' && $policy->behaviour === UpdateBehaviour::Install
+	&& $policy->securityAuto && $policy->channel === UpdateChannel::Stable && $policy->windowStart === '22:00' && $policy->windowEnd === '01:30', 'A stored policy is read.');
+$broken = UpdatePolicy::read(ConfigurationDocument::parse('<freesense format="2.0"><system><update><policy><check_interval>hourly</check_interval><check_day>99</check_day>'
+	. '<check_time>25:00</check_time><behaviour>reboot</behaviour><channel>nightly</channel><window_start>03:00</window_start><window_end>03:00</window_end></policy></update></system></freesense>'));
+updCheck($broken == UpdatePolicy::defaults(), 'Stored values that are not valid read as their defaults, including an empty window.');
+$monthlyZero = UpdatePolicy::read(ConfigurationDocument::parse('<freesense format="2.0"><system><update><policy><check_interval>monthly</check_interval><check_day>0</check_day></policy></update></system></freesense>'));
+updCheck($monthlyZero->interval === UpdateInterval::Monthly && $monthlyZero->checkDay === 1, 'A monthly interval with no valid day reads as the first.');
 
-// 3. Save: only the owned elements change, everything else is byte identical.
-$catalog = UpdateChannelCatalog::standard();
+// 3. Save: only the policy element changes, everything else is byte identical.
+$catalog = UpdateChannelCatalog::forBuild('2.0.0-dev.20261203.36', null);
+$fields = static fn(array $over = []): array => $over + ['check_interval' => 'daily', 'check_day' => 0, 'check_time' => '01:15', 'behaviour' => 'install', 'security_auto' => true,
+	'channel' => 'stable', 'window_start' => '02:00', 'window_end' => '04:00'];
 $before = [];
 foreach (['interfaces', 'filter'] as $tag) {
 	$before[$tag] = updSection($doc, $tag);
 }
-$gitBefore = (string)$doc->saveXML((new DOMXPath($doc))->query('/freesense/system/gitsync')->item(0));
-$hostBefore = (string)$doc->saveXML((new DOMXPath($doc))->query('/freesense/system/hostname')->item(0));
-$saved = UpdateSettings::replace($doc, $draft['revision'], ['fwbranch' => 'stable', 'disablecheck' => false], $catalog);
-updCheck($saved['fwbranch'] === 'stable' && $saved['disablecheck'] === false && $saved['revision'] !== $draft['revision'], 'Save returns the new draft.');
+$systemBefore = [];
+foreach (['hostname', 'pkg_repo_conf_path', 'firmware', 'gitsync'] as $tag) {
+	$systemBefore[$tag] = (string)$doc->saveXML((new DOMXPath($doc))->query('/freesense/system/' . $tag)->item(0));
+}
+$saved = UpdateSettings::replace($doc, $draft['revision'], $fields(), $catalog);
+updCheck($saved['check_interval'] === 'daily' && $saved['behaviour'] === 'install' && $saved['security_auto'] === true && $saved['channel'] === 'stable'
+	&& $saved['revision'] !== $draft['revision'], 'Save returns the new draft.');
 $reloaded = ConfigurationDocument::parse($doc->saveXML());
 foreach ($before as $tag => $bytes) {
 	updCheck(updSection($reloaded, $tag) === $bytes, "Section $tag stays byte identical.");
 }
-updCheck($reloaded->saveXML((new DOMXPath($reloaded))->query('/freesense/system/gitsync')->item(0)) === $gitBefore
-	&& $reloaded->saveXML((new DOMXPath($reloaded))->query('/freesense/system/hostname')->item(0)) === $hostBefore, 'GitSync and the other system elements are untouched.');
-updCheck((new DOMXPath($reloaded))->query('/freesense/system/firmware')->length === 0, 'An emptied firmware container is removed, as before.');
-updCheck((new DOMXPath($reloaded))->query('/freesense/system/pkg_repo_conf_path')->item(0)->textContent === 'stable', 'The channel is stored as its name.');
-$on = UpdateSettings::replace($doc, $saved['revision'], ['fwbranch' => 'devel', 'disablecheck' => true], $catalog);
-updCheck($on['fwbranch'] === 'devel' && $on['disablecheck'] === true
-	&& preg_match('#<firmware><disablecheck(?:/>|></disablecheck>)</firmware>#', $doc->saveXML()) === 1, 'Turning the check off stores the flag.');
-updCheck(UpdateSettings::replace($doc, $on['revision'], ['fwbranch' => 'devel', 'disablecheck' => true], $catalog)['revision'] === $on['revision'],
-	'Saving the same values changes nothing.');
-
-// A firmware container with other children survives.
-$other = ConfigurationDocument::parse('<freesense format="2.0"><system><firmware><disablecheck/><keep>1</keep></firmware></system></freesense>');
-UpdateSettings::replace($other, UpdateSettings::draft($other)['revision'], ['fwbranch' => 'stable', 'disablecheck' => false], $catalog);
-updCheck(str_contains($other->saveXML(), '<firmware><keep>1</keep></firmware>'), 'Other firmware children are kept.');
-// A configuration without a system section gets one.
+foreach ($systemBefore as $tag => $bytes) {
+	updCheck((string)$reloaded->saveXML((new DOMXPath($reloaded))->query('/freesense/system/' . $tag)->item(0)) === $bytes, "The retired or foreign system element $tag is untouched.");
+}
+updCheck(preg_match('#<update><policy><check_interval>daily</check_interval><check_day>0</check_day><check_time>01:15</check_time><behaviour>install</behaviour>'
+	. '<security_auto>yes</security_auto><channel>stable</channel><window_start>02:00</window_start><window_end>04:00</window_end></policy></update>#', $doc->saveXML()) === 1,
+	'The policy is stored under system/update/policy in the documented order and spelling.');
+updCheck(UpdatePolicy::read($reloaded) == UpdateSettings::read($doc)->policy, 'What was written reads back.');
+updCheck(UpdateSettings::replace($doc, $saved['revision'], $fields(), $catalog)['revision'] === $saved['revision'], 'Saving the same values changes nothing.');
 $none = ConfigurationDocument::parse('<freesense format="2.0"><other>keep</other></freesense>');
-UpdateSettings::replace($none, UpdateSettings::draft($none)['revision'], ['fwbranch' => 'testing', 'disablecheck' => true], $catalog);
-updCheck(str_contains($none->saveXML(), '<pkg_repo_conf_path>testing</pkg_repo_conf_path>') && str_contains($none->saveXML(), '<other>keep</other>'),
-	'The system section is created when needed.');
+UpdateSettings::replace($none, UpdateSettings::draft($none)['revision'], $fields(), $catalog);
+updCheck(str_contains($none->saveXML(), '<system><update><policy>') && str_contains($none->saveXML(), '<other>keep</other>'), 'The system section is created when needed.');
+$extra = ConfigurationDocument::parse('<freesense format="2.0"><system><update><keep>1</keep></update></system></freesense>');
+UpdateSettings::replace($extra, UpdateSettings::draft($extra)['revision'], $fields(), $catalog);
+updCheck(str_contains($extra->saveXML(), '<keep>1</keep>'), 'Other children of system/update are kept.');
 
-// 4. Refusals.
-foreach ([['nightly', 'fwbranch'], ['', 'fwbranch'], ['../stable', 'fwbranch']] as [$value, $field]) {
+// 4. Refusals: every failing value names its field and nothing is written.
+$refuse = static function (array $over, string $field, ?string $message = null) use ($doc, $catalog, $fields): void {
+	$xmlBefore = $doc->saveXML();
 	try {
-		UpdateSettings::replace($doc, UpdateSettings::draft($doc)['revision'], ['fwbranch' => $value, 'disablecheck' => false], $catalog);
-		throw new RuntimeException("The channel '$value' must be refused.");
+		UpdateSettings::replace($doc, UpdateSettings::draft($doc)['revision'], $fields($over), $catalog);
+		throw new RuntimeException("The values " . json_encode($over) . ' must be refused.');
 	} catch (InvalidField $error) {
-		updCheck($error->field === $field && $error->getMessage() === UpdateSettings::ERROR_CHANNEL, 'A channel outside the list is a field error.');
+		updCheck($error->field === $field && ($message === null || $error->getMessage() === $message), "Wrong refusal for $field: {$error->field}: {$error->getMessage()}");
+	}
+	updCheck($doc->saveXML() === $xmlBefore, 'A refused save writes nothing.');
+};
+$refuse(['check_interval' => 'hourly'], 'check_interval');
+$refuse(['behaviour' => 'reboot'], 'behaviour');
+$refuse(['channel' => 'nightly'], 'channel', UpdatePolicy::ERROR_CHANNEL_UNKNOWN);
+$refuse(['channel' => '../stable'], 'channel');
+$refuse(['check_interval' => 'weekly', 'check_day' => 7], 'check_day', UpdatePolicy::ERROR_DAY_WEEKLY);
+$refuse(['check_interval' => 'monthly', 'check_day' => 0], 'check_day', UpdatePolicy::ERROR_DAY_MONTHLY);
+$refuse(['check_interval' => 'monthly', 'check_day' => 29], 'check_day');
+$refuse(['check_day' => -1], 'check_day');
+$refuse(['check_day' => '3'], 'check_day');
+foreach (['24:00', '3:00', '03:60', '03:00 ', '', 'noon', '0300'] as $bad) {
+	foreach (['check_time', 'window_start', 'window_end'] as $name) {
+		$refuse([$name => $bad], $name, UpdatePolicy::ERROR_TIME);
 	}
 }
-$narrow = new UpdateChannelCatalog([UpdateChannel::Testing, UpdateChannel::Development], null);
+$refuse(['window_start' => '03:00', 'window_end' => '03:00'], 'window_end', UpdatePolicy::ERROR_WINDOW);
+$refuse(['security_auto' => 'yes'], 'security_auto');
+$refuse(['security_auto' => null], 'security_auto');
+// A window that runs over midnight is not empty.
+UpdatePolicy::fromFields($fields(['window_start' => '23:00', 'window_end' => '01:00']), $catalog);
+// The test channel needs a Development build; a narrowed offer is enforced.
+$stableCatalog = UpdateChannelCatalog::forBuild('2.0.0', null);
 try {
-	UpdateSettings::replace($doc, UpdateSettings::draft($doc)['revision'], ['fwbranch' => 'stable', 'disablecheck' => false], $narrow);
+	UpdatePolicy::fromFields($fields(['channel' => 'test']), $stableCatalog);
+	throw new RuntimeException('The test channel must be refused on a Stable build.');
+} catch (InvalidField $error) {
+	updCheck($error->field === 'channel' && $error->getMessage() === UpdatePolicy::ERROR_CHANNEL_TEST, 'The test channel is refused on a non-Development build.');
+}
+updCheck(UpdatePolicy::fromFields($fields(['channel' => 'test']), $catalog)->channel === UpdateChannel::Test, 'The test channel is accepted on a Development build.');
+$narrow = new UpdateChannelCatalog([UpdateChannel::Test, UpdateChannel::Development], null);
+try {
+	UpdatePolicy::fromFields($fields(['channel' => 'stable']), $narrow);
 	throw new RuntimeException('A channel the update system does not offer must be refused.');
 } catch (InvalidField $error) {
-	updCheck($error->field === 'fwbranch', 'A narrowed offer (downgrade guard) is enforced.');
+	updCheck($error->field === 'channel' && $error->getMessage() === UpdateSettings::ERROR_CHANNEL, 'A narrowed offer (downgrade guard) is enforced.');
 }
 try {
-	UpdateSettings::replace($doc, str_repeat('0', 64), ['fwbranch' => 'stable', 'disablecheck' => false], $catalog);
+	UpdateSettings::replace($doc, str_repeat('0', 64), $fields(), $catalog);
 	throw new RuntimeException('A stale revision must be refused.');
 } catch (DomainException) {
 }
-$stored = $doc->saveXML();
-updCheck(str_contains($stored, '<pkg_repo_conf_path>devel</pkg_repo_conf_path>'), 'A refused save writes nothing.');
+
+// 4b. Maintenance window and schedule slots (pure functions of the policy and a time).
+$at = static fn(string $time): DateTimeImmutable => new DateTimeImmutable($time, new DateTimeZone('Europe/Copenhagen'));
+$day = new UpdatePolicy(windowStart: '02:00', windowEnd: '05:00');
+updCheck($day->inWindow($at('2026-12-06 02:00')) && $day->inWindow($at('2026-12-06 04:59')) && !$day->inWindow($at('2026-12-06 05:00')) && !$day->inWindow($at('2026-12-06 01:59')),
+	'The window includes its start and excludes its end.');
+$night = new UpdatePolicy(windowStart: '22:00', windowEnd: '02:00');
+updCheck($night->inWindow($at('2026-12-06 23:30')) && $night->inWindow($at('2026-12-06 00:30')) && !$night->inWindow($at('2026-12-06 12:00')) && !$night->inWindow($at('2026-12-06 02:00')),
+	'A window may run over midnight.');
+// 2026-12-06 is a Sunday (w=0), 2026-12-02 a Wednesday.
+$weekly = new UpdatePolicy(UpdateInterval::Weekly, 0, '03:00');
+updCheck($weekly->lastCheckSlot($at('2026-12-06 03:00'))->format('Y-m-d H:i') === '2026-12-06 03:00'
+	&& $weekly->lastCheckSlot($at('2026-12-06 02:59'))->format('Y-m-d H:i') === '2026-11-29 03:00'
+	&& $weekly->lastCheckSlot($at('2026-12-02 12:00'))->format('Y-m-d H:i') === '2026-11-29 03:00'
+	&& $weekly->nextCheckSlot($at('2026-12-02 12:00'))->format('Y-m-d H:i') === '2026-12-06 03:00', 'The weekly slot is the chosen weekday and time.');
+$wednesday = new UpdatePolicy(UpdateInterval::Weekly, 3, '12:00');
+updCheck($wednesday->lastCheckSlot($at('2026-12-02 12:00'))->format('Y-m-d H:i') === '2026-12-02 12:00'
+	&& $wednesday->lastCheckSlot($at('2026-12-02 11:59'))->format('Y-m-d H:i') === '2026-11-25 12:00', 'Day 3 is Wednesday.');
+$daily = new UpdatePolicy(UpdateInterval::Daily, 0, '01:30');
+updCheck($daily->lastCheckSlot($at('2026-12-06 01:29'))->format('Y-m-d H:i') === '2026-12-05 01:30'
+	&& $daily->lastCheckSlot($at('2026-12-06 01:30'))->format('Y-m-d H:i') === '2026-12-06 01:30'
+	&& $daily->nextCheckSlot($at('2026-12-06 08:00'))->format('Y-m-d H:i') === '2026-12-07 01:30', 'The daily slot is the chosen time.');
+$monthly = new UpdatePolicy(UpdateInterval::Monthly, 28, '00:10');
+updCheck($monthly->lastCheckSlot($at('2026-12-10 12:00'))->format('Y-m-d H:i') === '2026-11-28 00:10'
+	&& $monthly->lastCheckSlot($at('2026-12-28 00:10'))->format('Y-m-d H:i') === '2026-12-28 00:10'
+	&& $monthly->lastCheckSlot($at('2026-01-05 00:00'))->format('Y-m-d H:i') === '2025-12-28 00:10'
+	&& $monthly->nextCheckSlot($at('2026-12-30 00:00'))->format('Y-m-d H:i') === '2027-01-28 00:10', 'The monthly slot is the chosen day, over a year change too.');
+$off = new UpdatePolicy(UpdateInterval::Off);
+updCheck($off->lastCheckSlot($at('2026-12-06 03:00')) === null && $off->nextCheckSlot($at('2026-12-06 03:00')) === null && $off->checkDisabled(), 'Off has no slot.');
+updCheck((new UpdatePolicy(behaviour: UpdateBehaviour::Install))->installsAutomatically(false)
+	&& !(new UpdatePolicy(behaviour: UpdateBehaviour::Notify))->installsAutomatically(false)
+	&& (new UpdatePolicy(behaviour: UpdateBehaviour::Notify, securityAuto: true))->installsAutomatically(true)
+	&& !(new UpdatePolicy(behaviour: UpdateBehaviour::Download, securityAuto: true))->installsAutomatically(false), 'Security updates install automatically only with the switch.');
 
 // 5. Version file: plain line only.
 $dir = sys_get_temp_dir() . '/fs20-update-' . bin2hex(random_bytes(8));
@@ -117,8 +209,8 @@ try {
 		updCheck((new UpdateChannelCatalog([], $file))->version() === null, 'A malformed version file reads as unknown.');
 	}
 	updCheck((new UpdateChannelCatalog([], $dir . '/missing'))->version() === null, 'A missing version file reads as unknown.');
-	$model = (new UpdateChannelCatalog(UpdateChannel::cases(), $file))->model($read);
-	updCheck(array_column($model['choices'], 'value') === ['stable', 'testing', 'devel'] && $model['channelLabel'] === 'Testing'
+	$model = (new UpdateChannelCatalog(UpdateChannel::cases(), $file))->model(new UpdateSettings(UpdatePolicy::defaults()->withChannel(UpdateChannel::Test)));
+	updCheck(array_column($model['choices'], 'value') === ['test', 'devel', 'stable'] && $model['channelLabel'] === 'Test'
 		&& $model['warning'] !== null, 'The model lists the channels.');
 
 	// 6. Store, form and page.
@@ -128,19 +220,40 @@ try {
 	$form = UpdateSettingsForm::Save;
 	updCheck($form->permission() === ApiPermission::EditUpdateSettings && $form->path() === '/api/v1/system/update/settings'
 		&& $form->schema()['maxRequestBytes'] === FormInput::limits($form->schema())[0], 'The command is registered under its page.');
-	updCheck($form->schema()['fields']['fwbranch']['choices'] === ['stable', 'testing', 'devel'], 'The schema offers the channel names.');
-	$page = new UpdateSettingsPage(new UpdateChannelCatalog(UpdateChannel::cases(), null));
+	$schema = $form->schema();
+	updCheck($schema['fields']['channel']['choices'] === ['test', 'devel', 'stable'] && $schema['fields']['check_interval']['choices'] === ['off', 'daily', 'weekly', 'monthly']
+		&& $schema['fields']['behaviour']['choices'] === ['notify', 'download', 'install'] && $schema['choiceLabels']['channel']['devel'] === 'Development', 'The schema offers the policy choices.');
+	foreach ($schema['fields'] as $name => $field) {
+		updCheck(is_bool($field['required']), "Field $name declares required explicitly.");
+	}
+	$names = array_keys($schema['fields']);
+	sort($names);
+	$expected = ['revision', ...UpdatePolicy::FIELDS];
+	sort($expected);
+	updCheck($names === $expected, 'The schema carries exactly the policy fields.');
+	updCheck(UpdateSettingsForm::CheckNow->path() === '/api/v1/system/update/settings/check' && UpdateSettingsForm::InstallNow->path() === '/api/v1/system/update/settings/install'
+		&& UpdateSettingsForm::CheckNow->permission() === ApiPermission::EditSystemUpdate && UpdateSettingsForm::InstallNow->schema()['fields'] === []
+		&& is_string(UpdateSettingsForm::InstallNow->schema()['confirmation']) && !isset(UpdateSettingsForm::CheckNow->schema()['confirmation']), 'Check now and Install now are separate commands.');
+	$runner = new FakeRunner(new UpdateStatus(checkedAt: 1790000000, current: '2.0.0-dev.1', offered: '2.0.0-dev.2', security: true, rebootRequired: true));
+	$now = new DateTimeImmutable('2026-12-06 12:00:00', new DateTimeZone('UTC'));
+	$page = new UpdateSettingsPage(new UpdateChannelCatalog(UpdateChannel::cases(), null), $runner, $now);
 	$packet = $page->read($config, $config->document(), UpdateSettingsForm::PATH)->packet();
-	updCheck($packet['status'] === 200 && $packet['body']['data']['fwbranch'] === 'testing' && $packet['body']['data']['disablecheck'] === true
-		&& isset($packet['body']['data']['revision'], $packet['body']['data']['choices']) && $packet['body']['data']['version'] === null, 'The reader serves the settings.');
+	updCheck($packet['status'] === 200 && $packet['body']['data']['check_interval'] === 'weekly' && $packet['body']['data']['channel'] === 'devel'
+		&& isset($packet['body']['data']['revision'], $packet['body']['data']['choices']) && $packet['body']['data']['version'] === null
+		&& $packet['body']['data']['status']['offered'] === '2.0.0-dev.2' && $packet['body']['data']['nextCheck'] === (new DateTimeImmutable('2026-12-13 03:00', new DateTimeZone('UTC')))->getTimestamp(),
+		'The reader serves the settings, the state of the last check and the next check.');
 	updCheck($page->read($config, $config->document(), UpdateSettingsForm::PATH . '/x')->packet()['status'] === 404, 'The reader serves the page path only.');
 	$submit = static function (array $body, ?Closure $authorize = null) use ($config, $form, $catalog): array {
 		$values = FormInput::read(['CONTENT_TYPE' => 'application/json'], $form->schema(), json_encode($body, JSON_THROW_ON_ERROR));
 		return $form->run($config, $values, $authorize ?? static fn() => null, $catalog);
 	};
 	$revision = static fn(): string => UpdateSettings::draft($config->document())['revision'];
-	$result = $submit(['revision' => $revision(), 'fwbranch' => 'stable', 'disablecheck' => false]);
-	updCheck($result['fwbranch'] === 'stable' && UpdateSettings::read($config->document())->channel === UpdateChannel::Stable, 'The command saves through the store.');
+	$body = static fn(array $over = []): array => $over + ['revision' => $revision(), 'check_interval' => 'monthly', 'check_day' => 5, 'check_time' => '04:00', 'behaviour' => 'install',
+		'security_auto' => false, 'channel' => 'stable', 'window_start' => '01:00', 'window_end' => '03:00'];
+	$result = $submit($body());
+	updCheck($result['channel'] === 'stable' && UpdateSettings::read($config->document())->policy->interval === UpdateInterval::Monthly
+		&& str_contains($config->document()->saveXML(), '<hostname>fw</hostname>'), 'The command saves through the store.');
+	$unchanged = $config->document()->saveXML();
 	$reject = static function (callable $run, int $status, ?string $field = null): void {
 		try {
 			$run();
@@ -150,12 +263,31 @@ try {
 		}
 		throw new RuntimeException('Expected a refusal.');
 	};
-	$reject(fn() => $submit(['revision' => $revision(), 'fwbranch' => 'nightly', 'disablecheck' => false]), 422, 'fwbranch');
-	$reject(fn() => $submit(['revision' => str_repeat('0', 64), 'fwbranch' => 'stable', 'disablecheck' => false]), 409);
-	$reject(fn() => $submit(['revision' => $revision(), 'fwbranch' => 'stable']), 422, 'disablecheck');
-	$reject(fn() => $submit(['revision' => $revision(), 'fwbranch' => 'stable', 'disablecheck' => false], static fn() => throw new FormError(403, 'forbidden', 'No.')), 403);
-	$narrowForm = static fn(): array => $form->run($config, ['revision' => $revision(), 'fwbranch' => 'stable', 'disablecheck' => false], static fn() => null, $narrow);
-	$reject($narrowForm, 422, 'fwbranch');
+	$reject(fn() => $submit($body(['channel' => 'nightly'])), 422, 'channel');
+	$reject(fn() => $submit($body(['revision' => str_repeat('0', 64)])), 409);
+	$reject(fn() => $submit(array_diff_key($body(), ['security_auto' => 1])), 422, 'security_auto');
+	$reject(fn() => $submit($body(['window_end' => '25:00'])), 422, 'window_end');
+	$reject(fn() => $submit($body(['window_start' => '01:00', 'window_end' => '01:00'])), 422, 'window_end');
+	$reject(fn() => $submit($body(['check_interval' => 'weekly', 'check_day' => 8])), 422, 'check_day');
+	$reject(fn() => $submit($body(['surprise' => 1])), 422);
+	$reject(fn() => $submit($body(), static fn() => throw new FormError(403, 'forbidden', 'No.')), 403);
+	$narrowForm = static fn(): array => $form->run($config, $body(['channel' => 'stable']), static fn() => null, $narrow);
+	$reject($narrowForm, 422, 'channel');
+	updCheck($config->document()->saveXML() === $unchanged, 'Refused saves write nothing.');
+
+	// Check now and Install now: the grant is checked first, then the updater runs.
+	$ran = new FakeRunner(new UpdateStatus(offered: '2.0.0-dev.2'));
+	$answer = UpdateSettingsForm::CheckNow->execute($config, [], static fn() => null, $ran);
+	updCheck($ran->calls === ['check'] && $answer['status']['offered'] === '2.0.0-dev.2', 'Check now calls the updater and returns its state.');
+	UpdateSettingsForm::InstallNow->execute($config, [], static fn() => null, $ran);
+	updCheck($ran->calls === ['check', 'apply'], 'Install now applies the offered release.');
+	$denied = new FakeRunner(new UpdateStatus());
+	$reject(fn() => UpdateSettingsForm::CheckNow->execute($config, [], static fn() => throw new FormError(403, 'forbidden', 'No.'), $denied), 403);
+	updCheck($denied->calls === [], 'The updater is not called without the grant.');
+	$refused = new FakeRunner(new UpdateStatus(), new DomainException('This system cannot roll the update back.'));
+	$reject(fn() => UpdateSettingsForm::InstallNow->execute($config, [], static fn() => null, $refused), 409);
+	$failed = new FakeRunner(new UpdateStatus(), new RuntimeException('The update failed.'));
+	$reject(fn() => UpdateSettingsForm::CheckNow->execute($config, [], static fn() => null, $failed), 503);
 
 	// 7. Grants and routes.
 	$grant = 'page-system-update-settings';
@@ -199,11 +331,13 @@ try {
 		$denied = $call('GET', '/api/v1/system/update/settings', 'plain');
 		updCheck($denied['status'] === 403 && !isset($denied['body']['data']), 'A key without the grant answers 403 and no data.');
 		$list = $call('GET', '/api/v1/system/update/settings', 'reader');
-		updCheck($list['status'] === 200 && isset($list['body']['data']['fwbranch'], $list['body']['data']['choices']), 'The grant reads the settings.');
+		updCheck($list['status'] === 200 && isset($list['body']['data']['check_interval'], $list['body']['data']['choices'], $list['body']['data']['status']), 'The grant reads the settings.');
 		updCheck($call('GET', '/api/v1/system/update/settings?x=1', 'reader')['status'] === 400, 'The read refuses a query.');
 		$put = $call('PUT', $form->path(), 'plain', ['HTTP_X_FREESENSE_COMMAND' => $form->value, 'HTTP_ORIGIN' => 'http://127.0.0.1', 'CONTENT_TYPE' => 'application/json']);
 		updCheck($put['status'] === 403 && !isset($put['body']['data']), 'The save answers 403 without the grant.');
-		updCheck(isset(ManagementRouter::systemCommands()['saveUpdateSettings']), 'The command is registered with the router.');
+		foreach (['saveUpdateSettings', 'checkUpdateNow', 'installUpdateNow'] as $command) {
+			updCheck(isset(ManagementRouter::systemCommands()[$command]), "The command $command is registered with the router.");
+		}
 	} finally {
 		foreach (glob($routeDir . '/{,.}*', GLOB_BRACE) ?: [] as $file) {
 			is_file($file) && unlink($file);

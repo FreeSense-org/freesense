@@ -1,0 +1,31 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+/* The automatic part of the update policy: cron runs `cron` every few minutes; `run` is the same decision, for a console test. */
+
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\System\Update\UpdateRunnerFactory;
+use FreeSense\System\Update\UpdatePolicy;
+use FreeSense\System\Update\UpdateScheduler;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+
+$action = $argv[1] ?? '';
+if ($argc !== 2 || !in_array($action, ['cron', 'run'], true)) {
+	fwrite(STDERR, "Usage: freesense-update-check cron|run\n");
+	exit(64);
+}
+try {
+	$directory = getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense';
+	$store = new ConfigurationStore($directory);
+	$policy = UpdatePolicy::read($store->document());
+	$outcome = UpdateScheduler::runStandard(UpdateRunnerFactory::standard($store), $policy);
+	if ($action === 'run') {
+		echo $outcome, "\n";
+	}
+	exit(in_array($outcome, [UpdateScheduler::CHECK_FAILED, UpdateScheduler::INSTALL_FAILED], true) ? 1 : 0);
+} catch (Throwable $error) {
+	fwrite(STDERR, 'Update check failed: ' . $error->getMessage() . "\n");
+	exit(1);
+}

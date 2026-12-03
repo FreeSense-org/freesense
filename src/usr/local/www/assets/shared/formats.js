@@ -321,6 +321,7 @@ export function validFormat(text, format) {
 		const linkLocal = bytes[0] === 0xfe && (bytes[1] & 0xc0) === 0x80;
 		return bytes.some(byte => byte !== 0) && bytes[0] !== 0xff && !mapped && !linkLocal;
 	}
+	if (format === 'clockTime') return typeof text === 'string' && /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(text);
 	if (format === 'filename') return typeof text === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(text) && !/[\r\n]/.test(text);
 	if (format === 'mac') return text.length === 17 && /^(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/.test(text);
 	if (format === 'dhcpMac') {

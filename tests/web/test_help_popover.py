@@ -20,10 +20,10 @@ class HelpPopoverBrowserTests(AdvancedBrowserCase):
     name = "help-popover"
 
     def setUp(self):
-        self.server.state = {"counter": 1, "channel": "stable", "disablecheck": False}
+        self.server.state = {"counter": 1}
         super().setUp()
         self.sign_in(PAGE)
-        expect(self.page.get_by_label("Branch", exact=True)).to_be_visible()
+        expect(self.page.get_by_label("Check for updates", exact=True)).to_be_visible()
 
     def mount(self, text):
         self.page.evaluate("""async text => { const ui = await import('/assets/shared/ui.js');
@@ -64,7 +64,7 @@ class HelpPopoverBrowserTests(AdvancedBrowserCase):
     def test_reduced_motion_turns_every_transition_off(self):
         self.page.emulate_media(reduced_motion="reduce")
         self.sign_in(PAGE)
-        expect(self.page.get_by_label("Branch", exact=True)).to_be_visible()
+        expect(self.page.get_by_label("Check for updates", exact=True)).to_be_visible()
         values = self.page.evaluate("""() => { const css = getComputedStyle(document.documentElement);
             return [css.getPropertyValue('--fs-t-fast').trim(), css.getPropertyValue('--fs-t').trim(), css.getPropertyValue('--fs-t-slow').trim(),
                     getComputedStyle(document.querySelector('#content > *')).animationName]; }""")
@@ -94,6 +94,7 @@ class HelpPopoverBrowserTests(AdvancedBrowserCase):
                 self.page.emulate_media(color_scheme=scheme)
                 self.page.set_viewport_size({"width": width, "height": height})
                 self.sign_in(PAGE)
+                self.page.get_by_label("Time", exact=True).fill(f"{self.server.state['counter'] % 20:02d}:00")
                 self.page.get_by_role("button", name="Save", exact=True).click()
                 expect(self.page.locator(".fs-toast")).to_be_visible()
                 box = self.page.locator(".fs-toast").bounding_box()
@@ -104,7 +105,7 @@ class HelpPopoverBrowserTests(AdvancedBrowserCase):
         self.page.add_init_script("""window.__cls = 0; new PerformanceObserver(list => { for (const e of list.getEntries()) if (!e.hadRecentInput) window.__cls += e.value; })
             .observe({type: 'layout-shift', buffered: true});""")
         self.sign_in(PAGE)
-        expect(self.page.get_by_label("Branch", exact=True)).to_be_visible()
+        expect(self.page.get_by_label("Check for updates", exact=True)).to_be_visible()
         expect(self.page.locator("#content[data-loading]")).to_have_count(0)
         self.page.wait_for_timeout(600)
         self.assertLess(self.page.evaluate("window.__cls"), 0.1)

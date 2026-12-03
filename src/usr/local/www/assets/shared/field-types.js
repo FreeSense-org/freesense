@@ -13,10 +13,11 @@ export const invalidMessage = 'Enter a value in the specified network format.';
 // render(spec, value, ctx): returns {inputs: [HTMLElement, ...], composite: boolean, ...state}. inputs[0] carries the label.
 //   A non-composite widget is one control that the form submits by name like any plain input.
 //   A composite widget joins several controls; settingsForm reads it through read(widget).
+// invalid: the message shown for an invalid value, when it is not the network-format one (translated by the caller's catalogue).
 // read(widget): the combined value. validate(widget): optional, true/false for the current value (empty counts as valid).
-export function registerFieldType(name, {matches, render, read, validate}) {
+export function registerFieldType(name, {matches, render, read, validate, invalid}) {
 	if (types.has(name)) throw new Error('Field type already registered: ' + name);
-	types.set(name, {name, matches, render, read, validate});
+	types.set(name, {name, matches, render, read, validate, invalid});
 }
 
 export function fieldType(spec) {
@@ -40,7 +41,7 @@ export function buildField(type, spec, value, ctx) {
 			const ok = type.validate(widget);
 			if (typing && !ok) return;
 			for (const input of widget.inputs) markInvalid(input, !ok);
-			ctx.report?.(ok ? '' : invalidMessage);
+			ctx.report?.(ok ? '' : type.invalid ? translated(type.invalid) : invalidMessage);
 		};
 		for (const input of widget.inputs) {
 			input.addEventListener('input', () => check(true));
@@ -64,7 +65,7 @@ const cidrFamily = {ipCidr: 'either', ipNetwork: 'either', ipv4Cidr: 'v4', ipv4N
 const formatText = widget => widget.inputs[0].value.trim();
 const formatValid = widget => formatText(widget) === '' || validFormat(formatText(widget), widget.format);
 
-function simple(name, formats, make) {
+function simple(name, formats, make, invalid) {
 	registerFieldType(name, {
 		matches: spec => formats.includes(spec.format),
 		render(spec, value) {
@@ -73,7 +74,8 @@ function simple(name, formats, make) {
 			return {inputs: [input], composite: false, format: spec.format};
 		},
 		read: widget => widget.inputs[0].value,
-		validate: formatValid
+		validate: formatValid,
+		invalid
 	});
 }
 
@@ -83,6 +85,7 @@ simple('ip', Object.keys(family), spec => text(spec, {
 	placeholder: {v4: '192.0.2.1', v6: '2001:db8::1', either: ''}[family[spec.format]]
 }));
 simple('mac', ['mac', 'dhcpMac'], spec => text(spec, {maxLength: 17, placeholder: '00:00:00:00:00:00'}));
+simple('clockTime', ['clockTime'], spec => text(spec, {maxLength: 5, inputMode: 'numeric', placeholder: 'HH:MM'}), 'Enter a time as HH:MM, for example 03:00.');
 simple('hostname', ['hostname', 'dnsDomain', 'dnsLabel'], spec => text(spec, {maxLength: spec.format === 'dnsLabel' ? 63 : 253}));
 
 // A port number, chosen only by spec.widget = 'port' on an integer field.

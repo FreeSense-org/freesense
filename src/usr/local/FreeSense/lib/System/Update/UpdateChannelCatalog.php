@@ -4,8 +4,8 @@ declare(strict_types=1);
 namespace FreeSense\System\Update;
 
 /**
- * The channels the update system offers on this machine and the version it runs. The update capability narrows the offer
- * (a channel that would downgrade the running system is not offered); until then every channel is offered.
+ * The channels the update system offers on this machine and the version it runs. The `test` channel is offered on Development
+ * builds only. The update capability can narrow the offer further (a channel that would downgrade the running system).
  */
 final readonly class UpdateChannelCatalog {
 	public const string VERSION_FILE = '/etc/version';
@@ -15,7 +15,13 @@ final readonly class UpdateChannelCatalog {
 	public function __construct(private array $offered, private ?string $versionFile = self::VERSION_FILE) {}
 
 	public static function standard(): self {
-		return new self(UpdateChannel::cases());
+		return self::forBuild((new self([]))->version());
+	}
+
+	/** Every channel on a Development build; `test` is left out of any other build. */
+	public static function forBuild(?string $version, ?string $versionFile = self::VERSION_FILE): self {
+		return new self(array_values(array_filter(UpdateChannel::cases(),
+			static fn(UpdateChannel $channel): bool => $channel !== UpdateChannel::Test || UpdateChannel::developmentBuild($version))), $versionFile);
 	}
 
 	public function offers(UpdateChannel $channel): bool {
@@ -42,7 +48,8 @@ final readonly class UpdateChannelCatalog {
 
 	/** @return array<string,mixed> the read model: what this system runs and what it can follow */
 	public function model(UpdateSettings $settings): array {
-		return ['choices' => $this->choices(), 'version' => $this->version(), 'channelLabel' => $settings->channel->label(),
-			'warning' => $settings->channel->warning()];
+		return ['choices' => $this->choices(), 'version' => $this->version(), 'channelLabel' => $settings->policy->channel->label(),
+			'warning' => $settings->policy->channel->warning(),
+			'warnings' => array_filter(array_column(array_map(static fn(UpdateChannel $c): array => [$c->value, $c->warning()], $this->offered), 1, 0))];
 	}
 }

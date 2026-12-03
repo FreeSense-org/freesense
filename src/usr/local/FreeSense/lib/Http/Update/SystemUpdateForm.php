@@ -12,12 +12,11 @@ use FreeSense\Auth\ApiPermission;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\System\BootEnvironments\BootEnvironmentSettings;
 use FreeSense\System\Update\SystemUpdate;
-use FreeSense\System\Update\UfsConfirmationRequired;
 use FreeSense\System\Update\UpdateSettings;
 use FreeSense\Validation\InvalidField;
 use RuntimeException;
 
-/** System > Update > System Update writes: check for updates (fetch the catalogues), run the update, restart. Each runs after the grant is rechecked. */
+/** System > Update > System Update writes: check for updates (read the signed channel and release), install the offered release into a new boot environment, restart. Each runs after the grant is rechecked. */
 enum SystemUpdateForm: string implements SystemCommand {
 	case Check = 'checkSystemUpdate';
 	case Start = 'startSystemUpdate';
@@ -37,11 +36,7 @@ enum SystemUpdateForm: string implements SystemCommand {
 	}
 
 	public function schema(?DOMDocument $document = null): array {
-		$fields = match ($this) {
-			self::Check, self::Reboot => [],
-			self::Start => ['confirmUfs' => ['type' => 'boolean', 'required' => true, 'label' => 'I understand that this system cannot roll the update back.']],
-		};
-		$schema = ['encoding' => 'json', 'method' => 'PUT', 'path' => $this->path(), 'fields' => $fields];
+		$schema = ['encoding' => 'json', 'method' => 'PUT', 'path' => $this->path(), 'fields' => []];
 		if ($this === self::Reboot) {
 			$schema['confirmation'] = 'Restart the appliance now? Connections are dropped until it is back.';
 		}
@@ -59,15 +54,13 @@ enum SystemUpdateForm: string implements SystemCommand {
 			});
 			return match ($this) {
 				self::Check => ['message' => 'Checking for updates.', 'job' => $update->check($settings)],
-				self::Start => ['message' => 'The update started.'] + $update->start($settings, $values['confirmUfs'], $environments),
+				self::Start => ['message' => 'The update started.'] + $update->start($settings, $environments),
 				self::Reboot => $this->restart($update),
 			};
 		} catch (FormError $error) {
 			throw $error;
 		} catch (InvalidField $error) {
 			throw FormError::validation($error, $this->schema()['fields'], 'Check the highlighted fields.');
-		} catch (UfsConfirmationRequired $error) {
-			throw new FormError(409, 'ufs_confirmation_required', $error->getMessage());
 		} catch (DomainException $error) {
 			throw new FormError(409, 'update_refused', $error->getMessage());
 		} catch (RuntimeException $error) {

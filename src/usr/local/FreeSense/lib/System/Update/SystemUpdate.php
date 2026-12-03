@@ -5,58 +5,35 @@ namespace FreeSense\System\Update;
 
 use Closure;
 use DomainException;
-use FreeSense\System\BootEnvironments\AutomaticEnvironments;
 use FreeSense\System\BootEnvironments\BootEnvironmentService;
 use FreeSense\System\BootEnvironments\BootEnvironmentSettings;
 use FreeSense\System\CommandOutput;
-use FreeSense\System\Packages\PackageCatalog;
 use FreeSense\System\Packages\PackageJob;
-use FreeSense\System\Packages\PackagePlan;
-use FreeSense\System\Packages\SystemRepositories;
 use RuntimeException;
 
 /**
- * System > Update > System Update: check the signed FreeSense repositories, show what an update would change and run it as the one
- * background package job (`PackageJob`, shared with the Package Manager so the two never run together). Only the FreeSense system
- * repositories are used (pkg verifies their signature from the configuration the system writes for them); custom repositories are
- * invisible to it. On ZFS with automatic boot environments on (System > Boot Environments > Settings, the default) the update is
- * installed into a fresh clone (`AutomaticEnvironments`, `freesense-be update`) that is used for the next boot only and must pass the
- * first-boot health check, as 1.2 did; the running system is not changed. On UFS, or with automatic boot environments off, the
- * running system is updated in place after the caller confirms that it cannot be rolled back. An update never downgrades.
- * Reading never touches the network: the catalogues on disk are read; fetching them is the separate "check" job.
+ * System > Update > System Update and the console update screen: the read model of the last check (from the state file the release
+ * updater keeps, no network) and the two background jobs, "check" and "install" (`freesense-update check|apply <channel>` run as the one
+ * package job, shared with the Package Manager so the two never run together). The channel comes from the update policy. Installing
+ * needs boot environments (ZFS) and the Boot Environments setting that creates them; the refusal for a system without them is
+ * `ReleaseUpdate::UFS_REFUSAL`. The check never changes the running system; install stages a new boot environment for the next boot
+ * only, and the restart is a separate action.
  */
 final readonly class SystemUpdate {
+	/** The System package: the updater's own package (its version is the device's updater version). */
 	public const string PACKAGE = 'FreeSense-system';
-	public const string STATE_DIRECTORY = '/var/run/freesense/update';
-	public const string DATABASE_DIRECTORY = '/var/db/pkg';
+	public const string TOOL = '/usr/local/sbin/freesense-update';
 	public const string SHUTDOWN = '/sbin/shutdown';
-	public const string BE_TOOL = '/usr/local/sbin/freesense-be';
 	public const string OPERATION_CHECK = 'system-check';
 	public const string OPERATION_UPDATE = 'system-update';
-	/** Annotation tags a repository may attach to FreeSense-system to carry its "what is new" text. */
-	public const array NOTE_TAGS = ['release-notes', 'changelog'];
-	private const string REBOOT_PATTERN = '/\AFreeBSD-(?:kernel|set-|base)/';
-	private const int MAX_NOTE_BYTES = 8192;
+	public const string NOT_OFFERED = 'No release is offered. Check for updates first.';
 
 	/** @param Closure(list<string>,int,?array<string,string>):CommandOutput $command */
-	public function __construct(private Closure $command, private PackageCatalog $catalog, private PackageJob $job, private SystemRepositories $repositories,
-		private BootEnvironmentService $bootEnvironments, private UpdateChannelCatalog $channels, private string $stateDirectory = self::STATE_DIRECTORY,
-		private string $databaseDirectory = self::DATABASE_DIRECTORY, private ?Closure $clock = null, private ?AutomaticEnvironments $automatic = null) {}
+	public function __construct(private Closure $command, private PackageJob $job, private UpdateState $state, private BootEnvironmentService $bootEnvironments,
+		private UpdateChannelCatalog $channels) {}
 
 	public static function standard(): self {
-		return new self(CommandOutput::read(...), PackageCatalog::standard(), PackageJob::standard(), new SystemRepositories(), BootEnvironmentService::standard(),
-			UpdateChannelCatalog::standard(), automatic: AutomaticEnvironments::standard());
-	}
-
-	/**
-	 * Why there is nothing to update from. No System repository address is published for Development builds yet (the build
-	 * publishes installer images and an Optional snapshot only), so that channel says so instead of calling it a
-	 * configuration fault.
-	 */
-	private static function noRepository(?UpdateChannel $channel): string {
-		return $channel === UpdateChannel::Development
-			? 'The FreeSense System repository for Development builds is not published yet. Install a newer image to update.'
-			: 'No FreeSense system repository is configured.';
+		return new self(CommandOutput::read(...), PackageJob::standard(), new UpdateState(), BootEnvironmentService::standard(), UpdateChannelCatalog::standard());
 	}
 
 	public function job(): PackageJob {
@@ -64,153 +41,127 @@ final readonly class SystemUpdate {
 	}
 
 	/**
-	 * The read model of the page.
+	 * The read model of the page and the console.
 	 * @return array<string,mixed>
 	 */
 	public function state(UpdateSettings $settings): array {
-		$status = $this->job->status();
-		$required = $this->resolve($status);
-		$repositories = $this->repositories->updateSources();
-		$installed = $this->installedVersion();
-		$available = $repositories === [] ? null : $this->availableVersion($repositories);
-		$data = ['channel' => $settings->channel->value, 'channelLabel' => $settings->channel->label(), 'channelOffered' => $this->channels->offers($settings->channel),
-			'checkDisabled' => $settings->checkDisabled, 'repositories' => $repositories, 'installedVersion' => $installed ?? $this->channels->version(),
-			'availableVersion' => $available, 'checkedAt' => $this->checkedAt(), 'zfs' => $this->bootEnvironments->environments() !== null,
-			'rebootRequired' => $required, 'status' => $status, 'plan' => null, 'notes' => [], 'downgrade' => false, 'rebootAfter' => false, 'reasons' => [], 'upToDate' => false];
-		if ($repositories === []) {
-			$data['reasons'][] = self::noRepository($settings->channel);
-			return $data;
-		}
-		if (!$data['channelOffered']) {
-			$data['reasons'][] = UpdateSettings::ERROR_CHANNEL;
-		}
-		try {
-			$plan = $this->plan();
-		} catch (RuntimeException $error) {
-			$data['reasons'][] = $error->getMessage();
-			return $data;
-		}
-		$data['plan'] = $plan['plan']->toArray();
-		$data['downgrade'] = $plan['downgrade'] || ($installed !== null && $available !== null && self::compare($available, $installed) < 0);
-		$data['rebootAfter'] = $plan['reboot'];
-		$changes = $plan['plan']->new !== [] || $plan['plan']->changed !== [] || $plan['plan']->removed !== [];
-		$data['upToDate'] = !$changes && !$data['downgrade'];
-		if ($changes) {
-			$data['notes'] = $this->notes($repositories);
-		}
-		if ($data['downgrade']) {
-			$data['reasons'][] = 'The repository offers an older version than the installed one. FreeSense never downgrades.';
-		}
-		if (in_array(self::PACKAGE, $plan['plan']->removed, true)) {
-			$data['reasons'][] = 'The update would remove the FreeSense system package.';
-		}
+		$channel = $settings->policy->channel;
+		$stored = $this->state->read();
+		$check = is_array($stored['last_check']) ? $stored['last_check'] : [];
+		$offered = is_array($check['offered'] ?? null) ? $check['offered'] : null;
+		$refusals = array_values(array_filter(is_array($check['refusals'] ?? null) ? $check['refusals'] : [], is_string(...)));
+		$error = is_string($check['error'] ?? null) ? $check['error'] : null;
+		$trial = is_array($stored['trial']) ? $stored['trial'] : null;
+		$failure = is_array($stored['last_failure']) ? $stored['last_failure'] : null;
+		$zfs = $this->bootEnvironments->environments() !== null;
+		$upToDate = ($check['up_to_date'] ?? false) === true;
+		$reasons = [...$refusals, ...($error === null ? [] : [$error])];
+		$data = ['channel' => $channel->value, 'channelLabel' => $channel->label(), 'channelOffered' => $this->channels->offers($channel),
+			'checkDisabled' => $settings->policy->checkDisabled(), 'installedVersion' => $this->channels->version(),
+			'availableVersion' => $offered === null ? null : (string)$offered['id'], 'checkedAt' => is_int($check['at'] ?? null) ? $check['at'] : null,
+			'zfs' => $zfs, 'rebootRequired' => $trial !== null, 'status' => $this->job->status(), 'reasons' => $reasons, 'upToDate' => $upToDate,
+			'notes' => $offered === null || $upToDate ? [] : array_values(array_filter($offered['changes'] ?? [], is_string(...))),
+			'security' => $offered !== null && ($offered['security'] ?? false) === true, 'rebootAfter' => $offered !== null && ($offered['reboot_required'] ?? false) === true,
+			'rollback' => ($check['rollback'] ?? false) === true, 'updaterTooOld' => ($check['updater_too_old'] ?? false) === true,
+			'release' => $offered === null ? null : ['id' => (string)$offered['id'], 'layers' => array_map(static fn(string $name, mixed $digest): array =>
+				['name' => $name, 'digest' => is_string($digest) ? $digest : ''], array_keys($offered['layers'] ?? []), array_values($offered['layers'] ?? []))],
+			'trial' => $trial === null ? null : ['release' => (string)($trial['release'] ?? ''), 'bootEnvironment' => (string)($trial['boot_environment'] ?? '')],
+			'failure' => $failure === null ? null : ['at' => (int)($failure['at'] ?? 0), 'release' => (string)($failure['release'] ?? ''), 'reason' => (string)($failure['reason'] ?? '')],
+			'installable' => false];
+		$data['installable'] = $offered !== null && !$upToDate && $reasons === [] && $trial === null && $zfs;
 		return $data;
 	}
 
 	/**
-	 * The dashboard notice: null when the check is disabled, otherwise whether the catalogues on disk hold a newer system.
+	 * The dashboard notice: null when the check is disabled, otherwise whether the last check found a release to install.
 	 * @return array{available:bool,version:?string}|null
 	 */
 	public function dashboardNotice(UpdateSettings $settings): ?array {
-		if ($settings->checkDisabled) {
+		if ($settings->policy->checkDisabled()) {
 			return null;
 		}
 		$versions = $this->catalogVersions();
-		return ['available' => $versions['installed'] !== null && $versions['offered'] !== null
-			&& self::compare($versions['offered'], $versions['installed']) > 0, 'version' => $versions['offered']];
+		return ['available' => $versions['offered'] !== null && $versions['offered'] !== $versions['installed'], 'version' => $versions['offered']];
 	}
 
-	/** Read installed and signed repository catalogue versions without refreshing a repository. */
+	/** The running build and the release the last check offered (null when it found none or refused it). @return array{installed:?string,offered:?string} */
 	public function catalogVersions(): array {
-		$repositories = $this->repositories->updateSources();
-		return ['installed'=>$this->installedVersion(), 'offered'=>$repositories === [] ? null : $this->availableVersion($repositories)];
+		$check = $this->state->read()['last_check'];
+		$offered = is_array($check) && is_array($check['offered'] ?? null) && ($check['refusals'] ?? []) === [] && ($check['up_to_date'] ?? false) !== true
+			? (string)$check['offered']['id'] : null;
+		return ['installed' => $this->channels->version(), 'offered' => $offered];
 	}
 
-	/** Read-only snapshot of the installed catalogue's transaction and local recovery settings. */
+	/** What an install would do, as the fleet inventory reports it: the layers that change, whether the system can roll back, whether it restarts. */
 	public function planSummary(UpdateSettings $settings, BootEnvironmentSettings $recovery): ?array {
-		if ($settings->checkDisabled || $this->repositories->updateSources() === []) return null;
-		$transaction = $this->plan();
-		$plan = $transaction['plan'];
-		$clone = $recovery->enabled && $this->bootEnvironments->environments() !== null;
-		return [
-			'install'=>count($plan->new), 'change'=>count($plan->changed), 'remove'=>count($plan->removed),
-			'downgrade'=>$transaction['downgrade'], 'removesSystem'=>in_array(self::PACKAGE,$plan->removed,true),
-			'channelOffered'=>$this->channels->offers($settings->channel), 'bootEnvironment'=>$clone,
-			'automaticRollback'=>$clone && $recovery->automaticRollback,
-			'reboot'=>($clone && ($plan->new !== [] || $plan->changed !== [] || $plan->removed !== [])) || $transaction['reboot']
-		];
+		if ($settings->policy->checkDisabled()) {
+			return null;
+		}
+		$state = $this->state($settings);
+		if ($state['release'] === null) {
+			return null;
+		}
+		$zfs = $state['zfs'];
+		$layers = $state['upToDate'] ? 0 : count($state['release']['layers']);
+		return ['install' => 0, 'change' => $layers, 'remove' => 0, 'downgrade' => $state['rollback'], 'removesSystem' => false,
+			'channelOffered' => $state['channelOffered'], 'bootEnvironment' => $zfs && $recovery->enabled, 'automaticRollback' => $zfs && $recovery->enabled && $recovery->automaticRollback,
+			'reboot' => $layers > 0];
 	}
 
 	/**
-	 * Fetch the catalogues of the system repositories (the check). Runs as the background job.
+	 * Start the check (the background job). Reading and verifying the channel is the job's work; the page polls its state.
 	 * @return string the job id
 	 * @throws DomainException|RuntimeException
 	 */
-	public function check(?UpdateSettings $settings = null): string {
-		if ($this->repositories->updateSources() === []) {
-			throw new DomainException(self::noRepository($settings?->channel));
-		}
-		return $this->job->start($this->catalog->argv(['update', '-f'], false), ['operation' => self::OPERATION_CHECK, 'package' => '', 'repository' => '']);
+	public function check(UpdateSettings $settings): string {
+		return $this->job->start([self::TOOL, 'check', $settings->policy->channel->value], ['operation' => self::OPERATION_CHECK, 'package' => '', 'repository' => '']);
 	}
 
 	/**
-	 * Create the boot environment (ZFS) or take the UFS confirmation, then start the update job.
+	 * Start installing the release the last check offered into a new boot environment (the background job).
 	 * @return array{job:string,bootEnvironment:?string}
-	 * @throws UfsConfirmationRequired|DomainException|RuntimeException
+	 * @throws DomainException|RuntimeException
 	 */
-	public function start(UpdateSettings $settings, bool $confirmUfs, BootEnvironmentSettings $environments = new BootEnvironmentSettings()): array {
-		if (!$this->channels->offers($settings->channel)) {
+	public function start(UpdateSettings $settings, BootEnvironmentSettings $environments): array {
+		$channel = $settings->policy->channel;
+		if (!$this->channels->offers($channel)) {
 			throw new DomainException(UpdateSettings::ERROR_CHANNEL);
 		}
 		if ($this->job->status()['state'] === 'running') {
 			throw new DomainException('Another package operation is still running.');
 		}
-		$repositories = $this->repositories->updateSources();
-		if ($repositories === []) {
-			throw new DomainException(self::noRepository($settings->channel));
+		$state = $this->state($settings);
+		match (true) {
+			$state['release'] === null || $state['upToDate'] || $state['reasons'] !== [] => throw new DomainException($state['reasons'][0] ?? self::NOT_OFFERED),
+			$state['trial'] !== null => throw new DomainException(ReleaseUpdate::WAITING),
+			!$state['zfs'] => throw new DomainException(ReleaseUpdate::UFS_REFUSAL),
+			!$environments->enabled => throw new DomainException(ReleaseUpdate::BOOT_ENVIRONMENTS_OFF),
+			default => null,
+		};
+		$id = $this->job->start([self::TOOL, 'apply', $channel->value], ['operation' => self::OPERATION_UPDATE, 'package' => '', 'repository' => '', 'reboot' => true,
+			'bootEnvironment' => null]);
+		return ['job' => $id, 'bootEnvironment' => null];
+	}
+
+	/**
+	 * Start the recovery install of a release from a manifest file beside its repositories (console recovery, background job). A system
+	 * without boot environments needs the explicit confirmation, because nothing can roll it back.
+	 * @return string the job id
+	 * @throws UfsConfirmationRequired|DomainException|RuntimeException
+	 */
+	public function recover(string $manifest, bool $withoutRollback): string {
+		if (preg_match('#\A/[A-Za-z0-9/._-]{1,200}\z#', $manifest) !== 1 || str_contains($manifest, '..')) {
+			throw new DomainException('Enter the manifest as an absolute path of plain characters.');
 		}
-		$plan = $this->plan();
-		$installed = $this->installedVersion();
-		$available = $this->availableVersion($repositories);
-		if ($plan['downgrade'] || ($installed !== null && $available !== null && self::compare($available, $installed) < 0)) {
-			throw new DomainException('The update would downgrade installed packages. FreeSense never downgrades.');
+		if (!is_file($manifest) || !is_file($manifest . '.sig')) {
+			throw new DomainException('The manifest file and its .sig file must exist.');
 		}
-		if ($plan['plan']->new === [] && $plan['plan']->changed === []) {
-			throw new DomainException('The system is up to date. Check for updates first.');
+		$zfs = $this->bootEnvironments->environments() !== null;
+		if (!$zfs && !$withoutRollback) {
+			throw new UfsConfirmationRequired(ReleaseUpdate::UFS_CONFIRM);
 		}
-		if (in_array(self::PACKAGE, $plan['plan']->removed, true)) {
-			throw new DomainException('The update would remove the FreeSense system package.');
-		}
-		$existing = $this->bootEnvironments->environments();
-		if ($existing === null || !$environments->enabled) {
-			if (!$confirmUfs) {
-				throw new UfsConfirmationRequired($existing === null
-					? 'This system has no boot environments (UFS). A failed update cannot be rolled back. Confirm to continue.'
-					: 'Automatic boot environments are turned off. A failed update cannot be rolled back. Confirm to continue.');
-			}
-			$id = $this->job->start($this->catalog->argv(['upgrade', '-y', '-U'], false),
-				['operation' => self::OPERATION_UPDATE, 'package' => '', 'repository' => '', 'reboot' => $plan['reboot'], 'bootEnvironment' => null]);
-			$this->remember($id, $plan['reboot']);
-			return ['job' => $id, 'bootEnvironment' => null];
-		}
-		$automatic = $this->automatic ?? new AutomaticEnvironments($this->bootEnvironments,
-			new \FreeSense\System\BootEnvironments\BootEnvironmentProperties($this->command), fn(): int => $this->now());
-		$prepared = $automatic->prepare($environments);
-		$environment = $prepared['name'];
-		try {
-			$id = $this->job->start([self::BE_TOOL, 'update', $environment],
-				['operation' => self::OPERATION_UPDATE, 'package' => '', 'repository' => '', 'reboot' => true, 'bootEnvironment' => $environment]);
-		} catch (\Throwable $error) {
-			try {
-				$this->bootEnvironments->destroy($environment);
-			} catch (\Throwable) {
-				// The job did not start; a left-over clone is visible on the Boot Environments page.
-			}
-			throw $error;
-		}
-		$plan['reboot'] = true;
-		$this->remember($id, $plan['reboot']);
-		return ['job' => $id, 'bootEnvironment' => $environment];
+		return $this->job->start([self::TOOL, 'recover', $manifest, ...($zfs ? [] : ['--no-rollback'])],
+			['operation' => self::OPERATION_UPDATE, 'package' => '', 'repository' => '', 'reboot' => true, 'bootEnvironment' => null]);
 	}
 
 	/**
@@ -227,98 +178,6 @@ final readonly class SystemUpdate {
 		}
 	}
 
-	/** @return array{plan:PackagePlan,downgrade:bool,reboot:bool} */
-	private function plan(): array {
-		$result = $this->catalog->plan(['upgrade', '-n', '-U'], false);
-		$plan = $result['plan'];
-		if ($result['exitCode'] !== 0 && $plan->new === [] && $plan->changed === [] && $plan->removed === []) {
-			throw new RuntimeException('pkg could not work out the update plan. Check for updates and try again.');
-		}
-		$downgrade = false;
-		foreach ($plan->changed as $change) {
-			if (preg_match('/\A(\S+)\s*->\s*(\S+)\z/', $change['detail'], $found) === 1 && self::compare($found[2], $found[1]) < 0) {
-				$downgrade = true;
-			}
-		}
-		$names = [...array_column($plan->new, 'name'), ...array_column($plan->changed, 'name')];
-		return ['plan' => $plan, 'downgrade' => $downgrade,
-			'reboot' => array_filter($names, static fn(string $name): bool => preg_match(self::REBOOT_PATTERN, $name) === 1) !== []];
-	}
-
-	private function installedVersion(): ?string {
-		try {
-			$output = ($this->command)($this->catalog->argv(['query', '%v', self::PACKAGE], false), 4096, PackageCatalog::ENVIRONMENT);
-		} catch (RuntimeException) {
-			return null;
-		}
-		$line = trim($output->stdout);
-		return $output->exitCode === 0 && self::versionValid($line) ? $line : null;
-	}
-
-	/**
-	 * The highest version any system repository offers.
-	 * @param list<string> $repositories
-	 */
-	private function availableVersion(array $repositories): ?string {
-		$best = null;
-		foreach ($repositories as $repository) {
-			try {
-				$output = ($this->command)($this->catalog->argv(['rquery', '-U', '-r', $repository, '%v', self::PACKAGE], false), 4096, PackageCatalog::ENVIRONMENT);
-			} catch (RuntimeException) {
-				return null;
-			}
-			$line = trim($output->stdout);
-			if ($output->exitCode === 0 && self::versionValid($line) && ($best === null || self::compare($line, $best) > 0)) {
-				$best = $line;
-			}
-		}
-		return $best;
-	}
-
-	/**
-	 * What the repository says is new in the offered system package: its release-notes or changelog annotation, as plain lines.
-	 * @param list<string> $repositories
-	 * @return list<string>
-	 */
-	private function notes(array $repositories): array {
-		foreach ($repositories as $repository) {
-			try {
-				$output = ($this->command)($this->catalog->argv(['rquery', '-U', '-r', $repository, "%At\x1f%Av", self::PACKAGE], false), 65536, PackageCatalog::ENVIRONMENT);
-			} catch (RuntimeException) {
-				continue;
-			}
-			if ($output->exitCode !== 0) {
-				continue;
-			}
-			foreach (preg_split('/\r?\n/', $output->stdout) ?: [] as $line) {
-				[$tag, $value] = array_pad(explode("\x1f", $line, 2), 2, '');
-				if (!in_array($tag, self::NOTE_TAGS, true)) {
-					continue;
-				}
-				$text = (string)preg_replace('/[^\x09\x20-\x7E\x{A0}-\x{10FFFF}]/u', '', substr($value, 0, self::MAX_NOTE_BYTES));
-				$items = array_values(array_filter(array_map(static fn(string $item): string => trim($item, " \t-*"), preg_split('/\s*(?:\\\\n|;)\s*/', $text) ?: []),
-					static fn(string $item): bool => $item !== ''));
-				if ($items !== []) {
-					return array_slice($items, 0, 100);
-				}
-			}
-		}
-		return [];
-	}
-
-	/** When the newest system catalogue on disk was fetched, or null. */
-	private function checkedAt(): ?int {
-		$newest = null;
-		foreach ($this->repositories->updateSources() as $name) {
-			$path = $this->databaseDirectory . '/repo-' . $name . '.sqlite';
-			if (preg_match('/\A[A-Za-z0-9._-]+\z/', $name) === 1 && is_file($path)) {
-				$time = filemtime($path);
-				$newest = $time === false ? $newest : max($newest ?? 0, $time);
-			}
-		}
-		return $newest;
-	}
-
 	/** pkg versions order by epoch (`,N`), then version, then port revision (`_N`). */
 	public static function compare(string $a, string $b): int {
 		$parts = static function (string $version): array {
@@ -333,44 +192,5 @@ final readonly class SystemUpdate {
 
 	public static function versionValid(string $version): bool {
 		return preg_match('/\A[0-9][0-9A-Za-z.+_,~-]{0,63}\z/D', $version) === 1;
-	}
-
-	private function now(): int {
-		return $this->clock === null ? time() : ($this->clock)();
-	}
-
-	/** Record that an update ran, so "reboot required" survives a later package job replacing the job record. */
-	private function remember(string $id, bool $reboot): void {
-		if (!$this->prepare()) {
-			return;
-		}
-		@unlink($this->stateDirectory . '/reboot-required');
-		file_put_contents($this->stateDirectory . '/pending.json', json_encode(['id' => $id, 'reboot' => $reboot], JSON_THROW_ON_ERROR));
-	}
-
-	/**
-	 * Whether a restart is needed: an update that changed the kernel or base finished (or ended unclear) and the system has not restarted
-	 * since. The marker lives under /var/run, which the system clears at boot.
-	 * @param array<string,mixed> $status
-	 */
-	private function resolve(array $status): bool {
-		$marker = $this->stateDirectory . '/reboot-required';
-		$pending = $this->stateDirectory . '/pending.json';
-		$raw = is_file($pending) ? file_get_contents($pending, length: 513) : false;
-		$record = is_string($raw) && strlen($raw) <= 512 ? json_decode($raw, true) : null;
-		if (is_array($record) && is_string($record['id'] ?? null)) {
-			$same = ($status['job']['id'] ?? null) === $record['id'];
-			if (!($same && $status['state'] === 'running')) {
-				if (!($same && $status['state'] === 'failed') && ($record['reboot'] ?? false) === true && $this->prepare()) {
-					file_put_contents($marker, $record['id']);
-				}
-				@unlink($pending);
-			}
-		}
-		return is_file($marker);
-	}
-
-	private function prepare(): bool {
-		return is_dir($this->stateDirectory) || @mkdir($this->stateDirectory, 0700, true) || is_dir($this->stateDirectory);
 	}
 }

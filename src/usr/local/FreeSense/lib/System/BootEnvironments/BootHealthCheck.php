@@ -30,9 +30,11 @@ final readonly class BootHealthCheck {
 	 * @param Closure():int $clock
 	 * @param Closure():void $reboot
 	 * @param Closure(Severity,string,string):void $notify
+	 * @param ?Closure(bool,string,string):void $record the update state file: (confirmed, environment, reason) once a staged release is decided
 	 */
 	public function __construct(private BootEnvironmentService $service, private BootEnvironmentProperties $properties, private Closure $probe,
-		private Closure $sleep, private Closure $clock, private Closure $reboot, private Closure $notify, private int $interval = self::INTERVAL) {}
+		private Closure $sleep, private Closure $clock, private Closure $reboot, private Closure $notify, private int $interval = self::INTERVAL,
+		private ?Closure $record = null) {}
 
 	/** @return string what happened: not-zfs, nothing-pending, confirmed, confirmed-unchecked, rolled-back or failed */
 	public function run(BootEnvironmentSettings $settings): string {
@@ -77,6 +79,7 @@ final readonly class BootHealthCheck {
 		}
 		$reason = $reasons === [] ? 'The health check did not pass three times in a row in time.' : implode(' ', $reasons);
 		$this->properties->set($name, 'health', 'failed');
+		$this->decided(false, $name, $reason);
 		$rollback = $meta['rollback'] ?? '';
 		$target = null;
 		foreach ($list as $environment) {
@@ -95,8 +98,19 @@ final readonly class BootHealthCheck {
 		return 'rolled-back';
 	}
 
+	private function decided(bool $confirmed, string $name, string $reason): void {
+		if ($this->record !== null) {
+			try {
+				($this->record)($confirmed, $name, $reason);
+			} catch (Throwable) {
+				// The environment's own properties carry the result; the state file catches up at the next check.
+			}
+		}
+	}
+
 	private function confirm(string $name): void {
 		$this->service->activate($name, BootEnvironmentService::ACTIVATE_NEXT);
+		$this->decided(true, $name, '');
 		$this->properties->set($name, 'health', 'healthy');
 		$this->properties->set($name, 'lastboot', gmdate('Y-m-d\TH:i:s\Z', ($this->clock)()));
 		try {
@@ -109,6 +123,7 @@ final readonly class BootHealthCheck {
 	private function abandoned(string $name): void {
 		try {
 			$this->properties->set($name, 'health', 'failed');
+			$this->decided(false, $name, 'The updated boot environment never reached its health check.');
 			$this->announce($name, Severity::Error, "Boot environment $name did not start",
 				"The updated boot environment $name was used for one boot but never reached its health check, so the system returned to the previous boot environment.");
 		} catch (Throwable) {

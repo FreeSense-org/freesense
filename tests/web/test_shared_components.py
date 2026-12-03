@@ -37,10 +37,10 @@ class SharedComponentTests(AdvancedBrowserCase):
     name = "shared-components"
 
     def setUp(self):
-        self.server.state = {"counter": 1, "channel": "stable", "disablecheck": False}
+        self.server.state = {"counter": 1}
         super().setUp()
         self.sign_in(PAGE)
-        expect(self.page.get_by_label("Branch", exact=True)).to_be_visible()
+        expect(self.page.get_by_label("Check for updates", exact=True)).to_be_visible()
         self.harness = self.page.locator("#harness")
 
     def mount(self, code):

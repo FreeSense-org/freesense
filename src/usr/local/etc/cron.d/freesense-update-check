@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: Apache-2.0
+# Update policy (System > Update > Update Settings): the job decides from the saved policy whether a check or an install is due.
+*/5 * * * * root /usr/local/sbin/freesense-update-check cron >/dev/null 2>&1

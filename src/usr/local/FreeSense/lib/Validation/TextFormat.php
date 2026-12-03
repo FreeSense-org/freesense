@@ -51,6 +51,7 @@ enum TextFormat: string {
 	case AssignedRole = 'assignedRole';
 	case MdnsFilter = 'mdnsFilter';
 	case Filename = 'filename';
+	case ClockTime = 'clockTime';
 	case AliasName = 'aliasName';
 	case AliasMember = 'aliasMember';
 	case PortAliasMember = 'portAliasMember';
@@ -149,7 +150,7 @@ enum TextFormat: string {
 			self::DnsDomain => 'DNS domain without a trailing dot',
 			self::DhcpMac => 'unicast client MAC address',
 			self::DhcpClientId => 'DHCP client identifier (hexadecimal bytes or ASCII)',
-			self::Filename => 'filename', self::Hostname => 'DNS hostname', self::Mac => 'colon-separated MAC address',
+			self::ClockTime => 'time of day as HH:MM', self::Filename => 'filename', self::Hostname => 'DNS hostname', self::Mac => 'colon-separated MAC address',
 			self::PortAliasMember => 'port, service, inclusive range or @Alias reference', self::AliasName => 'alias name',
 				self::AliasMember => 'IP address, aligned network, hostname or @Alias reference',
 			self::Ip => 'IP address', self::Ipv4 => 'IPv4 address', self::Ipv6 => 'IPv6 address',
@@ -376,6 +377,8 @@ enum TextFormat: string {
 				return $text === '' || \FreeSense\Fleet\FactorySeed::keyData($text) !== null;
 			case self::PrivilegeId:
 				return preg_match('/\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z/', $text) === 1;
+			case self::ClockTime:
+				return preg_match('/\A(?:[01][0-9]|2[0-3]):[0-5][0-9]\z/', $text) === 1;
 			case self::Filename:
 				return preg_match('/\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z/', $text) === 1;
 			case self::DhcpMac:

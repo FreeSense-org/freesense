@@ -36,9 +36,9 @@ probe_candidate() {
 	# into the next policy. Retire only this private client's timed-out TCP tuple.
 	if [ "$proto" = tcp ] && [ "$result" != 0 ]; then jexec "$from" /usr/sbin/tcpdrop "$src" "$sourceport" "$dst" 31004 >"$ev/$id.cleanup" 2>&1 || :; fi
 	echo "$id $begin $end" >>"$ev/windows.txt"
-	case "$result" in 0) verdict=reply;; 3) verdict=timeout;; 4) verdict=local-refusal;; 5) verdict=reset;; 6) verdict=socket-error;; *) fail "Probe failure $id/$result";; esac
+	case "$result" in 0) verdict=reply;; 3) verdict='timeout';; 4) verdict=local-refusal;; 5) verdict=reset;; 6) verdict=socket-error;; *) fail "Probe failure $id/$result";; esac
 	echo "$action $family $origin $proto $src $sourceport $dst $id $verdict" >>"$ev/observations.txt"
-	expected=timeout
+	expected='timeout'
 	case "$origin:$action" in
 		forwarded:baseline|forwarded:out-pass-first|forwarded:in-soft-block|forwarded:in-quick-pass|forwarded:both|forwarded:switch-*) expected=reply;;
 		router-in:baseline|router-in:in-quick-pass|router-in:both) expected=reply;;

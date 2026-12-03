@@ -19,8 +19,8 @@ final class NodeUpdateInventory {
 		if ($member === null) return;
 		$settings = UpdateSettings::read($doc);
 		$update = SystemUpdate::standard();
-		$versions = $settings->checkDisabled ? ['installed'=>null,'offered'=>null] : $update->catalogVersions();
-		$sample = ['at'=>time(),'node'=>$member['public']['node'],'channel'=>$settings->channel->value,'disabled'=>$settings->checkDisabled] + $versions;
+		$versions = $settings->policy->checkDisabled() ? ['installed'=>null,'offered'=>null] : $update->catalogVersions();
+		$sample = ['at'=>time(),'node'=>$member['public']['node'],'channel'=>$settings->policy->channel->value,'disabled'=>$settings->policy->checkDisabled()] + $versions;
 		if ($versions['offered'] !== null) {
 			try { $sample['plan'] = $update->planSummary($settings, BootEnvironmentSettings::read($doc)); }
 			catch (\RuntimeException|\DomainException) { $sample['plan'] = null; }

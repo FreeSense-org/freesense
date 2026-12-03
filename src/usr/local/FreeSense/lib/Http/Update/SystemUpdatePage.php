@@ -12,9 +12,9 @@ use FreeSense\System\Update\SystemUpdate;
 use FreeSense\System\Update\UpdateSettings;
 
 /**
- * Read operation of System > Update > System Update: installed and available version, pkg's plan against the signed system
- * repositories (catalogues on disk, no network), the "what is new" notes the repository carries, the reboot-required state and the
- * state and log of the one background job (polled from a byte offset).
+ * Read operation of System > Update > System Update: the running build, the channel, the release the last check offered (from the
+ * update state file, no network), why it is refused, the change lines of the release, the restart-required state and the state and
+ * log of the one background job (polled from a byte offset).
  */
 final readonly class SystemUpdatePage implements PageReader {
 	public const array QUERY = ['offset' => 'int:0:999999999999999'];

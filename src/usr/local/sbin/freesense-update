@@ -1,0 +1,104 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\System\BootEnvironments\BootEnvironmentSettings;
+use FreeSense\System\LocalAdministrator;
+use FreeSense\System\Update\ReleaseUpdate;
+use FreeSense\System\Update\UfsConfirmationRequired;
+use FreeSense\System\Update\UpdateSettings;
+
+/*
+ * The release updater outside a web request (System Update runs it as the background package job; the console and the scheduler
+ * call the same classes):
+ *
+ *   freesense-update check [CHANNEL]     read and verify the channel and its release, record the result
+ *   freesense-update apply [CHANNEL]     check, then install the offered release into a new boot environment for the next boot only
+ *   freesense-update recover MANIFEST [--base DIR] [--system DIR] [--optional DIR] [--no-rollback]
+ *                                        install a release from a manifest file and local repository directories (broken updater,
+ *                                        offline device). --no-rollback confirms a UFS installation without boot environments.
+ *   freesense-update status              print the state of the last check
+ *
+ * CHANNEL is test, devel or stable; without it the channel of the update policy. It never restarts the system.
+ * FREESENSE_UPDATE_URL replaces the repository host (lab use; every document is still verified against the trust metadata).
+ */
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+$arguments = array_slice($argv, 1);
+$operation = array_shift($arguments) ?? '';
+$usage = static function (): never {
+	fwrite(STDERR, "Usage: freesense-update check|apply [CHANNEL] | recover MANIFEST [--base DIR] [--system DIR] [--optional DIR] [--no-rollback] | status\n");
+	exit(64);
+};
+if (!in_array($operation, ['check', 'apply', 'recover', 'status'], true)) {
+	$usage();
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	if (posix_geteuid() !== 0) throw new RuntimeException('Only root can update the system.');
+	umask(0077);
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	$document = $store->document();
+	$base = getenv('FREESENSE_UPDATE_URL') ?: ReleaseUpdate::BASE_URL;
+	if (preg_match('#\Ahttps://[A-Za-z0-9.:-]+/\z#', $base) !== 1) throw new RuntimeException('FREESENSE_UPDATE_URL is an https address ending in a slash.');
+	$update = ReleaseUpdate::standard($base);
+	$say = static function (string $line): void { fwrite(STDOUT, $line . "\n"); };
+	$settings = BootEnvironmentSettings::read($document);
+	if ($operation === 'status') {
+		if (count($arguments) !== 0) $usage();
+		$say(json_encode($update->lastCheck(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+		exit(0);
+	}
+	if ($operation === 'recover') {
+		$directories = [];
+		$manifest = null;
+		$withoutRollback = false;
+		while ($arguments !== []) {
+			$word = array_shift($arguments);
+			if (in_array($word, ['--base', '--system', '--optional'], true) && $arguments !== []) {
+				$directories[substr($word, 2)] = array_shift($arguments);
+			} elseif ($word === '--no-rollback') {
+				$withoutRollback = true;
+			} elseif ($manifest === null && !str_starts_with($word, '--')) {
+				$manifest = $word;
+			} else {
+				$usage();
+			}
+		}
+		if ($manifest === null) $usage();
+		try {
+			$outcome = $update->recover($manifest, $directories, $withoutRollback, $settings);
+		} catch (UfsConfirmationRequired $required) {
+			fwrite(STDERR, $required->getMessage() . " Run again with --no-rollback to confirm.\n");
+			exit(2);
+		}
+	} else {
+		if (count($arguments) > 1) $usage();
+		$channel = $arguments[0] ?? UpdateSettings::read($document)->policy->channel->value;
+		$say("Checking channel $channel");
+		$check = $update->check($channel);
+		if ($check->error !== null) {
+			fwrite(STDERR, $check->error . "\n");
+			exit(1);
+		}
+		$say('Running ' . ($check->current ?? 'an unknown build') . '; offered ' . $check->offered?->id() . ($check->upToDate ? ' (up to date)' : '')
+			. ($check->rollback ? ' (a rollback)' : '') . ($check->security() ? ' (security)' : '') . ($check->rebootRequired() ? ' (restart required)' : ''));
+		foreach ($check->refusals as $reason) {
+			fwrite(STDERR, $reason . "\n");
+		}
+		if ($operation === 'check' || $check->upToDate) {
+			exit($check->refusals === [] ? 0 : 1);
+		}
+		if (!$check->installable() || $check->offered === null) {
+			exit(1);
+		}
+		$outcome = $update->apply($check->offered, $settings);
+	}
+	$say(($outcome->status === 'staged' ? 'Release ' . $outcome->release . ' is staged in boot environment ' . $outcome->bootEnvironment . '. Restart to start it.'
+		: 'Release ' . $outcome->release . ' is installed. Restart to use it.') . ($outcome->kernelChanged ? ' The kernel or base changed.' : ''));
+	exit(0);
+} catch (Throwable $failure) {
+	fwrite(STDERR, (($failure instanceof RuntimeException || $failure instanceof DomainException || $failure instanceof InvalidArgumentException)
+		? $failure->getMessage() : 'Cannot complete the update command.') . "\n");
+	exit(1);
+}

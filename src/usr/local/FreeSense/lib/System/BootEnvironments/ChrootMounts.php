@@ -46,18 +46,25 @@ final readonly class ChrootMounts {
 	}
 
 	/**
-	 * Mount devfs and the file repositories under $root. On a failure everything mounted so far is taken down again.
+	 * Mount devfs and the file repositories under $root, plus any extra read-only directories the caller needs there (the repositories of a
+	 * recovery set). On a failure everything mounted so far is taken down again.
+	 * @param list<string> $extra plain absolute directories
 	 * @return list<string> the mount points, in mount order, for detach()
 	 * @throws RuntimeException
 	 */
-	public function attach(string $root): array {
+	public function attach(string $root, array $extra = []): array {
 		if (preg_match(self::PLAIN_PATH, $root) !== 1 || str_contains($root, '..')) {
 			throw new \InvalidArgumentException('The chroot is an absolute plain path.');
+		}
+		foreach ($extra as $path) {
+			if (preg_match(self::PLAIN_PATH, $path) !== 1 || str_contains($path, '..')) {
+				throw new \InvalidArgumentException('A chroot directory is an absolute plain path.');
+			}
 		}
 		$mounted = [];
 		try {
 			$this->mount([self::MOUNT, '-t', 'devfs', 'devfs', $root . '/dev'], $root . '/dev', $mounted);
-			foreach ($this->repositoryDirectories() as $path) {
+			foreach (array_values(array_unique([...$this->repositoryDirectories(), ...$extra])) as $path) {
 				if (str_starts_with($path . '/', $root . '/') || !is_dir($path)) {
 					continue;
 				}

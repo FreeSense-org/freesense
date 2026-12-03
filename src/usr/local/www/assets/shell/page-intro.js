@@ -18,7 +18,7 @@ const pages = new Map([
 	["/system/packages/repositories", ["Package sources and their priorities."]],
 	["/system/setup-guide", ["Set up this firewall step by step."]],
 	["/system/update", ["Check for and install system updates."]],
-	["/system/update/settings", ["Choose the update branch and how updates are checked."]],
+	["/system/update/settings", ["Choose when updates are checked and installed, and which channel to follow."]],
 	["/system/certificates/authorities", ["Certificate authorities this firewall trusts or uses to sign."]],
 	["/system/certificates/certificates", ["Certificates for services on this firewall."]],
 	["/system/certificates/revocation", ["Lists of certificates that are no longer valid."]],

@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
-// System > Update > System Update. Check the signed FreeSense repositories, review what an update would change, run it as the one
-// background package job (the log is polled from a byte offset) and restart when the update asks for it. A boot environment is
-// created first on ZFS; on UFS the update needs an explicit confirmation. The page never downgrades: the server refuses it.
+// System > Update > System Update. Check the signed release channel, review the release it offers (layers, change lines, restart,
+// security), install it as the one background package job (the log is polled from a byte offset) and restart. The release is installed
+// into a new boot environment that is used for one boot and must pass a health check; without ZFS the page only notifies.
 import {registerForm} from '../shared/commands.js';
 import {message} from '../shared/language.js';
 import {badge, banner, button, el, emptyState, errorOutput, hint, panel} from '../shared/ui.js';
@@ -44,22 +44,29 @@ function summary(state) {
 	const installed = state.installedVersion ?? message('Unknown');
 	const available = state.availableVersion ?? (state.checkedAt ? installed : message('Not checked yet'));
 	return facts([
-		[message('Installed version'), installed],
-		[message('Available version'), available],
-		[message('Branch'), message(state.channelLabel)],
+		[message('Running build'), installed],
+		[message('Offered release'), available],
+		[message('Update channel'), message(state.channelLabel)],
 		[message('Last checked'), stamp(state.checkedAt)],
 		[message('Boot environment'), !state.zfs ? message('Not available (UFS): the update cannot be rolled back.')
 			: state.automaticBootEnvironments === false ? message('Turned off in Boot Environments > Settings: the update cannot be rolled back.')
-			: message('The update is installed into a new boot environment that must pass a health check on its first boot.')],
-		[message('Dashboard check'), state.checkDisabled ? message('Disabled in Update Settings') : message('Enabled')]
+			: message('The update is installed into a new boot environment that must pass a health check on its first boot.')]
 	]);
 }
 
-function planTable(plan) {
-	const rows = [...plan.new.map(item => [message('Install'), item.name, item.version, item.repository || '-']),
-		...plan.changed.map(item => [message('Upgrade'), item.name, item.detail, item.repository || '-']),
-		...plan.removed.map(name => [message('Remove'), name, '-', '-'])];
-	return table([message('Action'), message('Package'), message('Version'), message('Repository')], rows, {empty: message('pkg lists no changes.')});
+function releasePanel(state) {
+	const release = state.release;
+	const head = el('div');
+	if (state.security) head.append(badge(message('Security update'), 'warn'), ' ');
+	if (state.rebootAfter) head.append(badge(message('Restart required'), 'info'), ' ');
+	if (state.rollback) head.append(badge(message('Rollback'), 'warn'), ' ');
+	const names = {base: message('Base system'), system: message('FreeSense System'), optional: message('Optional Packages')};
+	const output = panel(message('Offered release'));
+	output.append(facts([[message('Release'), release.id]]));
+	if (head.childNodes.length) output.append(head);
+	output.append(table([message('Layer'), message('Digest')], release.layers.map(layer => [names[layer.name] ?? layer.name, layer.digest.slice(0, 16)]),
+		{empty: message('The release lists no layers.')}));
+	return output;
 }
 
 function progress(ctx, first) {
@@ -106,8 +113,9 @@ function statusBanner(state, job) {
 		'The last operation failed with status {code}. The log below says why.', {code: state.status.exitCode}), undefined, 'error');
 	if (job && state.status.state === 'interrupted') return banner(message('The last operation did not finish. Check for updates before trying again.'), undefined, 'warn');
 	if (state.reasons.length) return banner(state.reasons.map(reason => message(reason)).join(' '), undefined, 'error');
+	if (state.failure) return banner(message('The release {release} was not installed: {reason}', {release: state.failure.release, reason: state.failure.reason}), undefined, 'error');
 	if (state.upToDate) return banner(message('The system is up to date.'), undefined, 'success');
-	if (state.plan) return banner(message('An update is available.'), undefined, 'info');
+	if (state.release) return banner(message('An update is available.'), undefined, 'info');
 	return null;
 }
 
@@ -125,29 +133,22 @@ export async function render(ctx) {
 	const note = statusBanner(state, job);
 	if (note) status.append(note);
 	if (foreign) status.append(banner(message('A package operation is running. Wait until it finishes.'), link(message('Show'), '/system/packages/install'), 'warn'));
-	if (state.channel !== 'stable') status.append(hint(message('This system follows the {branch} branch.', {branch: message(state.channelLabel)})));
+	if (state.channel !== 'stable') status.append(hint(message('This system follows the {channel} channel.', {channel: message(state.channelLabel)})));
 	const bar = el('div');
 	bar.dataset.buttonRow = '';
-	let confirmUfs = null;
-	if (operations.startSystemUpdate && state.plan && !state.upToDate && !state.reasons.length && (!state.zfs || state.automaticBootEnvironments === false) && !running) {
-		const label = el('label');
-		confirmUfs = el('input');
-		confirmUfs.type = 'checkbox';
-		confirmUfs.name = 'confirmUfs';
-		label.append(confirmUfs, ' ', message('I understand that this system cannot roll the update back.'));
-		status.append(banner(state.zfs ? message('Automatic boot environments are turned off. A failed update cannot be rolled back.')
-			: message('This system has no boot environments (UFS). A failed update cannot be rolled back.'), undefined, 'warn'), label);
+	if (state.release && !state.upToDate && !state.reasons.length && !state.zfs) {
+		status.append(banner(message('Automatic update needs ZFS; use the console recovery or reinstall.'), undefined, 'warn'));
+	} else if (state.release && !state.upToDate && !state.reasons.length && state.automaticBootEnvironments === false) {
+		status.append(banner(message('Automatic boot environments are turned off in Boot Environments > Settings. Turn them on to update.'), undefined, 'warn'));
 	}
 	if (operations.checkSystemUpdate) {
 		bar.append(commandButton({descriptor: operations.checkSystemUpdate, command: 'checkSystemUpdate', label: message('Check for updates'), api, signal,
 			disabled: running, done: () => ctx.reload(message('Checking for updates.'))}).form);
 	}
-	if (operations.startSystemUpdate && state.plan && !state.upToDate && !state.reasons.length) {
-		const {form, submit} = commandButton({descriptor: operations.startSystemUpdate, command: 'startSystemUpdate', label: message('Update now'), kind: '', api, signal,
-			computed: {confirmUfs: () => confirmUfs?.checked ?? false}, disabled: running || (confirmUfs !== null),
-			confirmation: message('Install the update now? Do not switch the appliance off while it runs.'), done: () => ctx.reload(message('The update started.'))});
-		confirmUfs?.addEventListener('change', () => { submit.disabled = !confirmUfs.checked; });
-		bar.append(form);
+	if (operations.startSystemUpdate && state.installable && state.automaticBootEnvironments !== false) {
+		bar.append(commandButton({descriptor: operations.startSystemUpdate, command: 'startSystemUpdate', label: message('Update now'), kind: '', api, signal,
+			disabled: running, confirmation: message('Install the update now? Do not switch the appliance off while it runs.'),
+			done: () => ctx.reload(message('The update started.'))}).form);
 	}
 	if (operations.rebootSystem && state.rebootRequired) {
 		bar.append(commandButton({descriptor: operations.rebootSystem, command: 'rebootSystem', label: message('Restart now'), kind: 'danger', api, signal,
@@ -164,13 +165,10 @@ export async function render(ctx) {
 		news.append(list);
 		content.append(news);
 	}
-	if (state.plan && !state.upToDate) {
-		const changes = panel(message('Changes'));
-		changes.append(planTable(state.plan));
-		if (state.rebootAfter) changes.append(hint(message('This update needs a restart afterwards.')));
-		content.append(changes);
-	} else if (!state.plan && !state.reasons.length) {
-		content.append(emptyState(message('No update information yet.'), message('Check for updates to read the signed repositories.')));
+	if (state.release && !state.upToDate) {
+		content.append(releasePanel(state));
+	} else if (!state.release && !state.reasons.length) {
+		content.append(emptyState(message('No update information yet.'), message('Check for updates to read the signed release channel.')));
 	}
 	if (job) {
 		const output = panel(job.operation === 'system-update' ? message('Update progress') : message('Check progress'));

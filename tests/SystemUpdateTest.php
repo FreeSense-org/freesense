@@ -11,16 +11,22 @@ use FreeSense\Http\Update\SystemUpdatePage;
 use FreeSense\System\BootEnvironments\BootEnvironmentService;
 use FreeSense\System\BootEnvironments\BootEnvironmentSettings;
 use FreeSense\System\CommandOutput;
-use FreeSense\System\Packages\PackageCatalog;
 use FreeSense\System\Packages\PackageJob;
-use FreeSense\System\Packages\PackageRepositoryFiles;
-use FreeSense\System\Packages\SystemRepositories;
+use FreeSense\System\Update\ReleaseUpdate;
 use FreeSense\System\Update\SystemUpdate;
 use FreeSense\System\Update\UfsConfirmationRequired;
 use FreeSense\System\Update\UpdateChannel;
 use FreeSense\System\Update\UpdateChannelCatalog;
+use FreeSense\System\Update\UpdateInterval;
+use FreeSense\System\Update\UpdatePolicy;
 use FreeSense\System\Update\UpdateSettings;
+use FreeSense\System\Update\UpdateState;
 
+/*
+ * System Update on the release model: the read model of the last check (state file), the two background jobs (check, install), their
+ * preconditions (a checked release, ZFS, boot environments on, no update waiting for a restart), the recovery job, the restart and the
+ * page, command and grant registration. The release updater itself is ReleaseUpdateTest.
+ */
 require dirname(__DIR__) . '/src/usr/local/FreeSense/autoload.php';
 
 function sysCheck(bool $ok, string $message): void {
@@ -30,37 +36,19 @@ function sysCheck(bool $ok, string $message): void {
 }
 
 function sysRemove(string $path): void {
-	foreach (glob($path . '/{,.}*', GLOB_BRACE) ?: [] as $file) {
-		if (is_dir($file) && !in_array(basename($file), ['.', '..'], true)) {
-			sysRemove($file);
-		} elseif (is_file($file)) {
-			unlink($file);
-		}
-	}
-	is_dir($path) && rmdir($path);
+	exec('rm -rf ' . escapeshellarg($path));
 }
 
-/** A fake pkg-static, daemon, bectl and shutdown. Records every argument vector. */
+/** A fake bectl, zfs, daemon and shutdown. Records every argument vector. */
 final class FakeSystem {
 	/** @var list<list<string>> */
 	public array $ran = [];
-	public string $installed = '2.0.0';
-	public string $offered = '2.0.1';
-	public string $plan = "Updating FreeSense repository catalogue...\nChecking for upgrades (2 candidates): 100%\nThe following 2 package(s) will be affected (of 0 checked):\n\n"
-		. "Installed packages to be UPGRADED:\n\tFreeBSD-kernel-freesense: 2.0.0 -> 2.0.1 [FreeSense]\n\tFreeSense-system: 2.0.0 -> 2.0.1 [FreeSense]\n\nNumber of packages to be upgraded: 2\n";
-	public int $planExit = 0;
-	public string $notes = "release-notes\x1fFaster boot;Fixes the update page\\nSecurity fixes\nrepo-note\x1fignored\n";
 	public bool $zfs = true;
 	public bool $hold = false;
-	public int $daemonExit = 0;
-	public string $jobLog = "Upgrading FreeSense-system...\nFS-JOB-EXIT 0\n";
 	public int $shutdownExit = 0;
+	public string $jobLog = "Checking channel devel\nFS-JOB-EXIT 0\n";
 	/** @var list<resource> */
 	public array $handles = [];
-	/** @var list<string> */
-	public array $bootEnvironments = ['default'];
-	/** @var array<string,array<string,string>> freesense:* properties by boot environment */
-	public array $props = [];
 
 	public function __invoke(array $argv, int $max, ?array $environment = null): CommandOutput {
 		$this->ran[] = $argv;
@@ -68,56 +56,12 @@ final class FakeSystem {
 			sysCheck($argv === ['/sbin/shutdown', '-r', 'now'], 'The restart is the console command.');
 			return new CommandOutput($this->shutdownExit, '');
 		}
-		if ($argv[0] === '/sbin/zfs') {
-			if (!$this->zfs) {
-				return new CommandOutput(1, '');
-			}
-			if ($argv[1] === 'list') {
-				return new CommandOutput(0, "zroot/ROOT/default\n");
-			}
-			if ($argv[1] === 'get') {
-				$out = '';
-				foreach ($this->props as $name => $values) {
-					foreach ($values as $key => $value) {
-						$out .= "zroot/ROOT/$name\tfreesense:$key\t$value\n";
-					}
-				}
-				return new CommandOutput(0, $out);
-			}
-			$name = substr(end($argv), strlen('zroot/ROOT/'));
-			if ($argv[1] === 'set') {
-				[$key, $value] = explode('=', substr($argv[2], strlen('freesense:')), 2);
-				$this->props[$name][$key] = $value;
-			} else {
-				unset($this->props[$name][substr($argv[2], strlen('freesense:'))]);
-			}
-			return new CommandOutput(0, '');
-		}
 		if ($argv[0] === '/sbin/bectl') {
-			if (!$this->zfs) {
-				return new CommandOutput(1, '');
-			}
-			if ($argv[1] === 'list') {
-				$out = '';
-				foreach ($this->bootEnvironments as $name) {
-					$out .= "$name\t" . ($name === 'default' ? 'NR' : '-') . "\t" . ($name === 'default' ? '/' : '-') . "\t1.25G\t2026-10-01 08:00\n";
-				}
-				return new CommandOutput(0, $out);
-			}
-			if ($argv[1] === 'destroy') {
-				$this->bootEnvironments = array_values(array_diff($this->bootEnvironments, [end($argv)]));
-				return new CommandOutput(0, '');
-			}
-			sysCheck($argv[1] === 'create' && $argv[2] === '-r' && count($argv) === 4, 'Only a recursive create changes a boot environment here.');
-			$this->bootEnvironments[] = $argv[3];
-			return new CommandOutput(0, '');
+			sysCheck($argv[1] === 'list', 'Reading never changes a boot environment.');
+			return $this->zfs ? new CommandOutput(0, "default\tNR\t/\t1.25G\t2026-10-01 08:00\n") : new CommandOutput(1, '');
 		}
 		if ($argv[0] === '/usr/local/libexec/freesense-daemon-exec') {
-			sysCheck($argv[1] === '/usr/sbin/daemon' && in_array($argv[10], [PackageCatalog::PKG, SystemUpdate::BE_TOOL], true),
-				'The job runs pkg or the boot environment update through the shared job runner.');
-			if ($this->daemonExit !== 0) {
-				return new CommandOutput($this->daemonExit, '');
-			}
+			sysCheck($argv[1] === '/usr/sbin/daemon' && in_array($argv[10], [SystemUpdate::TOOL, '/usr/local/sbin/pkg-static'], true), 'The job runs the updater or pkg through the shared job runner.');
 			file_put_contents($argv[5], $this->jobLog);
 			$pid = fopen($argv[3], 'c');
 			if ($this->hold) {
@@ -127,20 +71,6 @@ final class FakeSystem {
 				fclose($pid);
 			}
 			return new CommandOutput(0, '');
-		}
-		sysCheck($argv[0] === PackageCatalog::PKG && $argv[1] === '-o' && $argv[2] === 'REPOS_DIR=' . (new PackageRepositoryFiles())->reposDirectories(false),
-			'pkg sees the system repositories only (no custom directory).');
-		sysCheck($environment === PackageCatalog::ENVIRONMENT, 'pkg runs with the fixed environment.');
-		$args = array_slice($argv, 3);
-		switch ($args[0]) {
-			case 'query':
-				return new CommandOutput(0, $this->installed . "\n");
-			case 'rquery':
-				sysCheck($args[1] === '-U' && $args[2] === '-r' && $args[5] === SystemUpdate::PACKAGE, 'rquery reads the catalogue on disk, one repository, the system package.');
-				return new CommandOutput(0, $args[4] === '%v' ? $this->offered . "\n" : $this->notes);
-			case 'upgrade':
-				sysCheck($args === ['upgrade', '-n', '-U'], 'The plan is a dry run on the catalogues on disk.');
-				return new CommandOutput($this->planExit, $this->plan);
 		}
 		throw new RuntimeException('Unexpected command: ' . implode(' ', $argv));
 	}
@@ -153,11 +83,9 @@ final class FakeSystem {
 		$this->handles = [];
 	}
 
-	/** @return list<list<string>> pkg and bectl vectors that changed something */
+	/** @return list<list<string>> the vectors that started a job or restarted */
 	public function changes(): array {
-		return array_values(array_filter($this->ran, static fn(array $argv): bool => ($argv[0] === '/sbin/bectl' && $argv[1] !== 'list')
-			|| ($argv[0] === '/sbin/zfs' && in_array($argv[1], ['set', 'inherit'], true))
-			|| $argv[0] === '/usr/local/libexec/freesense-daemon-exec' || $argv[0] === '/sbin/shutdown'));
+		return array_values(array_filter($this->ran, static fn(array $argv): bool => $argv[0] === '/usr/local/libexec/freesense-daemon-exec' || $argv[0] === '/sbin/shutdown'));
 	}
 }
 
@@ -172,217 +100,152 @@ $refuses = static function (callable $run, string $class, string $contains = '')
 };
 
 $root = sys_get_temp_dir() . '/fs20-sysupdate-' . bin2hex(random_bytes(8));
-mkdir($root . '/repos', 0700, true);
-mkdir($root . '/db', 0700);
-file_put_contents($root . '/repos/FreeSense.conf',
-	"FreeSense: {\n\turl: \"https://pkg.example.invalid/system\",\n\tsignature_type: \"fingerprints\",\n\tfingerprints: \"/usr/share/keys/freesense\",\n\tenabled: yes\n}\n");
-file_put_contents($root . '/db/repo-FreeSense.sqlite', 'x');
-touch($root . '/db/repo-FreeSense.sqlite', 1790000000);
+mkdir($root, 0700);
 try {
 	$fake = new FakeSystem();
-	$make = static function (FakeSystem $fake, string $suffix = '', ?UpdateChannelCatalog $channels = null) use ($root): SystemUpdate {
-		return new SystemUpdate($fake(...), new PackageCatalog($fake(...), new PackageRepositoryFiles()), new PackageJob($fake(...), $root . '/job' . $suffix),
-			new SystemRepositories($root . '/repos'), new BootEnvironmentService($fake(...)), $channels ?? new UpdateChannelCatalog(UpdateChannel::cases(), null),
-			$root . '/state' . $suffix, $root . '/db', static fn(): int => 1790003600);
+	$state = new UpdateState($root . '/state.json');
+	$make = static function (FakeSystem $fake, string $suffix = '', ?UpdateChannelCatalog $channels = null) use ($root, $state): SystemUpdate {
+		return new SystemUpdate($fake(...), new PackageJob($fake(...), $root . '/job' . $suffix), $state, new BootEnvironmentService($fake(...)),
+			$channels ?? new UpdateChannelCatalog(UpdateChannel::cases(), null));
 	};
-	$settings = new UpdateSettings(UpdateChannel::Stable, false);
+	$settings = new UpdateSettings(UpdatePolicy::defaults()->withChannel(UpdateChannel::Development));
+	$check = static function (array $change = []) use ($state): void {
+		$state->recordCheck(array_replace_recursive(['at' => 1790000000, 'channel' => 'devel', 'current' => '2.0.0-dev.20261110.9',
+			'offered' => ['id' => '2.0.0-dev.20261117.1', 'sequence' => 5, 'created' => 1789000000, 'reboot_required' => true, 'security' => false,
+				'changes' => ['Kernel update', 'WebUI fixes'], 'layers' => ['base' => str_repeat('a', 64), 'system' => str_repeat('b', 64), 'optional' => str_repeat('c', 64)]],
+			'refusals' => [], 'error' => null, 'error_code' => null, 'up_to_date' => false, 'updater_too_old' => false, 'rollback' => false], $change));
+	};
 
-	// 1. Version order: epoch, version, port revision.
+	// 1. Version order (kept for the fleet inventory) and plain version text.
 	sysCheck(SystemUpdate::compare('2.0.1', '2.0.0') > 0 && SystemUpdate::compare('2.0.0_2', '2.0.0_1') > 0 && SystemUpdate::compare('2.0.0,1', '2.9.0') > 0
-		&& SystemUpdate::compare('2.0.10', '2.0.9') > 0 && SystemUpdate::compare('2.0.0', '2.0.0') === 0
-			&& SystemUpdate::compare('1.2.9', '2.0.0') < 0, 'pkg versions order by epoch, version, revision.');
-	sysCheck(SystemUpdate::versionValid('2.0.0_1,1') && !SystemUpdate::versionValid('') && !SystemUpdate::versionValid('v1')
-		&& !SystemUpdate::versionValid("1.0\n2"), 'A version is plain text.');
+		&& SystemUpdate::compare('2.0.10', '2.0.9') > 0 && SystemUpdate::compare('2.0.0', '2.0.0') === 0 && SystemUpdate::compare('1.2.9', '2.0.0') < 0,
+		'pkg versions order by epoch, version, revision.');
+	sysCheck(SystemUpdate::versionValid('2.0.0-dev.20261117.1') && !SystemUpdate::versionValid('') && !SystemUpdate::versionValid('v1') && !SystemUpdate::versionValid("1.0\n2"),
+		'A version is plain text.');
 
-	// 2. The read model: installed vs available, the plan, the notes, ZFS and the check date.
+	// 2. The read model before any check, and after one.
 	$update = $make($fake);
-	$state = $update->state($settings);
-	sysCheck($state['installedVersion'] === '2.0.0' && $state['availableVersion'] === '2.0.1' && $state['zfs'] === true
-		&& $state['upToDate'] === false && $state['downgrade'] === false
-		&& $state['rebootAfter'] === true && $state['reasons'] === [] && $state['checkedAt'] === 1790000000 && $state['repositories'] === ['FreeSense']
-		&& count($state['plan']['changed']) === 2 && $state['plan']['changed'][1]['name'] === 'FreeSense-system' && $state['rebootRequired'] === false
-		&& $state['status']['state'] === 'idle' && $state['channel'] === 'stable', 'The state shows installed, available and the plan.');
-	sysCheck($state['notes'] === ['Faster boot', 'Fixes the update page', 'Security fixes'], 'The repository notes become a list; other annotations are ignored.');
-	$preview = $update->planSummary($settings, new BootEnvironmentSettings());
-	sysCheck($preview['change'] === 2 && $preview['automaticRollback'] && $preview['bootEnvironment'] && $preview['reboot']
-		&& !$preview['downgrade'] && !$preview['removesSystem'], 'Dry-run transaction and recovery settings disagree.');
-	sysCheck($fake->changes() === [], 'Reading changes nothing and never fetches.');
-	$fake->plan = "Checking for upgrades (0 candidates): 100%\nYour packages are up to date.\n";
-	$fake->offered = '2.0.0';
-	$current = $make($fake)->state($settings);
-	sysCheck($current['upToDate'] === true && $current['notes'] === [] && $current['plan']['changed'] === [], 'An up-to-date system says so and carries no notes.');
-	$fake->planExit = 1;
-	$broken = $make($fake)->state($settings);
-	sysCheck($broken['plan'] === null && $broken['reasons'] !== [], 'A plan pkg cannot work out is reported, not hidden.');
-	$fake->planExit = 0;
-	mkdir($root . '/optional-only', 0700);
-	file_put_contents($root . '/optional-only/FreeSense-optional.conf', 'FreeSense-optional: { enabled: yes }');
-	$noRepo = new SystemUpdate($fake(...), new PackageCatalog($fake(...), new PackageRepositoryFiles()),
-		new PackageJob($fake(...), $root . '/job-none'), new SystemRepositories($root . '/optional-only'),
-		new BootEnvironmentService($fake(...)), new UpdateChannelCatalog(UpdateChannel::cases(), null), $root . '/state-none', $root . '/db');
-	sysCheck($noRepo->state($settings)['reasons'] === ['No FreeSense system repository is configured.'], 'Without a system repository there is nothing to check.');
-	$refuses(fn() => $noRepo->check(), DomainException::class, 'No FreeSense system repository');
-	$development = new UpdateSettings(UpdateChannel::Development, false);
-	sysCheck($noRepo->state($development)['reasons'] === ['The FreeSense System repository for Development builds is not published yet. Install a newer image to update.'],
-		'A Development build says the System repository is not published yet.');
-	$refuses(fn() => $noRepo->check($development), DomainException::class, 'not published yet');
-	sysCheck(UpdateChannel::fromStored(null, '2.0.0-dev.20261202.28') === UpdateChannel::Development
-		&& UpdateChannel::fromStored('', '2.0.0-DEVELOPMENT') === UpdateChannel::Development
-		&& UpdateChannel::fromStored('stable', '2.0.0-dev.20261202.28') === UpdateChannel::Stable
-		&& UpdateChannel::fromStored(null, '2.0.0') === UpdateChannel::Stable && UpdateChannel::fromStored(null) === UpdateChannel::Stable,
-		'A branch that was never saved follows the build: Development on a Development build.');
-
-	// 3. Never downgrade.
-	$fake->plan = "Installed packages to be DOWNGRADED:\n\tFreeSense-system: 2.0.1 -> 2.0.0 [FreeSense]\n\nNumber of packages to be downgraded: 1\n";
-	$fake->installed = '2.0.1';
-	$fake->offered = '2.0.0';
-	$down = $make($fake)->state($settings);
-	sysCheck($down['downgrade'] === true && $down['reasons'] !== [], 'A downgrade in the plan or the offered version is flagged.');
-	$refuses(fn() => $make($fake)->start($settings, false), DomainException::class, 'downgrade');
-	$fake->plan = "Installed packages to be UPGRADED:\n\tFreeSense-pkg-Avahi: 1.0 -> 1.1 [FreeSense]\n\nNumber of packages to be upgraded: 1\n";
-	$refuses(fn() => $make($fake)->start($settings, false), DomainException::class, 'downgrade');
-	sysCheck($fake->changes() === [], 'A refused update creates no boot environment and starts no job.');
-	$fake->installed = '2.0.0';
-	$fake->offered = '2.0.1';
-
-	// 4. The channel guard of Update Settings: a channel the catalogue does not offer cannot update.
-	$narrow = new UpdateChannelCatalog([UpdateChannel::Stable], null);
-	$refuses(fn() => $make($fake, '', $narrow)->start(new UpdateSettings(UpdateChannel::Testing, false), false), DomainException::class, 'downgrade the running system');
-	sysCheck(in_array(UpdateSettings::ERROR_CHANNEL, $make($fake, '', $narrow)->state(new UpdateSettings(UpdateChannel::Testing, false))['reasons'],
-		true), 'The state names the channel refusal.');
-
-	// 5. Up to date, nothing to start.
-	$fake->plan = "Your packages are up to date.\n";
-	$refuses(fn() => $make($fake)->start($settings, false), DomainException::class, 'up to date');
-
-	// 6. The update on ZFS (1.2 model): a recursive clone marked automatic/preparing with its rollback, then the job installs into it.
-	$fake->plan =
-		"Installed packages to be UPGRADED:\n\tFreeBSD-kernel-freesense: 2.0.0 -> 2.0.1 [FreeSense]\n\tFreeSense-system: 2.0.0 -> 2.0.1 [FreeSense]\n\nNumber of packages to be upgraded: 2\n";
-	$update = $make($fake, '-a');
-	$started = $update->start($settings, false, new BootEnvironmentSettings(true, true, 3, 240));
-	sysCheck($started['bootEnvironment'] === 'update-' . gmdate('Ymd-His', 1790003600), 'The boot environment is named by the clock.');
-	$changes = $fake->changes();
-	$be = $started['bootEnvironment'];
-	sysCheck(count($changes) === 7 && $changes[0] === ['/sbin/bectl', 'create', '-r', $be]
-		&& $fake->props[$be] === ['origin' => 'automatic', 'created' => gmdate('Y-m-d\\TH:i:s\\Z', 1790003600), 'health' => 'preparing',
-			'rollback' => 'default', 'verifydeadline' => '240']
-		&& $changes[6][0] === '/usr/local/libexec/freesense-daemon-exec' && array_slice($changes[6], 10) === [SystemUpdate::BE_TOOL, 'update', $be],
-		'The clone is created and marked before the job upgrades it.');
+	$before = $update->state($settings);
+	sysCheck($before['availableVersion'] === null && $before['release'] === null && $before['checkedAt'] === null && $before['zfs'] === true && $before['installable'] === false
+		&& $before['channel'] === 'devel' && $before['reasons'] === [] && $before['status']['state'] === 'idle' && $before['rebootRequired'] === false, 'Before a check nothing is offered.');
+	$check();
 	$after = $update->state($settings);
-	sysCheck($after['status']['state'] === 'succeeded' && $after['status']['job']['operation'] === 'system-update'
-		&& $after['status']['job']['bootEnvironment'] === $started['bootEnvironment']
-		&& $after['rebootRequired'] === true && is_file($root . '/state-a/reboot-required'), 'A finished kernel update requires a restart.');
-	sysCheck($update->job()->log(0)['text'] === "Upgrading FreeSense-system...\nexit status 0\n", 'The browser polls the shared job log.');
-	sysCheck($make($fake, '-a')->state($settings)['rebootRequired'] === true, 'The restart-required state survives a new request.');
-	unlink($root . '/state-a/reboot-required');
-	sysCheck($make($fake, '-a')->state($settings)['rebootRequired'] === false, 'A restart (the marker is gone) clears the state.');
+	sysCheck($after['availableVersion'] === '2.0.0-dev.20261117.1' && $after['checkedAt'] === 1790000000 && $after['installable'] === true && $after['rebootAfter'] === true
+		&& $after['notes'] === ['Kernel update', 'WebUI fixes'] && $after['release']['layers'][1] === ['name' => 'system', 'digest' => str_repeat('b', 64)]
+		&& $after['security'] === false && $after['rollback'] === false && $after['upToDate'] === false, 'The state shows the offered release from the state file.');
+	$check(['refusals' => ['This release needs a newer updater. Update the updater first.'], 'updater_too_old' => true]);
+	$refused = $update->state($settings);
+	sysCheck($refused['installable'] === false && $refused['updaterTooOld'] === true && $refused['reasons'] === ['This release needs a newer updater. Update the updater first.'],
+		'A refusal reason is shown and blocks the install.');
+	$check(['error' => 'The update server could not be reached.', 'offered' => null]);
+	sysCheck($update->state($settings)['reasons'] === ['The update server could not be reached.'], 'A failed check shows its sentence.');
+	$check(['up_to_date' => true]);
+	sysCheck($update->state($settings)['upToDate'] === true && $update->state($settings)['notes'] === [], 'An up-to-date system carries no notes.');
+	$state->update(function (array $s): array {
+		$s['last_check'] = null;
+		return $s;
+	});
+	$check();
+	$state->recordTrial(['boot_environment' => 'update-x', 'release' => '2.0.0-dev.20261117.1', 'created' => 1, 'layers' => [], 'at' => 2]);
+	$waiting = $update->state($settings);
+	sysCheck($waiting['rebootRequired'] === true && $waiting['trial']['bootEnvironment'] === 'update-x' && $waiting['installable'] === false, 'An update waiting for its first boot asks for a restart.');
+	$state->update(function (array $s): array {
+		$s['trial'] = null;
+		$s['last_failure'] = ['at' => 5, 'release' => '2.0.0-dev.20261117.1', 'reason' => 'The packet filter is not enabled with a rule set.'];
+		return $s;
+	});
+	sysCheck($update->state($settings)['failure']['reason'] === 'The packet filter is not enabled with a rule set.', 'A failed first boot is shown with its reason.');
+	$state->update(function (array $s): array {
+		$s['last_failure'] = null;
+		return $s;
+	});
+	sysCheck($fake->changes() === [], 'Reading changes nothing and never fetches.');
+	$summary = $update->planSummary($settings, new BootEnvironmentSettings());
+	sysCheck($summary['change'] === 3 && $summary['bootEnvironment'] && $summary['automaticRollback'] && $summary['reboot'] && !$summary['downgrade'] && !$summary['removesSystem'],
+		'The fleet summary counts the layers that change.');
+	sysCheck($update->planSummary(new UpdateSettings(UpdatePolicy::defaults()->withInterval(UpdateInterval::Off)), new BootEnvironmentSettings()) === null, 'With the check off the fleet summary is empty.');
 
-	// 7. One at a time: a running job refuses a second update, a check, a restart.
-	$fake->hold = true;
-	$fake->bootEnvironments = ['default'];
-	$busy = $make($fake, '-b');
-	$busy->start($settings, false);
-	$envCount = count($fake->bootEnvironments);
-	$refuses(fn() => $busy->start($settings, false), DomainException::class, 'still running');
-	$refuses(fn() => $busy->check(), DomainException::class, 'still running');
-	$refuses(fn() => $busy->reboot(), DomainException::class, 'still running');
-	sysCheck(count($fake->bootEnvironments) === $envCount && $busy->state($settings)['status']['state'] === 'running', 'A refused second update leaves no extra boot environment.');
-	$fake->release();
-	// A package job from the Package Manager shares the lock: after an unrelated job replaced the record, the restart marker is still honoured.
-	$fake->hold = false;
-	$busy->job()->start([PackageCatalog::PKG, 'install', '-y', 'x'], ['operation' => 'install', 'package' => 'x', 'repository' => 'FreeSense']);
-	sysCheck($busy->state($settings)['rebootRequired'] === true, 'A later package job does not lose the restart-required state.');
+	// 3. The check job.
+	$checker = $make($fake, '-check');
+	$checker->check($settings);
+	$job = $fake->changes()[0];
+	sysCheck(array_slice($job, 10) === [SystemUpdate::TOOL, 'check', 'devel'], 'The check is the updater with the policy channel, as a job.');
+	sysCheck($checker->state($settings)['status']['job']['operation'] === 'system-check', 'The check is recorded as its own operation.');
 
-	// 8. A failed update does not ask for a restart.
-	$fake->jobLog = "pkg: failure\nFS-JOB-EXIT 1\n";
-	$failing = $make($fake, '-c');
-	$failing->start($settings, false);
-	$failed = $failing->state($settings);
-	sysCheck($failed['status']['state'] === 'failed' && $failed['status']['exitCode'] === 1 && $failed['rebootRequired'] === false, 'A failed update needs no restart.');
-	$fake->jobLog = "Upgrading FreeSense-system...\nFS-JOB-EXIT 0\n";
-
-	// 8b. Automatic boot environments switched off: the running system is updated in place after the confirmation.
-	$off = new BootEnvironmentSettings(false, true, 3, 300);
-	$before = count($fake->changes());
-	$refuses(fn() => $make($fake, '-c2')->start($settings, false, $off), UfsConfirmationRequired::class, 'turned off');
-	$inPlace = $make($fake, '-c3')->start($settings, true, $off);
-	$last = $fake->changes()[count($fake->changes()) - 1];
-	sysCheck($inPlace['bootEnvironment'] === null && count($fake->changes()) === $before + 1
-		&& array_slice($last, 10, 6) === [PackageCatalog::PKG, '-o', 'REPOS_DIR=' . (new PackageRepositoryFiles())->reposDirectories(false),
-		'upgrade', '-y', '-U'],
-		'With automatic boot environments off, pkg upgrades the running system and no clone is made.');
-
-	// 8c. Retention: automatic, unused, settled environments beyond retention_auto - 1 are destroyed before the new clone.
-	$fake->bootEnvironments = ['default', 'update-old1', 'update-old2', 'update-old3', 'manual-one', 'update-waiting'];
-	$fake->props = ['update-old1' => ['origin' => 'automatic', 'created' => '2026-01-01T00:00:00Z', 'health' => 'healthy'],
-		'update-old2' => ['origin' => 'automatic', 'created' => '2026-02-01T00:00:00Z', 'health' => 'failed'],
-		'update-old3' => ['origin' => 'automatic', 'created' => '2026-03-01T00:00:00Z', 'health' => 'healthy'],
-		'manual-one' => ['origin' => 'manual'], 'update-waiting' => ['origin' => 'automatic', 'created' => '2025-01-01T00:00:00Z', 'health' => 'pending']];
-	$kept = $make($fake, '-c4')->start($settings, false, new BootEnvironmentSettings(true, true, 2, 300));
-	sysCheck(!in_array('update-old1', $fake->bootEnvironments, true) && !in_array('update-old2', $fake->bootEnvironments, true)
-		&& in_array('update-old3', $fake->bootEnvironments, true) && in_array('manual-one', $fake->bootEnvironments, true) && in_array('update-waiting', $fake->bootEnvironments, true)
-		&& in_array($kept['bootEnvironment'], $fake->bootEnvironments, true), 'Retention keeps the newest automatic one plus the new clone; manual and pending ones stay.');
-	$fake->bootEnvironments = ['default'];
-	$fake->props = [];
-
-	// 9. UFS: no boot environment, the update waits for the confirmation.
+	// 4. The install job and its preconditions.
+	$fake->ran = [];
+	$installer = $make($fake, '-a');
+	$started = $installer->start($settings, new BootEnvironmentSettings());
+	sysCheck(is_string($started['job']) && $started['bootEnvironment'] === null && array_slice($fake->changes()[0], 10) === [SystemUpdate::TOOL, 'apply', 'devel']
+		&& $installer->state($settings)['status']['job']['operation'] === 'system-update', 'Install runs the updater apply as the one job.');
+	$fake->ran = [];
+	$state->recordTrial(['boot_environment' => 'update-x', 'release' => 'r', 'created' => 1, 'layers' => [], 'at' => 2]);
+	$refuses(fn() => $make($fake, '-b')->start($settings, new BootEnvironmentSettings()), DomainException::class, 'waits for a restart');
+	$state->update(function (array $s): array {
+		$s['trial'] = null;
+		return $s;
+	});
+	$refuses(fn() => $make($fake, '-c')->start($settings, new BootEnvironmentSettings(false)), DomainException::class, 'turned off');
 	$fake->zfs = false;
-	$ufs = $make($fake, '-d');
-	sysCheck($ufs->state($settings)['zfs'] === false, 'The state says there are no boot environments.');
-	$refuses(fn() => $ufs->start($settings, false), UfsConfirmationRequired::class, 'UFS');
-	$before = count($fake->changes());
-	$refuses(fn() => $ufs->start($settings, false), UfsConfirmationRequired::class);
-	sysCheck(count($fake->changes()) === $before, 'Without the confirmation no job starts.');
-	$confirmed = $ufs->start($settings, true);
-	sysCheck($confirmed['bootEnvironment'] === null && count($fake->changes()) === $before + 1, 'With the confirmation the update runs without a boot environment.');
+	$refuses(fn() => $make($fake, '-d')->start($settings, new BootEnvironmentSettings()), DomainException::class, 'needs ZFS; use the console recovery or reinstall');
+	sysCheck($make($fake, '-d')->state($settings)['zfs'] === false && $make($fake, '-d')->state($settings)['installable'] === false, 'On UFS the page notifies and cannot install.');
+	$fake->zfs = true;
+	$check(['up_to_date' => true]);
+	$refuses(fn() => $make($fake, '-e')->start($settings, new BootEnvironmentSettings()), DomainException::class, 'Check for updates first');
+	$check(['refusals' => ['This release does not fit the base system it ships with (base ABI).']]);
+	$refuses(fn() => $make($fake, '-e')->start($settings, new BootEnvironmentSettings()), DomainException::class, 'base ABI');
+	$check(['refusals' => [], 'up_to_date' => false]);
+	$narrow = new UpdateChannelCatalog([UpdateChannel::Stable], null);
+	$refuses(fn() => $make($fake, '-f', $narrow)->start($settings, new BootEnvironmentSettings()), DomainException::class, 'downgrade the running system');
+	sysCheck($fake->changes() === [], 'A refused install starts no job.');
+	$fake->hold = true;
+	$busy = $make($fake, '-g');
+	$busy->start($settings, new BootEnvironmentSettings());
+	$refuses(fn() => $busy->start($settings, new BootEnvironmentSettings()), DomainException::class, 'still running');
+	$refuses(fn() => $busy->check($settings), DomainException::class, 'still running');
+	$refuses(fn() => $busy->reboot(), DomainException::class, 'still running');
+	$fake->release();
+	$fake->hold = false;
+
+	// 5. The recovery job.
+	$fake->ran = [];
+	file_put_contents($root . '/manifest.json', '{}');
+	file_put_contents($root . '/manifest.json.sig', 'x');
+	$recovery = $make($fake, '-h');
+	$refuses(fn() => $recovery->recover('relative.json', false), DomainException::class, 'absolute path');
+	$refuses(fn() => $recovery->recover($root . '/none.json', false), DomainException::class, '.sig');
+	$recovery->recover($root . '/manifest.json', false);
+	sysCheck(array_slice($fake->changes()[0], 10) === [SystemUpdate::TOOL, 'recover', $root . '/manifest.json'], 'Recovery runs the updater with the manifest path.');
+	$fake->zfs = false;
+	$ufs = $make($fake, '-i');
+	$refuses(fn() => $ufs->recover($root . '/manifest.json', false), UfsConfirmationRequired::class, 'cannot be rolled back');
+	$fake->ran = [];
+	$ufs->recover($root . '/manifest.json', true);
+	sysCheck(array_slice($fake->changes()[0], 10) === [SystemUpdate::TOOL, 'recover', $root . '/manifest.json', '--no-rollback'], 'A confirmed UFS recovery passes --no-rollback.');
 	$fake->zfs = true;
 
-	// 10. A boot environment that cannot be created stops the update.
-	$bad = new FakeSystem();
-	$bad->bootEnvironments = ['default'];
-	$noCreate = new SystemUpdate($bad(...), new PackageCatalog($bad(...), new PackageRepositoryFiles()), new PackageJob($bad(...), $root . '/job-e'),
-		new SystemRepositories($root . '/repos'),
-		new BootEnvironmentService(static function (array $argv, int $max) use ($bad): CommandOutput {
-			return $argv[1] === 'list' ? $bad($argv, $max) : new CommandOutput(1, '');
-		}), new UpdateChannelCatalog(UpdateChannel::cases(), null), $root . '/state-e', $root . '/db', static fn(): int => 1790003600);
-	$refuses(fn() => $noCreate->start($settings, false), RuntimeException::class);
-	sysCheck(array_filter($bad->changes(), static fn(array $argv): bool => $argv[0] === '/usr/local/libexec/freesense-daemon-exec') === [],
-		'No update starts when its boot environment cannot be created.');
-
-	// 11. The check job and the restart.
+	// 6. The restart and the dashboard notice.
 	$fake->ran = [];
-	$checker = $make($fake, '-f');
-	$checker->check();
-	$job = $fake->changes()[0];
-	sysCheck(array_slice($job, 10) === [PackageCatalog::PKG, '-o', 'REPOS_DIR=' . (new PackageRepositoryFiles())->reposDirectories(false), 'update', '-f'],
-		'The check fetches the system catalogues through the job.');
-	sysCheck($checker->state($settings)['status']['job']['operation'] === 'system-check', 'The check is recorded as its own operation.');
-	$fake->ran = [];
-	$checker->reboot();
+	$restarter = $make($fake, '-j');
+	$restarter->reboot();
 	sysCheck($fake->ran === [['/sbin/shutdown', '-r', 'now']], 'The restart is the command the console uses.');
 	$fake->shutdownExit = 1;
-	$refuses(fn() => $checker->reboot(), RuntimeException::class, 'restart request failed');
+	$refuses(fn() => $restarter->reboot(), RuntimeException::class, 'restart request failed');
+	$notice = $make($fake, '-k', new UpdateChannelCatalog(UpdateChannel::cases(), null));
+	sysCheck($notice->dashboardNotice($settings) === ['available' => true, 'version' => '2.0.0-dev.20261117.1']
+		&& $notice->dashboardNotice(new UpdateSettings(UpdatePolicy::defaults()->withInterval(UpdateInterval::Off))) === null, 'The dashboard notice follows the update policy.');
+	$check(['up_to_date' => true]);
+	sysCheck($notice->dashboardNotice($settings)['available'] === false, 'The release the system runs is not an update.');
+	$check(['up_to_date' => false]);
 
-	// 12. The dashboard notice follows the Disable-check flag.
-	$fake->offered = '2.0.1';
-	$fake->installed = '2.0.0';
-	$notice = $make($fake, '-g');
-	sysCheck($notice->dashboardNotice($settings) === ['available' => true, 'version' => '2.0.1'] && $notice->dashboardNotice(new UpdateSettings(UpdateChannel::Stable, true)) === null,
-		'The dashboard check is off when Disable-check is set, and reports a newer version otherwise.');
-	$fake->offered = '2.0.0';
-	sysCheck($notice->dashboardNotice($settings) === ['available' => false, 'version' => '2.0.0'], 'An equal version is not an update.');
-	$fake->offered = '2.0.1';
-
-	// 13. Command and reader registration.
+	// 7. Command and reader registration.
 	$grant = 'page-system-update';
 	sysCheck(SystemUpdateForm::Start->permission() === ApiPermission::EditSystemUpdate && SystemUpdateForm::Check->path() === '/api/v1/system/update/check'
 		&& SystemUpdateForm::Start->path() === '/api/v1/system/update/start' && SystemUpdateForm::Reboot->path() === '/api/v1/system/update/reboot'
-		&& isset(SystemUpdateForm::Reboot->schema()['confirmation'])
-			&& SystemUpdateForm::Start->schema()['fields']['confirmUfs']['type'] === 'boolean', 'The commands sit under the page path.');
+		&& isset(SystemUpdateForm::Reboot->schema()['confirmation']) && SystemUpdateForm::Start->schema()['fields'] === [], 'The commands sit under the page path.');
 	sysCheck(ApiPermission::SystemUpdate->permits([$grant], []) && ApiPermission::EditSystemUpdate->permits([$grant], [])
-		&& !ApiPermission::EditSystemUpdate->permits([$grant], [], true)
-		&& !ApiPermission::SystemUpdate->permits(['page-system-update-settings'], [])
-			&& !ApiPermission::EditSystemUpdate->permits([$grant, 'user-config-readonly'], []), 'The grant governs the page.');
+		&& !ApiPermission::EditSystemUpdate->permits([$grant], [], true) && !ApiPermission::SystemUpdate->permits(['page-system-update-settings'], [])
+		&& !ApiPermission::EditSystemUpdate->permits([$grant, 'user-config-readonly'], []), 'The grant governs the page.');
 	foreach (SystemUpdateForm::cases() as $form) {
 		sysCheck(ManagementRouter::systemCommands()[$form->value] === $form, 'The command is registered with the router.');
 	}
@@ -390,11 +253,11 @@ try {
 	mkdir($configDir, 0700);
 	$store = new ConfigurationStore($configDir);
 	$store->initialize();
-	$store->save('<freesense format="2.0"><system><hostname>fw</hostname><pkg_repo_conf_path>stable</pkg_repo_conf_path></system></freesense>');
-	$page = new SystemUpdatePage($make($fake, '-h'));
+	$store->save('<freesense format="2.0"><system><hostname>fw</hostname><update><policy><channel>devel</channel></policy></update></system></freesense>');
+	$page = new SystemUpdatePage($make($fake, '-l'));
 	$packet = $page->read($store, $store->document(), SystemUpdateForm::PATH)->packet();
-	sysCheck($packet['status'] === 200 && $packet['body']['data']['availableVersion'] === '2.0.1' && $packet['body']['data']['log']['offset'] === 0
-		&& $packet['body']['data']['channel'] === 'stable', 'The reader serves the state and the log.');
+	sysCheck($packet['status'] === 200 && $packet['body']['data']['availableVersion'] === '2.0.0-dev.20261117.1' && $packet['body']['data']['log']['offset'] === 0
+		&& $packet['body']['data']['channel'] === 'devel' && $packet['body']['data']['automaticBootEnvironments'] === true, 'The reader serves the state and the log.');
 	sysCheck($page->read($store, $store->document(), SystemUpdateForm::PATH . '/x')->packet()['status'] === 404, 'The reader serves the page path only.');
 
 	$run = static function (SystemUpdateForm $form, array $body, ?Closure $authorize, SystemUpdate $service) use ($store): array {
@@ -410,26 +273,26 @@ try {
 		}
 		throw new RuntimeException('Expected a refusal.');
 	};
-	$fake->plan = "Installed packages to be UPGRADED:\n\tFreeSense-system: 2.0.0 -> 2.0.1 [FreeSense]\n\nNumber of packages to be upgraded: 1\n";
+	$reject(fn() => $run(SystemUpdateForm::Start, [], static fn() => throw new FormError(403, 'forbidden', 'No.'), $make($fake, '-m')), 403, 'forbidden');
+	$ok = $run(SystemUpdateForm::Start, [], null, $make($fake, '-m'));
+	sysCheck($ok['message'] === 'The update started.' && is_string($ok['job']), 'The command starts the job.');
 	$fake->zfs = false;
-	$reject(fn() => $run(SystemUpdateForm::Start, ['confirmUfs' => false], null, $make($fake, '-i')), 409, 'ufs_confirmation_required');
-	$reject(fn() => $run(SystemUpdateForm::Start, ['confirmUfs' => 'yes'], null, $make($fake, '-i')), 422, 'invalid_fields');
-	$reject(fn() => $run(SystemUpdateForm::Start, ['confirmUfs' => true], static fn() => throw new FormError(403, 'forbidden', 'No.'), $make($fake, '-i')), 403, 'forbidden');
-	$ok = $run(SystemUpdateForm::Start, ['confirmUfs' => true], null, $make($fake, '-i'));
-	sysCheck($ok['message'] === 'The update started.' && is_string($ok['job']) && $ok['bootEnvironment'] === null, 'The command starts the job.');
+	$reject(fn() => $run(SystemUpdateForm::Start, [], null, $make($fake, '-n')), 409, 'update_refused');
+	$fake->zfs = true;
 	$fake->hold = true;
-	$held = $make($fake, '-j');
-	$held->job()->start([PackageCatalog::PKG, 'install', '-y', 'x'], ['operation' => 'install', 'package' => 'x', 'repository' => 'FreeSense']);
+	$held = $make($fake, '-o');
+	$held->job()->start(['/usr/local/sbin/pkg-static', 'install', '-y', 'x'], ['operation' => 'install', 'package' => 'x', 'repository' => 'FreeSense']);
 	$reject(fn() => $run(SystemUpdateForm::Check, [], null, $held), 409, 'update_refused');
 	$fake->release();
 	$fake->hold = false;
-	$checked = $run(SystemUpdateForm::Check, [], null, $make($fake, '-j2'));
+	$checked = $run(SystemUpdateForm::Check, [], null, $make($fake, '-p'));
 	sysCheck($checked['message'] === 'Checking for updates.' && is_string($checked['job']), 'The check command starts the job.');
 	$fake->shutdownExit = 0;
-	$restarted = $run(SystemUpdateForm::Reboot, [], null, $make($fake, '-k'));
+	$restarted = $run(SystemUpdateForm::Reboot, [], null, $make($fake, '-q'));
 	sysCheck($restarted === ['message' => 'The appliance is restarting.'], 'The restart command answers before the appliance goes down.');
 	$fake->shutdownExit = 1;
-	$reject(fn() => $run(SystemUpdateForm::Reboot, [], null, $make($fake, '-k')), 503, 'update_failed');
+	$reject(fn() => $run(SystemUpdateForm::Reboot, [], null, $make($fake, '-q')), 503, 'update_failed');
+	sysCheck(ReleaseUpdate::UFS_REFUSAL === 'Automatic update needs ZFS; use the console recovery or reinstall.', 'The UFS refusal is one sentence in one place.');
 } finally {
 	sysRemove($root);
 }

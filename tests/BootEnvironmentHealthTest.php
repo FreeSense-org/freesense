@@ -15,7 +15,6 @@ use FreeSense\System\BootEnvironments\BootEnvironmentService;
 use FreeSense\System\BootEnvironments\BootEnvironmentSettings;
 use FreeSense\System\BootEnvironments\BootHealthCheck;
 use FreeSense\System\BootEnvironments\BootHealthProbe;
-use FreeSense\System\BootEnvironments\EnvironmentUpdate;
 use FreeSense\System\CommandOutput;
 use FreeSense\System\Packages\PackageCatalog;
 use FreeSense\System\Packages\PackageRepositoryFiles;
@@ -195,90 +194,14 @@ $refuses(fn() => $automatic->prepare(new BootEnvironmentSettings()), RuntimeExce
 bhCheck(count($fake->flags) === 2, 'A clone whose marks cannot be written is destroyed again.');
 $fake->failSet = false;
 
-// 4. The package step: mount, chroot mounts, pkg -c, version, unmount, pending, activate once.
-$mountRoot = sys_get_temp_dir() . '/fs20-beupd-' . bin2hex(random_bytes(6));
-$said = [];
-$commands = [];
-$exit = 0;
-$runner = static function (array $argv) use (&$commands, &$exit, $fake): int {
-	$commands[] = $argv;
-	bhCheck(isset($fake->mounted[array_key_last($fake->mounted)]), 'pkg runs while the clone is mounted.');
-	return $exit;
-};
-$catalog = new PackageCatalog($fake(...), new PackageRepositoryFiles());
-// The chroot needs devfs and the file repository (here a lab directory outside the clone); https repositories need nothing.
-$repoRoot = sys_get_temp_dir() . '/fs20-berepos-' . bin2hex(random_bytes(6));
-mkdir($repoRoot . '/conf', 0700, true);
-mkdir($repoRoot . '/medium', 0700);
-file_put_contents($repoRoot . '/conf/FreeSense.conf', "FreeSense: {
-	url: \"file://$repoRoot/medium\",
-	signature_type: \"none\",
-	enabled: yes
-}
-"
-	. "FreeSense-net: {
-	url: \"https://pkg.example.invalid/x\",
-	enabled: yes
-}
-FreeSense-off: {
-	url: \"file:///nowhere\",
-	enabled: no
-}
-");
-$mounts = [];
-$chrootCommand = static function (array $argv, int $max) use (&$mounts): CommandOutput {
-	if ($argv[0] === FreeSense\System\BootEnvironments\ChrootMounts::MOUNT) {
-		$mounts[end($argv)] = $argv;
-	} else {
-		bhCheck($argv[0] === FreeSense\System\BootEnvironments\ChrootMounts::UMOUNT, 'Only mount and umount prepare the chroot.');
-		unset($mounts[end($argv)]);
-	}
-	return new CommandOutput(0, '');
-};
-$chroot = new FreeSense\System\BootEnvironments\ChrootMounts($chrootCommand(...), new FreeSense\System\Packages\SystemRepositories($repoRoot . '/conf'));
-bhCheck($chroot->repositoryDirectories() === ["$repoRoot/medium"], 'Only enabled file repositories are mounted into the chroot.');
-$runner = static function (array $argv) use (&$commands, &$exit, $fake, &$mounts, $repoRoot): int {
-	$commands[] = $argv;
-	$root = $argv[4];
-	bhCheck(isset($fake->mounted[array_key_last($fake->mounted)]), 'pkg runs while the clone is mounted.');
-	bhCheck(($mounts["$root/dev"] ?? null) === ['/sbin/mount', '-t', 'devfs', 'devfs', "$root/dev"]
-		&& ($mounts["$root$repoRoot/medium"] ?? null) === ['/sbin/mount', '-t', 'nullfs', '-o', 'ro', "$repoRoot/medium", "$root$repoRoot/medium"],
-		'devfs and the read-only file repository are mounted inside the clone while pkg runs.');
-	return $exit;
-};
-$updater = new EnvironmentUpdate($service, $properties, $catalog, $runner, static function (string $line) use (&$said): void { $said[] = $line; }, $chroot, $mountRoot);
-bhCheck($updater->run($name) === 0, 'The package step succeeds.');
-bhCheck($commands === [[PackageCatalog::PKG, '-o', 'REPOS_DIR=' . (new PackageRepositoryFiles())->reposDirectories(false), '-c', "$mountRoot/$name", 'upgrade', '-y', '-U']],
-	'pkg upgrades inside the mounted clone (chroot, so install scripts run there) from the system repositories only.');
-bhCheck($mounts === [], 'The chroot mounts are taken down after pkg.');
-bhCheck($fake->mounted === [] && $fake->props[$name]['health'] === 'pending' && $fake->props[$name]['version'] === '2.0.1-DEVELOPMENT'
-	&& $fake->flags[$name] === 'T' && $fake->flags['default'] === 'NR',
-	'The clone is unmounted, pending, versioned and used for the next boot only; the running one stays the default.');
-bhCheck(str_contains(end($said), 'next boot only'), 'The log says what happens next.');
-$refuses(fn() => $updater->run($name), DomainException::class, 'not prepared');
+// 4. The package step of an update is ReleaseInstaller (ReleaseUpdateTest). Here two prepared clones stand in for its results: one
+// staged for the next boot, one whose installation failed.
+$fake->props[$name]['health'] = 'pending';
+$fake->props[$name]['version'] = '2.0.1-DEVELOPMENT';
+$fake->flags[$name] = 'T';
+bhCheck($fake->flags['default'] === 'NR', 'The running environment stays the default while a clone is staged.');
 $second = $automatic->prepare(new BootEnvironmentSettings());
-$exit = 1;
-bhCheck($updater->run($second['name']) === 1 && $fake->props[$second['name']]['health'] === 'failed' && $fake->flags[$second['name']] === '' && $fake->mounted === [],
-	'A failed upgrade leaves the clone inactive, unmounted and marked failed.');
-$failingChroot = new FreeSense\System\BootEnvironments\ChrootMounts(static function (array $argv) use (&$mounts): CommandOutput {
-	if ($argv[0] === '/sbin/mount' && in_array('nullfs', $argv, true)) {
-		return new CommandOutput(1, '');
-	}
-	if ($argv[0] === '/sbin/mount') {
-		$mounts[end($argv)] = true;
-	} else {
-		unset($mounts[end($argv)]);
-	}
-	return new CommandOutput(0, '');
-}, new FreeSense\System\Packages\SystemRepositories($repoRoot . '/conf'));
-$third = $automatic->prepare(new BootEnvironmentSettings());
-$commands = [];
-$broken = new EnvironmentUpdate($service, $properties, $catalog, $runner, static function (string $line) use (&$said): void { $said[] = $line; }, $failingChroot, $mountRoot);
-bhCheck($broken->run($third['name']) !== 0 && $commands === [] && $mounts === [] && $fake->props[$third['name']]['health'] === 'failed' && $fake->mounted === [],
-	'A chroot that cannot be prepared runs no pkg, takes devfs down again and fails the job.');
-$service->destroy($third['name']);
-exec('rm -rf ' . escapeshellarg($repoRoot) . ' ' . escapeshellarg($mountRoot));
-@rmdir($mountRoot);
+$fake->props[$second['name']]['health'] = 'failed';
 
 // 5. Retention keeps retention_auto - 1 old automatic environments before a new clone; pending, in-use and manual ones stay.
 $fake->props[$name]['created'] = '2026-01-01T00:00:00Z';
@@ -355,20 +278,46 @@ try {
 	$store->initialize();
 	$store->save('<freesense format="2.0"><system><hostname>fw</hostname></system></freesense>');
 	$answers = ['/sbin/pfctl -s info' => [0, "Status: Enabled for 0 days\n"], '/sbin/pfctl -s rules' => [0, "pass all\n"],
-		BootHealthProbe::MANAGEMENT . ' webui-status' => [0, "state=active\nrunning=yes\n"]];
+		BootHealthProbe::MANAGEMENT . ' webui-status' => [0, "state=active\nrunning=yes\n"], '/sbin/ifconfig -l -u' => [0, "lo0 em0 pflog0\n"]];
 	$seen = [];
 	$probe = new BootHealthProbe($store, static function (array $argv, int $max) use (&$answers, &$seen): CommandOutput {
 		$seen[] = $argv;
 		[$code, $out] = $answers[implode(' ', $argv)];
 		return new CommandOutput($code, $out);
 	});
-	bhCheck($probe() === [] && count($seen) === 3, 'A healthy system passes.');
+	bhCheck($probe() === [] && count($seen) === 4, 'A healthy system passes.');
 	$answers['/sbin/pfctl -s info'] = [0, "Status: Disabled\n"];
 	$answers[BootHealthProbe::MANAGEMENT . ' webui-status'] = [0, "state=active\nrunning=no\n"];
 	bhCheck($probe() === ['The packet filter is not enabled with a rule set.', 'The WebUI is enabled but does not run.'], 'Each failing part is named.');
 	$answers['/sbin/pfctl -s info'] = [0, "Status: Enabled\n"];
 	$answers[BootHealthProbe::MANAGEMENT . ' webui-status'] = [0, "state=disabled\nrunning=no\n"];
 	bhCheck($probe() === [], 'A WebUI the administrator disabled is not a failure.');
+	// The network, route and service checks: each runs only when the configuration asks for it, and names what is wrong.
+	$answers['/sbin/ifconfig -l -u'] = [0, "lo0 pflog0 enc0
+"];
+	bhCheck($probe() === ['No network interface is up.'], 'Only loopback and virtual interfaces up is not a network.');
+	$answers['/sbin/ifconfig -l -u'] = [0, "em0
+"];
+	$store->save('<freesense format="2.0"><system><hostname>fw</hostname></system><gateways><gateway_item><name>WAN_DHCP</name></gateway_item></gateways>'
+		. '<unbound><enable/></unbound><dhcpd><lan><enable/></lan></dhcpd></freesense>');
+	$answers['/usr/bin/netstat -rn -f inet'] = [0, "Destination Gateway Flags
+10.0.0.0/24 link#1 U
+"];
+	$answers[BootHealthProbe::RESOLVER . ' status'] = [0, "Resolver stopped.
+"];
+	$answers[BootHealthProbe::DHCP4 . ' status'] = [1, "DHCPv4 stopped.
+"];
+	bhCheck($probe() === ['There is no default route although a gateway is configured.', 'The DNS Resolver is enabled but does not run.',
+		'The DHCP server is enabled but does not run.'], 'A configured gateway needs a default route and enabled services need to run.');
+	$answers['/usr/bin/netstat -rn -f inet'] = [0, "Destination Gateway Flags
+default 10.0.0.1 UGS
+"];
+	$answers[BootHealthProbe::RESOLVER . ' status'] = [0, "Resolver running.
+"];
+	$answers[BootHealthProbe::DHCP4 . ' status'] = [0, "DHCPv4 running with verified interface bindings.
+"];
+	bhCheck($probe() === [], 'A default route and running services pass.');
+	$store->save('<freesense format="2.0"><system><hostname>fw</hostname></system></freesense>');
 
 	// 10. The page: health, version, origin and description columns; pending environments cannot be destroyed or renamed.
 	$fake->flags = ['default' => 'NR', 'update-x' => 'T'];
