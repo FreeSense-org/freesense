@@ -53,7 +53,7 @@ export async function render(ctx) {
 		values: {revision: data.revision, id: row.index}, api, signal, done, ...extra});
 	const cached = row => {
 		const box = el('div');
-		box.append(el('div', 'IPv4: ' + (row.cached ?? t('N/A'))), el('div', 'IPv6: ' + (row.cached6 ?? t('N/A'))));
+		box.append(el('div', t('IPv4: {address}', {address: row.cached ?? t('N/A')})), el('div', t('IPv6: {address}', {address: row.cached6 ?? t('N/A')})));
 		return box;
 	};
 	recordList(content, {

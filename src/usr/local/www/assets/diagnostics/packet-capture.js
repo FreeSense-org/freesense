@@ -4,7 +4,7 @@
 // of the last capture. A capture always ends at its duration or size limit.
 import {registerForm} from '../shared/commands.js';
 import {settingsForm, withHelp} from '../shared/settings-form.js';
-import {message} from '../shared/language.js';
+import {message, formatDateTime} from '../shared/language.js';
 import {facts} from '../shared/page-parts.js';
 import {badge, banner, button, card, choices, control, el, errorOutput, hint, style, toolbar, toolbarFill, toSwitch} from '../shared/ui.js';
 
@@ -13,7 +13,7 @@ const text = (...sentences) => sentences.map(sentence => message(sentence)).join
 const reasons = {stopped: 'Stopped by the operator', count: 'Packet count reached', duration: 'Maximum duration reached',
 	size: 'Maximum file size reached', ended: 'Ended', failed: 'Failed'};
 const size = bytes => bytes < 1024 ? bytes + ' B' : bytes < 1048576 ? (bytes / 1024).toFixed(1) + ' KiB' : (bytes / 1048576).toFixed(1) + ' MiB';
-const moment = seconds => seconds ? new Date(seconds * 1000).toLocaleString(document.documentElement.lang) : '–';
+const moment = seconds => seconds ? formatDateTime(seconds) : '–';
 const fields = (section, tagged) => [section + '_section_match', ...(tagged ? ['tagged_taglevel', 'tagged_tag_match', 'tagged_tag'] : []),
 	...['ipaddress', 'macaddress', 'ethertype', 'protocol', 'port'].flatMap(type => [section + '_' + type + '_match', section + '_' + type])];
 

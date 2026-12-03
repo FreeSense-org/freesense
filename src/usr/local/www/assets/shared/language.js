@@ -10,6 +10,29 @@ let plurals = new Intl.PluralRules('en-US');
 
 export function configureLanguage(load) { loadBundle = load; }
 
+let tag = 'en-US';
+
+/** The BCP 47 tag of the selected language (de-DE): dates, times and numbers follow it, not the browser's own setting. */
+export function locale() { return tag; }
+
+const formatters = new Map();
+function formatter(kind, options) {
+	const key = kind + tag + JSON.stringify(options ?? null);
+	if (!formatters.has(key)) formatters.set(key, kind === 'number' ? new Intl.NumberFormat(tag, options) : new Intl.DateTimeFormat(tag, options));
+	return formatters.get(key);
+}
+
+/** A date and time in the selected language; 24 hour clock where the language uses one (German, Danish). Seconds since the epoch. */
+export function formatDateTime(seconds, options = {dateStyle: 'medium', timeStyle: 'medium'}) { return formatter('date', options).format(new Date(seconds * 1000)); }
+export function formatDate(seconds, options = {dateStyle: 'medium'}) { return formatter('date', options).format(new Date(seconds * 1000)); }
+export function formatTime(seconds = Date.now() / 1000, options = {timeStyle: 'medium'}) { return formatter('date', options).format(new Date(seconds * 1000)); }
+export function formatNumber(value, options) { return formatter('number', options).format(value); }
+
+// Headings, labels, paragraphs, buttons and table headers hold fixed interface text, so the element builders translate it; every
+// other element shows what it is given (account data never goes through the catalogue).
+const FIXED_TEXT = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'label', 'legend', 'summary', 'caption', 'th', 'dt', 'button', 'p', 'strong', 'small']);
+export function elementText(tag, text) { return FIXED_TEXT.has(tag) ? message(text) : text; }
+
 /** Load the catalogue of a language from the server. English, an unknown code or a failed request leave the built-in English text. */
 export async function setLanguage(code) {
 	const requested = ++generation;
@@ -23,15 +46,16 @@ export async function setLanguage(code) {
 	}
 	if (requested !== generation) return false;
 	const messages = bundle?.messages && typeof bundle.messages === 'object' ? bundle.messages : {};
-	const tag = typeof bundle?.meta?.tag === 'string' ? bundle.meta.tag : 'en-US';
+	const bundleTag = typeof bundle?.meta?.tag === 'string' ? bundle.meta.tag : 'en-US';
 	try {
-		plurals = new Intl.PluralRules(tag);
+		plurals = new Intl.PluralRules(bundleTag);
 	} catch {
 		plurals = new Intl.PluralRules('en-US');
 	}
-	const changed = document.documentElement.lang !== tag;
+	const changed = document.documentElement.lang !== bundleTag;
 	catalogue = messages;
-	document.documentElement.lang = tag;
+	tag = bundleTag;
+	document.documentElement.lang = bundleTag;
 	return changed;
 }
 

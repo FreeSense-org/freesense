@@ -34,7 +34,8 @@ if ($missing !== []) {
 foreach (['/assets/third-party/bootstrap/bootstrap.bundle.min.js' => 'text/javascript', '/assets/shared/bootstrap.js' => 'text/javascript',
 	'/assets/shell/icons/check.svg' => 'image/svg+xml',
 	'/assets/shell/icons/close.svg' => 'image/svg+xml', '/assets/shell/icons/indeterminate.svg' => 'image/svg+xml',
-		'/assets/shell/icons/chevron.svg' => 'image/svg+xml', '/assets/shell/icons/search.svg' => 'image/svg+xml'] as $path => $type) {
+		'/assets/shell/icons/chevron.svg' => 'image/svg+xml', '/assets/shell/icons/search.svg' => 'image/svg+xml',
+		'/assets/shell/icons/favicon.svg' => 'image/svg+xml'] as $path => $type) {
 	$route = ManagementRoute::resolve($path);
 	if ($route === null || $route->publicFile()[1] !== $type) {
 		throw new RuntimeException("Wrong or missing route type for $path");

@@ -132,6 +132,8 @@ $service = new BootEnvironmentService($ufs(...));
 beCheck($service->environments() === null, 'A failing bectl means no boot environments.');
 $missing = new BootEnvironmentService(static fn() => throw new RuntimeException('Cannot start system query.'));
 beCheck($missing->environments() === null, 'A missing bectl means no boot environments.');
+beCheck(BootEnvironmentService::standard(sys_get_temp_dir() . '/no-zfs-device-' . bin2hex(random_bytes(4)))->environments() === null,
+	'Without /dev/zfs bectl is not run: it would load the ZFS module on a UFS installation.');
 $refuses(fn() => $service->create('x'), DomainException::class, 'need ZFS');
 $refuses(fn() => $service->destroy('old'), DomainException::class, 'need ZFS');
 beCheck($ufs->changes() === [], 'Nothing is run to change a system without ZFS.');

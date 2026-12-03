@@ -4,7 +4,7 @@ import {actionLink, badge, emptyState, pageActions, statTile, toolbar, toolbarFi
 import {areaChart} from '../shared/live-chart.js';
 import {icon} from '../shared/icons.js';
 import {diagnosticPage, node} from '../shared/diagnostic-filters.js';
-import {message as translated} from '../shared/language.js';
+import {message as translated, formatDateTime} from '../shared/language.js';
 
 const label = state => state[0].toUpperCase() + state.slice(1);
 const measure = (value,unit) => value === null ? '—' : Number(value.toFixed(2)) + unit;
@@ -63,7 +63,7 @@ export async function gatewayGroupStatusPage(content,api,signal,permissions,tabl
 				if (gateway.description) name.append(node('div',gateway.description));
 				state.append(node('div',gateway.reason));
 				if (gateway.sampled_at !== null) {
-					const time = node('time',new Date(gateway.sampled_at*1000).toLocaleString());
+					const time = node('time',formatDateTime(gateway.sampled_at));
 					time.dateTime = new Date(gateway.sampled_at*1000).toISOString();
 					time.title = translated('Last gateway observation'); state.append(time);
 				}
@@ -99,7 +99,7 @@ export async function gatewayStatusPage(content,api,signal,permissions,table,fac
 		if (result.gateways.length) results.append(table(['Name','Interface','Gateway','Monitor','Round-trip time',
 			'RTT deviation','Packet loss','Status','Description'],result.gateways.map(rowCells)));
 		else results.append(emptyState(result.total ? 'No gateways match these filters.' : 'No gateways are configured.'));
-		progress.textContent=result.sampled_at===null ? 'No observation has been recorded.' : 'Last observation: '+new Date(result.sampled_at*1000).toLocaleString();
+		progress.textContent=result.sampled_at===null ? translated('No observation has been recorded.') : translated('Last observation: {time}',{time:formatDateTime(result.sampled_at)});
 	});
 	if (!signal.aborted) await gatewayHistoryPanel(content,api,signal);
 }
@@ -129,7 +129,7 @@ async function gatewayHistoryPanel(content,api,signal) {
 		// Range and gateway in one toolbar row; a change applies at once.
 		const form=node('form'), select=node('select'), gateway=node('select');
 		select.name='range'; select.id='gateway-history-range';
-		for (const choice of descriptor.fields.range.choices) select.add(new Option(intervals[choice],choice));
+		for (const choice of descriptor.fields.range.choices) select.add(new Option(translated(intervals[choice]),choice));
 		select.value=descriptor.fields.range.default;
 		const label=node('label','History range','visually-hidden'); label.htmlFor=select.id;
 		gateway.id='gateway-history-name';
@@ -148,7 +148,7 @@ async function gatewayHistoryPanel(content,api,signal) {
 			if (!data || !gateway.value) return;
 			for (const [key,title,unit] of [['delay','Round-trip time',' ms'],['stddev','RTT deviation',' ms'],['loss','Packet loss','%']]) {
 				const series=data.gateways[gateway.value][key];
-				charts.append(areaChart({title,unit,times:data.t,values:series,height:150,signal,
+				charts.append(areaChart({title: translated(title),unit,times:data.t,values:series,height:150,signal,
 					colorVar:{delay:'--fs-series-1',stddev:'--fs-series-2',loss:'--fs-series-5'}[key]}).element);
 			}
 		}
@@ -160,7 +160,7 @@ async function gatewayHistoryPanel(content,api,signal) {
 			if (names.includes(keep)) gateway.value=keep;
 			if (!names.length) { feedback.textContent=translated('No gateway history in this window.'); draw(); return; }
 			const minutes=data.step/60;
-			feedback.textContent=translated('One value per ')+(minutes===1 ? 'minute' : minutes+' minutes')+', up to '+new Date(data.t.at(-1)*1000).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})+'.';
+			feedback.textContent=translated(minutes===1 ? 'One value per minute, up to {time}.' : 'One value per {minutes} minutes, up to {time}.',{minutes,time:formatDateTime(data.t.at(-1),{dateStyle:'medium',timeStyle:'short'})});
 			draw();
 		}
 		let generation=0;

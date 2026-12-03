@@ -156,7 +156,7 @@ function pools(content, selected, operations, api, signal, refresh) {
 	else {
 		box.append(table(['Pool Start', 'Pool End', 'Description', 'Actions'], selected.pools.map(row => {
 			const actions = rowActions();
-			if (operations.editDhcp6Pool) actions.append(iconButton('edit', 'Edit pool ' + row.rangeFrom, () => open(row)));
+			if (operations.editDhcp6Pool) actions.append(iconButton('edit', translate('Edit pool {name}', {name: row.rangeFrom}), () => open(row)));
 			if (operations.removeDhcp6Pool) actions.append(deleteForm('the pool ' + row.rangeFrom + ' - ' + row.rangeTo, 'removeDhcp6Pool',
 				operations.removeDhcp6Pool, {interface: selected.interface, revision: selected.revision, id: row.id}, api, signal, refresh,
 				'Address pool deleted. Apply the changes to stop serving it.'));
@@ -193,7 +193,7 @@ function mappings(content, selected, operations, api, signal, refresh) {
 			.some(value => (value ?? '').toLowerCase().includes(term)));
 		results.replaceChildren(rows.length ? table(['DUID', 'IPv6 address', 'Delegated Prefix', 'Hostname', 'Description', 'Early DNS', 'Actions'], rows.map(row => {
 			const actions = rowActions();
-			if (operations.editDhcp6Mapping) actions.append(iconButton('edit', 'Edit mapping ' + (row.hostname || row.duid), () => open(row)));
+			if (operations.editDhcp6Mapping) actions.append(iconButton('edit', translate('Edit mapping {name}', {name: row.hostname || row.duid}), () => open(row)));
 			if (operations.removeDhcp6Mapping) actions.append(deleteForm('the static mapping ' + (row.hostname || row.duid), 'removeDhcp6Mapping',
 				operations.removeDhcp6Mapping, {interface: selected.interface, revision: selected.revision, id: row.id}, api, signal, refresh,
 				'Static mapping deleted. Apply the changes to stop serving it.'));
@@ -247,7 +247,7 @@ export async function render(ctx) {
 			pdDelegatedLength: selected.values.pdDelegatedLength === null ? '' : String(selected.values.pdDelegatedLength),
 			defaultLease: selected.values.defaultLease === null ? '' : String(selected.values.defaultLease),
 			maxLease: selected.values.maxLease === null ? '' : String(selected.values.maxLease)},
-			title: 'DHCPv6 Server on ' + selected.label, submit: 'Save', api, signal, sections: interfaceSections, accordion: 'dhcpv6-' + selected.interface,
+			title: translate('DHCPv6 Server on {name}', {name: selected.label}), submit: 'Save', api, signal, sections: interfaceSections, accordion: 'dhcpv6-' + selected.interface,
 			alwaysSubmit: Object.keys(save.fields), fieldEditors: {byName: {customKeaConfig: textArea('JSON Configuration')}},
 			saved: () => refresh('DHCPv6 settings saved. Apply the changes for them to take effect.')});
 		serviceToggle(signal, {...settings, field: 'enabled', name: 'DHCPv6 Server', enabled: selected.values.enabled === true,

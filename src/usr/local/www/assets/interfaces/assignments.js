@@ -126,7 +126,7 @@ export async function render(ctx) {
 			actions.append(edit);
 		}
 		if (ops.deleteInterface && row.role !== 'wan' && row.role !== 'lan') actions.append(deleteForm(row, state, ops.deleteInterface, api, signal, reload));
-		return [name, port, addresses, row.usage.length ? usageText(row) : 'Not used', actions];
+		return [name, port, addresses, row.usage.length ? usageText(row) : translated('Not used'), actions];
 	});
 	if (rows.length) target.append(table(['Interface', 'Network port', 'Addresses', 'Used by', 'Actions'], rows));
 	else target.append(el('p', translated('No interfaces are assigned.')));

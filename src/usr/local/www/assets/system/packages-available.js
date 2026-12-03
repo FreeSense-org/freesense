@@ -88,7 +88,9 @@ export async function render(ctx) {
 		const none = first.repositories.length === 0 || data.counts.all === 0;
 		results.replaceChildren(table([message('Package'), message('Source'), message('Version'), message('Description'), message('Status'), 'Actions'], rows,
 			{empty: none ? message('No packages are listed.') : message('No matching packages.'),
-			emptyDetail: none ? message('Refresh the package lists, or enable a repository under Repositories.') : message('Change the search or the filters.')}));
+			emptyDetail: first.repositories.length === 0
+				? message('No Optional Package repository is configured on this system. Add one under Repositories; an installer image from a build that published its Optional Packages configures it.')
+				: none ? message('Refresh the package lists, or enable a repository under Repositories.') : message('Change the search or the filters.')}));
 		pages.replaceChildren(pager(data.page, data.pages, target => { number = target; load(); }));
 	}
 	let timer = 0;

@@ -4,7 +4,7 @@
 // work on the saved settings; the status card shows the last result, what is not in effect on the other node and the certificate
 // fingerprint it presented. A node that receives shows what it last received and what is not in effect there.
 import {registerForm} from '../shared/commands.js';
-import {message} from '../shared/language.js';
+import {message, formatDateTime} from '../shared/language.js';
 import {settingsForm} from '../shared/settings-form.js';
 import {icon} from '../shared/icons.js';
 import {badge, banner, button, card, el, errorOutput, fieldHelp, hint} from '../shared/ui.js';
@@ -65,7 +65,7 @@ function line(label, text) {
 }
 
 function when(seconds) {
-	return new Date(seconds * 1000).toLocaleString();
+	return formatDateTime(seconds);
 }
 
 function outcome(record) {

@@ -30,7 +30,7 @@ final class ConsoleDashboard {
 		$bar = str_repeat('-', $width - 1);
 		$title = $t->t('FreeSense  /  Appliance overview');
 		// The state after the host name matters more than a long host name: shorten the name, never cut the state.
-		$state = '   ' . $snapshot['firmware'] . '   ' . $t->t('Up') . ' ' . $snapshot['uptime'] . '   ' . $t->t('Config') . ' ' . $snapshot['configuration']
+		$state = '   ' . $snapshot['firmware'] . '   ' . $t->t('Up:') . ' ' . $snapshot['uptime'] . '   ' . $t->t('Config') . ' ' . $snapshot['configuration']
 			. (($snapshot['administrator'] ?? null) === 'set' ? '   ' . $t->t('Admin password set') : '');
 		$host = $t->display((string)$snapshot['hostname']);
 		$room = max(8, $width - 1 - TextWidth::width($state));

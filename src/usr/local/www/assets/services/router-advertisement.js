@@ -65,12 +65,12 @@ export async function routerAdvertisementPage(target, api, signal, facts, refres
 	const label = (current.interfaces ?? []).find(row => row.interface === role)?.label ?? role.toUpperCase();
 	const section = el('section');
 	section.append(el('h2', label));
-	const values = [['Service', {running: 'Running', stopped: 'Stopped', unavailable: 'Unavailable'}[current.service] ?? 'Unavailable'],
-		['Interface', current.device ?? 'Unassigned'], ['Prefix', current.network === 'dynamic' ? 'Tracked (delegated /64)' : current.network ?? 'Unconfigured']];
+	const values = [['Service', translated({running: 'Running', stopped: 'Stopped', unavailable: 'Unavailable'}[current.service] ?? 'Unavailable')],
+		['Interface', current.device ?? translated('Unassigned')], ['Prefix', current.network === 'dynamic' ? translated('Tracked (delegated /64)') : current.network ?? translated('Unconfigured')]];
 	if (current.source) values.push(['Saved advertisement source', current.source]);
 	const save = forms.operations?.saveRouterAdvertisement;
 	if (!save) {
-		values.push(['Router Mode', modes[current.mode]], ['Router Priority', priorities[current.priority]]);
+		values.push(['Router Mode', translated(modes[current.mode])], ['Router Priority', translated(priorities[current.priority])]);
 		// Read-only accounts still see the advertised DNS servers (the editor shows them as rows).
 		if ((current.dns ?? []).length) values.push(['DNS Servers', current.dns.join(', ')]);
 	}

@@ -12,7 +12,19 @@ final class Installation {
 
 	public function __construct(private readonly InstallConfiguration $configuration, private readonly StorageRequest $storage,
 		private readonly string $root = '/mnt', private readonly ?PlanRunner $runner = null, private readonly string $configDirectory = '/tmp/fs-repos',
-		private readonly string $mediaKey = PackageInstaller::MEDIA_KEY) {}
+		private readonly string $mediaKey = PackageInstaller::MEDIA_KEY, private readonly string $buildFile = self::BUILD_FILE) {}
+
+	/** The build ID of the installer medium (build/guest/iso.sh writes it from FREESENSE_BUILD_ID). */
+	public const string BUILD_FILE = '/etc/freesense-build';
+
+	/**
+	 * The version the installed system reports: the build ID of the medium (2.0.0-dev.20261202.28), so the dashboard and the
+	 * System Update page name the build it came from. A medium without one (a lab image) leaves the default.
+	 */
+	private function version(): string {
+		$text = is_file($this->buildFile) ? trim((string)file_get_contents($this->buildFile, length: 64)) : '';
+		return preg_match('/\A\d+\.\d+\.\d+-dev\.\d{8}\.\d+\z/D', $text) === 1 ? $text : TargetConfiguration::DEFAULT_VERSION;
+	}
 
 	private function packageInstaller(): PackageInstaller {
 		return new PackageInstaller($this->root, $this->configuration->repository, $this->configuration->packages, configDirectory: $this->configDirectory,
@@ -25,7 +37,7 @@ final class Installation {
 		$plan = $this->plan();
 		$packages = $this->packageInstaller();
 		$target = new TargetConfiguration($plan, $this->configuration->settings, $this->configuration->adminHash, $this->storage->firmware,
-			$this->configuration->console, restoreXml: $this->configuration->restoreXml, restoreOriginal: $this->configuration->restoreOriginal);
+			$this->configuration->console, $this->version(), restoreXml: $this->configuration->restoreXml, restoreOriginal: $this->configuration->restoreOriginal);
 		return count($plan->prepare) + count($packages->steps()) + count($target->steps($this->root)) + count($plan->finalize) + count($plan->teardown);
 	}
 
@@ -45,7 +57,7 @@ final class Installation {
 		$this->used = $runner;
 		$packages = $this->packageInstaller();
 		$target = new TargetConfiguration($plan, $this->configuration->settings, $this->configuration->adminHash, $this->storage->firmware,
-			$this->configuration->console, restoreXml: $this->configuration->restoreXml, restoreOriginal: $this->configuration->restoreOriginal);
+			$this->configuration->console, $this->version(), restoreXml: $this->configuration->restoreXml, restoreOriginal: $this->configuration->restoreOriginal);
 		$repositoryFiles = $packages->installedRepositoryFiles();
 		try {
 			$runner->run($plan->prepare);

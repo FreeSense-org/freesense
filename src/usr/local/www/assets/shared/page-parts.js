@@ -2,12 +2,12 @@
 // Small DOM builders shared by the shell and the page modules: element, shared-look table, definition list.
 import {classes, tableFrame} from './diagnostic-filters.js';
 import {banner, emptyState, tabs as tabStrip, tab as tabLink, popupMenu} from './ui.js';
-import {message} from './language.js';
+import {elementText, locale, message} from './language.js';
 import {icon, iconForTitle} from './icons.js';
 
 export function node(tag, text, className = '') {
 	const item = document.createElement(tag);
-	if (text !== undefined) item.textContent = text;
+	if (text !== undefined) item.textContent = elementText(tag, text);
 	if (className) classes(item, className);
 	return item;
 }
@@ -22,7 +22,7 @@ export function table(headers, rows, {sortable = false, numeric = [], empty, emp
 	const heading = element.createTHead().insertRow();
 	const canSort = index => sortable === true ? headers[index] !== '' : Array.isArray(sortable) && sortable.includes(index);
 	headers.forEach((name, index) => {
-		const cell = node('th', name);
+		const cell = node('th', message(name));
 		cell.scope = 'col';
 		if (name === '' || name === 'Actions') cell.classList.add('fs-actions-col');
 		if (numeric.includes(index)) cell.classList.add('num');
@@ -35,7 +35,7 @@ export function table(headers, rows, {sortable = false, numeric = [], empty, emp
 		const row = body.insertRow();
 		values.forEach((value, index) => {
 			const cell = row.insertCell();
-			cell.append(value ?? 'Unknown');
+			cell.append(value ?? message('Unknown'));
 			if (numeric.includes(index)) cell.classList.add('num');
 		});
 		lines.push(row);
@@ -49,7 +49,7 @@ export function table(headers, rows, {sortable = false, numeric = [], empty, emp
 		cell.setAttribute('aria-sort', direction);
 		const text = row => row.cells[index].textContent.trim();
 		const numbers = lines.every(row => text(row) !== '' && Number.isFinite(Number(text(row))));
-		lines.sort((a, b) => (numbers ? Number(text(a)) - Number(text(b)) : text(a).localeCompare(text(b), undefined, {numeric: true})) * (direction === 'ascending' ? 1 : -1));
+		lines.sort((a, b) => (numbers ? Number(text(a)) - Number(text(b)) : text(a).localeCompare(text(b), locale(), {numeric: true})) * (direction === 'ascending' ? 1 : -1));
 		body.append(...lines);
 	});
 	wrapper.append(element);
@@ -62,7 +62,7 @@ export function facts(values) {
 		const pair = node('div');
 		const detail = node('dd', value);
 		if (detail.textContent.length > 40) detail.dataset.long = '';
-		pair.append(node('dt', label), detail);
+		pair.append(node('dt', message(label)), detail);
 		list.append(pair);
 	}
 	return list;

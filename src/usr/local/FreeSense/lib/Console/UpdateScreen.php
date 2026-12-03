@@ -25,7 +25,7 @@ final readonly class UpdateScreen {
 		$t = $this->text;
 		try {
 			($this->progress)($t->t('Checking the FreeSense repositories for updates...'));
-			$this->update->check();
+			$this->update->check($this->settings);
 			if ($this->wait() !== 'succeeded') {
 				return $t->t('The update check failed. Check the connection and DNS, then try again.');
 			}

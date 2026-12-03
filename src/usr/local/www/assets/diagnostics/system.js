@@ -3,7 +3,7 @@ import {style, errorOutput, tabs as tabNav} from '../shared/ui.js';
 import {registerForm, runRegisteredForm, showErrors} from '../shared/commands.js';
 import {diagnosticPage, node, sortableHeaders, tableFrame} from '../shared/diagnostic-filters.js';
 import {ipv6Bytes} from '../shared/formats.js';
-import {message as translated} from '../shared/language.js';
+import {message as translated, formatNumber, formatTime} from '../shared/language.js';
 
 const SIZES = [['T', 1099511627776], ['G', 1073741824], ['M', 1048576], ['K', 1024]];
 const numeric = new Intl.Collator(undefined, {numeric: true});
@@ -132,7 +132,7 @@ export async function systemActivityPage(content, api, signal, table, facts) {
 		results.append(node('p', 'Every thread of every process, busiest first. CPU % is the weighted CPU share of the thread; kernel threads are shown in braces.', 'quiet'));
 		rawText.textContent = result.raw;
 		progress.textContent = (result.truncated ? 'Showing ' + result.rows.length + ' of ' + result.matched + ' matching threads. ' : '') +
-			'Updated ' + new Date().toLocaleTimeString() + '.';
+			'Updated ' + formatTime() + '.';
 	});
 	if (!signal.aborted) content.append(raw);
 }
@@ -193,7 +193,7 @@ export async function smartPage(content, api, signal, facts) {
 		if (summary) {
 			const rows = [['Health', HEALTH[summary.health]], ['Model', summary.info.model ?? 'Unknown']];
 			if (summary.temperature !== null) rows.push(['Temperature', summary.temperature + ' °C']);
-			if (summary.powerOnHours !== null) rows.push(['Power-on hours', summary.powerOnHours.toLocaleString()]);
+			if (summary.powerOnHours !== null) rows.push(['Power-on hours', formatNumber(summary.powerOnHours)]);
 			output.append(facts(rows));
 			if (summary.support === 'unavailable') output.append(node('p', 'This drive does not report S.M.A.R.T. data (typical for virtual disks).', 'quiet'));
 		}
@@ -367,8 +367,8 @@ export async function tablesPage(content, api, signal, facts) {
 	field(fields, 'filter', 'Search entries…', search);
 	const limit = node('select');
 	limit.dataset.computed = 'limit';
-	for (const count of descriptor.rowLimits.presets) limit.add(new Option(count + ' rows', count));
-	limit.add(new Option('All rows (up to ' + descriptor.rowLimits.allLimit.toLocaleString() + ')', 'all'));
+	for (const count of descriptor.rowLimits.presets) limit.add(new Option(translated('{count} rows', {count}), count));
+	limit.add(new Option('All rows (up to ' + formatNumber(descriptor.rowLimits.allLimit) + ')', 'all'));
 	const wanted = initial.get('allRows') === 'true' ? 'all' : initial.get('limit') ?? String(descriptor.fields.limit.default);
 	if (![...limit.options].some(option => option.value === wanted)) limit.add(new Option(wanted, wanted));
 	limit.value = wanted;
@@ -404,7 +404,7 @@ export async function tablesPage(content, api, signal, facts) {
 		picker.replaceChildren(...data.tables.map(item => new Option(item.label, item.name)));
 		if (data.table) picker.value = data.table.name;
 		const table = data.table;
-		summary.replaceChildren(facts([['Entries', table ? table.total.toLocaleString() : '0'],
+		summary.replaceChildren(facts([['Entries', table ? formatNumber(table.total) : '0'],
 			['Table type', table ? (table.kind === 'alias' ? 'Address alias' : 'System') : 'None']]));
 		render();
 		if (push) history.pushState(null, '', '/diagnostics/tables' + (next.size ? '?' + next : ''));
@@ -482,8 +482,8 @@ export async function tablesPage(content, api, signal, facts) {
 			} else results.append(wrap);
 		}
 		const notes = [];
-		if (table.truncated) notes.push('Showing ' + table.rows.length + ' of ' + table.matched.toLocaleString() + ' matching entries.');
-		if (current.ignored) notes.push(current.ignored + (current.ignored === 1 ? ' other firewall table is' : ' other firewall tables are') + ' not shown here.');
+		if (table.truncated) notes.push('Showing ' + table.rows.length + ' of ' + formatNumber(table.matched) + ' matching entries.');
+		if (current.ignored) notes.push(translated(current.ignored === 1 ? '{count} other firewall table is not shown here.' : '{count} other firewall tables are not shown here.', {count: current.ignored}));
 		status.textContent = notes.join(' ');
 		results.append(
 			node(

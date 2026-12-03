@@ -11,6 +11,14 @@ use InvalidArgumentException;
  * system runs its console menu) and the loader gives the video console the FreeSense orange. Content only; the media build writes it.
  */
 final class InstallerMedia {
+	/**
+	 * The installer draws a full-screen menu on the consoles. FreeBSD's syslog.conf also writes errors to /dev/console, which
+	 * scrolls the screen (a 25-row BIOS console loses the top of the menu); here every message goes to the log files only,
+	 * which the installer log and the Rescue Shell read.
+	 */
+	public const string SYSLOG = "*.notice;authpriv.none;kern.debug;lpr.info;mail.crit;news.err\t/var/log/messages\n"
+		. "security.*\t/var/log/security\nauth.info;authpriv.info\t/var/log/auth.log\n*.err\t/var/log/messages\n";
+
 	public const string COMMAND = '/usr/local/sbin/freesense-install menu --repository file:///media/repo';
 
 	/** The first video and serial consoles start the installer. The second video terminal keeps a login for a person at the machine. */
@@ -20,7 +28,7 @@ final class InstallerMedia {
 			$fields = preg_split('/\s+/', trim($line));
 			$tty = $fields[0] ?? '';
 			if ($tty === 'ttyv0' || $tty === 'ttyu0') {
-				$line = "$tty\t\"" . self::COMMAND . "\"\tvt100\ton secure";
+				$line = "$tty\t\"" . self::COMMAND . "\"\tvt100\t" . ($tty === 'ttyu0' ? 'onifexists' : 'on') . ' secure';
 			} elseif ($tty === 'console') {
 				$line = "console\tnone\tunknown\toff secure";
 			} elseif (preg_match('/\Atty[uv][0-9a-f]+\z/D', $tty) === 1 && $tty !== 'ttyv1') {
@@ -75,6 +83,7 @@ final class InstallerMedia {
 			$fstab .= "tmpfs	$mount	tmpfs	$options	0	0
 ";
 		}
-		return ['/etc/fstab' => $fstab, '/boot/loader.conf' => $assign($loader), '/etc/rc.conf' => $assign($rc), '/etc/ttys' => self::ttys($ttys)];
+		return ['/etc/fstab' => $fstab, '/boot/loader.conf' => $assign($loader), '/etc/rc.conf' => $assign($rc), '/etc/ttys' => self::ttys($ttys),
+			'/etc/syslog.conf' => self::SYSLOG];
 	}
 }

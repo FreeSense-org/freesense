@@ -3,7 +3,7 @@
 // A thin wrapper that configures uPlot (assets/third-party/uplot, MIT). Colours are theme tokens resolved at draw time, so a
 // theme, accent or colour-mode change restyles the chart without touching its data. Copy and sizes never move the page.
 import uPlot from '../third-party/uplot/uPlot.esm.js';
-import {message as translated} from './language.js';
+import {message as translated, formatDateTime} from './language.js';
 
 const STYLES = ['/assets/third-party/uplot/uPlot.min.css', '/assets/shared/live-chart.css'];
 const SPLINE = uPlot.paths.spline();
@@ -281,7 +281,7 @@ export function areaChart({title, unit = '', times, values, colorVar = '--fs-ser
 	if (!known.length) { plot.append(tag('p', 'fs-area-chart-empty', translated('No measurements in this window.'))); }
 	const resolve = (expression) => { probe.style.color = ''; probe.style.color = expression; return getComputedStyle(probe).color; };
 	const span = (times.at(-1) ?? 0) - (times[0] ?? 0);
-	const stamp = (seconds) => new Date(seconds * 1000).toLocaleString(undefined, span > 86400 ? {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'} : {hour: '2-digit', minute: '2-digit'});
+	const stamp = (seconds) => formatDateTime(seconds, span > 86400 ? {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'} : {hour: '2-digit', minute: '2-digit'});
 	let chart = null;
 	let colours = null;
 	let styled = false;

@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 import {style, button, el} from '../shared/ui.js';
 import {validFormat} from '../shared/formats.js';
-import {message as translated} from '../shared/language.js';
+import {message as translated, formatNumber} from '../shared/language.js';
 
 const sections = {
 	action:'Actions', interface:'Interfaces', protocol:'Protocols', source:'Source IPs',
@@ -22,9 +22,9 @@ export async function filterLogSummaryPage(content, api, signal, table, facts, p
 			if (signal.aborted) return;
 			results.replaceChildren(facts([['Entries summarized', totals.entries], ['Blocked', totals.block],
 				['Passed', totals.pass], ['Source addresses', totals.sources]]));
-			results.append(el('p', translated('Newest ') + coverage.limit.toLocaleString()
+			results.append(el('p', translated('Newest ') + formatNumber(coverage.limit)
 				+ ' complete lines across the current and retained firewall logs.'));
-			results.append(el('p', coverage.archives.toLocaleString()
+			results.append(el('p', formatNumber(coverage.archives)
 				+ (coverage.archives === 1 ? ' rotated log inspected.' : ' rotated logs inspected.')));
 			if (coverage.truncated || coverage.partial) results.append(el('p', translated('This summary covers the available portion of the newest log entries.')));
 			if (!totals.entries) {

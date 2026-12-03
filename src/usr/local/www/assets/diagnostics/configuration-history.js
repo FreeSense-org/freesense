@@ -3,10 +3,10 @@ import {asIconButton, emptyState, style, el, errorOutput, labeled} from '../shar
 import {registerForm} from '../shared/commands.js';
 import {rowCommand} from '../shared/settings-form.js';
 import {saveFile} from './backup-file.js';
-import {message as translated} from '../shared/language.js';
+import {message as translated, formatNumber} from '../shared/language.js';
 
 const path = '/api/v1/diagnostics/configuration-history';
-const byteCount = new Intl.NumberFormat(undefined, {style: 'unit', unit: 'byte', unitDisplay: 'short'});
+const byteCount = {format: value => formatNumber(value, {style: 'unit', unit: 'byte', unitDisplay: 'short'})};
 const labels = {changed: 'Changed', added: 'Added', removed: 'Removed'};
 
 export async function configurationHistoryPage(content, api, signal, table, reload) {
@@ -90,11 +90,11 @@ export async function configurationHistoryPage(content, api, signal, table, relo
 		actions.append(button);
 		const download = registry.operations.downloadConfigurationRevision, revert = registry.operations.restoreConfigurationRevision;
 		if (download) {
-			actions.append(rowCommand({icon: 'download', label: 'Download backup ' + revision, command: 'downloadConfigurationRevision',
+			actions.append(rowCommand({icon: 'download', label: translated('Download backup {revision}', {revision}), command: 'downloadConfigurationRevision',
 				descriptor: download, values: {id: revision}, api, signal, done: saveFile}));
 		}
 		if (revert) {
-			actions.append(rowCommand({icon: 'reset', label: 'Restore the whole configuration ' + revision, command: 'restoreConfigurationRevision',
+			actions.append(rowCommand({icon: 'reset', label: translated('Restore the whole configuration {revision}', {revision}), command: 'restoreConfigurationRevision',
 				descriptor: revert, values: {id: revision, reboot: true}, api, signal, danger: true,
 				confirmation: 'Restore the whole configuration from ' + timestamp + ', users and passwords included, and reboot the firewall?',
 				done: receipt => reload([receipt.message, ...receipt.warnings ?? []].join(' '))}));

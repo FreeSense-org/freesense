@@ -1,4 +1,5 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+import {elementText, formatNumber, message} from './language.js';
 import {registerForm, showErrors} from './commands.js';
 import {theme, style, control, toSwitch, iconifyAction} from './ui.js';
 
@@ -67,7 +68,7 @@ export function watch(root = document.body) {
 
 export function node(tag, text, className) {
 	const item = document.createElement(tag);
-	if (text !== undefined) item.textContent = text;
+	if (text !== undefined) item.textContent = elementText(tag, text);
 	if (className) classes(item, className);
 	return item;
 }
@@ -109,13 +110,13 @@ export async function diagnosticPage(content, api, signal, options, render) {
 	progress.setAttribute('role', 'status');
 	const form = node('form'), fields = node('fieldset'), controls = {};
 	form.dataset.diagnosticFilters = options.key; fields.disabled = true; fields.dataset.unlock = '';
-	fields.append(node('legend', options.legend));
+	fields.append(node('legend', message(options.legend)));
 	const advanced = options.advanced && node('details');
 	const advancedFields = advanced && node('div');
 	if (advanced) {
 		advanced.dataset.diagnosticAdvanced = '';
 		advanced.dataset.settingsSection = '';
-		advanced.append(node('summary', 'Advanced filters'), advancedFields);
+		advanced.append(node('summary', message('Advanced filters')), advancedFields);
 		advanced.open = options.expandAdvanced === true || Object.keys(options.advanced).some(name => initial.has(name));
 	}
 	const computed = {};
@@ -130,15 +131,15 @@ export async function diagnosticPage(content, api, signal, options, render) {
 					? (choice === 'all' ? 'All interfaces' : choice === 'floating' ? 'Floating' : devices.get(descriptor.interfaces[choice]))
 					: choice === 'all' ? 'All' : name === 'protocol' ? choice.toUpperCase() : name === 'direction' ? (
 						choice === 'in' ? 'Inbound' : 'Outbound') : choice[0].toUpperCase() + choice.slice(1);
-				input.add(new Option(options.choiceLabels?.[name]?.[choice] ?? text, choice));
+				input.add(new Option(message(options.choiceLabels?.[name]?.[choice] ?? text), choice));
 			}
 			if (value && !spec.choices.includes(value)) input.add(new Option(value, value));
 		}
 		if (preset) {
 			const all = options.rowLimits.all;
 			if (initial.get(all) === 'true') value = 'all';
-			for (const count of preset.presets) input.add(new Option(count + ' rows',count));
-			input.add(new Option('All rows (up to ' + preset.allLimit.toLocaleString() + ')','all'));
+			for (const count of preset.presets) input.add(new Option(message('{count} rows',{count}),count));
+			input.add(new Option(message('All rows (up to {limit})',{limit: formatNumber(preset.allLimit)}),'all'));
 			if (![...input.options].some(option => option.value === String(value))) input.add(new Option(value,value));
 			input.dataset.computed = name;
 			computed[name] = () => input.value === 'all' ? undefined : number(input.value);
@@ -151,7 +152,7 @@ export async function diagnosticPage(content, api, signal, options, render) {
 			computed[name] = () => input.value === '' ? undefined : number(input.value);
 		} else input.name = name;
 		input.id = id; input.value = value === '' && name === 'interface' ? 'all' : value;
-		const title = node('label', label); title.htmlFor = id;
+		const title = node('label', message(label)); title.htmlFor = id;
 		const error = node('small', '', 'error'); error.id = id + '-error'; error.dataset.errorFor = name;
 		input.setAttribute('aria-describedby', error.id); controls[name] = input;
 		box.append(title, input, error);
@@ -176,7 +177,7 @@ export async function diagnosticPage(content, api, signal, options, render) {
 	}
 	function setPaused(value) {
 		paused = value;
-		pause.textContent = value ? 'Resume live updates' : 'Pause live updates';
+		pause.textContent = message(value ? 'Resume live updates' : 'Pause live updates');
 	}
 	function schedule(delay) {
 		clearTimeout(timer);
@@ -203,7 +204,7 @@ export async function diagnosticPage(content, api, signal, options, render) {
 		const controller = new AbortController();
 		active = {controller, automatic};
 		const requestSignal = AbortSignal.any([signal, controller.signal]);
-		if (!automatic) progress.textContent = options.loading;
+		if (!automatic) progress.textContent = message(options.loading);
 		try {
 			const readQuery = new URLSearchParams(query);
 			for (const [name,value] of Object.entries(options.requestFields ?? {})) readQuery.set(name,value);

@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 import {addButton, emptyState, style, button, el, errorOutput, statTile, modal, drawer, popupMenu, toSwitch} from '../shared/ui.js';
-import {message} from '../shared/language.js';
+import {message, formatNumber} from '../shared/language.js';
 import {registerForm, runRegisteredForm} from '../shared/commands.js';
 import {icon as glyph} from '../shared/icons.js';
 
@@ -21,7 +21,7 @@ const windows = {'1m':60,'2m':120,'5m':300};
 const refreshLabel = seconds => seconds === 0 ? message('Off') : seconds === 60 ? message('Every minute')
 	: seconds % 60 === 0 ? message('Every {n} minutes',{n:seconds/60}) : message('Every {n} seconds',{n:seconds});
 const widgetInterval = (row,meta) => row.refresh ?? meta?.every ?? 30;
-const numbers = new Intl.NumberFormat(undefined,{maximumFractionDigits:1});
+const numbers = {format: value => formatNumber(value,{maximumFractionDigits:1})};
 
 function rateText(value) {
 	if (!Number.isFinite(value)) return '—';
@@ -39,7 +39,7 @@ function svgNode(name,attributes={}) {
 
 // A link to another page is a button with an icon (the shared look), never underlined text.
 function pageLink(name,path) {
-	const link = el('a',name); link.href = path; link.dataset.page = ''; link.className = 'btn-outline theme-secondary btn-sm fs-wlink'; link.prepend(glyph('next'),' '); return link;
+	const link = el('a',message(name)); link.href = path; link.dataset.page = ''; link.className = 'btn-outline theme-secondary btn-sm fs-wlink'; link.prepend(glyph('next'),' '); return link;
 }
 
 function tag(text,tone='') {
@@ -78,7 +78,7 @@ function interfaceRows(entries,ctx) {
 		for (const text of v4) address.append(el('div',text));
 		if (v6.length) address.append(el('small',v6[0]+(v6.length > 1 ? ' +'+(v6.length-1) : '')));
 		// D1: the delegated prefix of a DHCPv6 WAN (the tracking LAN shows its /64 address above).
-		if (item.dhcp6?.prefixes?.length) address.append(el('small','PD '+item.dhcp6.prefixes.join(', ')));
+		if (item.dhcp6?.prefixes?.length) address.append(el('small',message('PD {prefixes}',{prefixes:item.dhcp6.prefixes.join(', ')})));
 		if (!v4.length && !v6.length) address.append(el('small','—'));
 		const rate = el('div'); rate.className = 'fs-nic-rate';
 		const speeds = el('div'); speeds.className = 'fs-nic-bps';
@@ -151,11 +151,11 @@ function widgetContent(row,data,ctx) {
 			const kpis = el('div'); kpis.className = 'fs-kpis';
 			kpis.append(statTile(message('Online'),online+'/'+gateways.length,{icon:glyph('check'),tone:online === gateways.length ? 'pass' : 'warn'}),
 				statTile(message('Latency'),latencies.length ? Number((latencies.reduce((a,b)=>a+b,0)/latencies.length).toFixed(2))+' ms' : '—',{icon:glyph('gauge'),tone:'info'}));
-			region.append(kpis,table(['Gateway','State','Latency','Jitter','Loss'], gateways.map(item=>[
-				item.name,item.state,measure(item.latency_ms,' ms'),measure(item.deviation_ms,' ms'),measure(item.loss_percent,'%')])));
+			region.append(kpis,table(['Gateway','State','Latency','Jitter','Loss'].map(label=>message(label)), gateways.map(item=>[
+				item.name,message({online:'Online',degraded:'Degraded',down:'Down',offline:'Down'}[item.state] ?? item.state),measure(item.latency_ms,' ms'),measure(item.deviation_ms,' ms'),measure(item.loss_percent,'%')])));
 		} else region.append(el('p',message('No gateways are configured.')));
 		if (data.plots && row.showHistory) region.append(data.plots);
-		region.append(pageLink('View gateway status','/status/gateways'));
+		region.append(pageLink(message('View gateway status'),'/status/gateways'));
 		return region;
 	}
 	if (row.type === 'interfaces') {

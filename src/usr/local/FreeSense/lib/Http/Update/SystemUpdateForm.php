@@ -58,7 +58,7 @@ enum SystemUpdateForm: string implements SystemCommand {
 				return [UpdateSettings::read($document), BootEnvironmentSettings::read($document)];
 			});
 			return match ($this) {
-				self::Check => ['message' => 'Checking for updates.', 'job' => $update->check()],
+				self::Check => ['message' => 'Checking for updates.', 'job' => $update->check($settings)],
 				self::Start => ['message' => 'The update started.'] + $update->start($settings, $values['confirmUfs'], $environments),
 				self::Reboot => $this->restart($update),
 			};

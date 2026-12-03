@@ -112,8 +112,10 @@ $ttys =
 	"console\tnone\tunknown\toff secure\nttyv0\t\"/usr/libexec/getty Pc\"\txterm\ton secure\nttyv1\t\"/usr/libexec/getty Pc\"\txterm\ton secure\nttyu0\t\"/usr/libexec/getty 3wire\"\tvt100\tonifconsole secure\nttyu1\t\"/usr/libexec/getty 3wire\"\tvt100\ton secure\n# comment stays\n";
 $new = TargetConfiguration::ttys($ttys);
 checkPipe(str_contains($new, "ttyv0\t\"/usr/local/sbin/freesense-console\"\tvt100\ton secure")
-	&& str_contains($new, "ttyu0\t\"/usr/local/sbin/freesense-console\"\tvt100\ton secure")
+	&& str_contains($new, "ttyu0\t\"/usr/local/sbin/freesense-console\"\tvt100\tonifexists secure")
 	&& str_contains($new, "ttyv1\tnone\tunknown\toff\n") && str_contains($new, "ttyu1\tnone\tunknown\toff\n") && str_contains($new, '# comment stays'), 'The terminal table.');
+checkPipe(substr_count($new, "cuau0\tnone\tunknown\toff secure\n") === 1 && TargetConfiguration::ttys($new) === $new,
+	'The serial console runs login on cuau0, which must be secure for uid 0 (maintenance shell on a serial console).');
 foreach (['password' => 'x', 'version' => 'a b'] as $what => $_) {
 	try {
 		new TargetConfiguration($plan, FirstBootSettings::fromArray($settings), $what === 'password' ? 'not-a-hash' : $config->adminHash, 'uefi',
@@ -146,6 +148,15 @@ checkPipe(decoct(fileperms("$root" . TargetConfiguration::CONFIG_DIRECTORY) & 07
 	&& decoct(fileperms("$root$handoff/settings") & 0777) === '600', 'The handoff is private.');
 checkPipe(str_contains((string)file_get_contents("$root/etc/ttys"), 'freesense-console'), 'The console is installed.');
 checkPipe(is_file("$root/repos/FreeSense.conf"), 'The repository file is written.');
+checkPipe(trim((string)file_get_contents("$root/etc/version")) === TargetConfiguration::DEFAULT_VERSION, 'A medium without a build ID leaves the default version.');
+$buildFile = sys_get_temp_dir() . '/fs-build-' . bin2hex(random_bytes(4));
+file_put_contents($buildFile, "2.0.0-dev.20261202.28\n");
+$buildRoot = sys_get_temp_dir() . '/fs-install-build-' . bin2hex(random_bytes(4));
+mkdir("$buildRoot/etc", 0755, true);
+file_put_contents("$buildRoot/etc/ttys", $ttys);
+(new Installation($config, $storage, $buildRoot, $runner, "$buildRoot/repos", buildFile: $buildFile))->run();
+checkPipe(trim((string)file_get_contents("$buildRoot/etc/version")) === '2.0.0-dev.20261202.28', 'The installed system reports the build ID of the medium.');
+unlink($buildFile);
 $signedRoot = sys_get_temp_dir() . '/fs-install-signed-' . bin2hex(random_bytes(4));
 mkdir("$signedRoot/etc", 0755, true);
 (new Installation($signed, $signed->storageRequest(['da0' => 16 * $gib], 'uefi'), $signedRoot,
@@ -231,11 +242,13 @@ $mediaLoader = \FreeSense\Installer\InstallerMedia::loader('bios');
 checkPipe($mediaLoader['console'] === 'vidconsole,comconsole' && $mediaLoader['kern.vt.color.3.rgb'] === '255,138,0'
 	&& \FreeSense\Installer\InstallerMedia::loader('uefi')['console'] === 'efi,comconsole', 'The installer medium loader settings.');
 $media = \FreeSense\Installer\InstallerMedia::files('FREESENSE_INSTALL', $ttys);
-checkPipe(array_keys($media) === ['/etc/fstab', '/boot/loader.conf', '/etc/rc.conf', '/etc/ttys'] && $media['/etc/ttys'] === $mediaTtys
+checkPipe(array_keys($media) === ['/etc/fstab', '/boot/loader.conf', '/etc/rc.conf', '/etc/ttys', '/etc/syslog.conf'] && $media['/etc/ttys'] === $mediaTtys
 	&& str_contains($media['/etc/fstab'], "/dev/iso9660/FREESENSE_INSTALL	/	cd9660	ro") && str_contains($media['/etc/fstab'], "tmpfs	/var	tmpfs")
 	&& str_contains($media['/boot/loader.conf'], 'vfs.root.mountfrom="cd9660:/dev/iso9660/FREESENSE_INSTALL"')
 	&& !preg_match('/^console=/m', $media['/boot/loader.conf']) && str_contains($media['/etc/rc.conf'], 'freesense_config_enable="NO"'),
 	'The hybrid installer medium files.');
+checkPipe(!str_contains($media['/etc/syslog.conf'], '/dev/console') && str_contains($mediaTtys, "ttyu0	\"" . \FreeSense\Installer\InstallerMedia::COMMAND . "\"	vt100	onifexists secure"),
+	'Installer log messages stay off the full-screen console, and a missing serial port does not respawn the installer.');
 // Every FreeSense service is off on the medium, so a new one cannot start there unnoticed.
 foreach (glob(dirname(__DIR__) . '/src/usr/local/etc/rc.d/freesense_*') ?: [] as $script) {
 	checkPipe(preg_match('/^rcvar=(\w+_enable)$/m', (string)file_get_contents($script), $rcvar) === 1

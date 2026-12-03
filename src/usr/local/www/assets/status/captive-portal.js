@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 // Status > Captive Portal > Active Users (1.2 status_captiveportal.php): zone picker, the zone tiles, the signed-in users
 // with "Show last activity", Disconnect per user and Disconnect all.
-import {message as t, serverMessage} from '../shared/language.js';
+import {message as t, serverMessage, formatDateTime} from '../shared/language.js';
 import {recordList} from '../shared/record-list.js';
 import {rowCommand} from '../shared/settings-form.js';
 import {banner, button, el, emptyState, statTile, tableWrap} from '../shared/ui.js';
@@ -9,7 +9,7 @@ import {registerForm} from '../shared/commands.js';
 import {zoneLoad} from '../services/captive-portal-common.js';
 
 const PAGE = '/status/captive-portal';
-const when = seconds => seconds ? new Date(seconds * 1000).toLocaleString() : '';
+const when = seconds => seconds ? formatDateTime(seconds) : '';
 const minutes = value => value ? t('{n} min', {n: value}) : t('None');
 
 function duration(seconds) {

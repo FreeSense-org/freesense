@@ -42,7 +42,7 @@ function openEditor(content, data, row, operation, descriptor, api, signal, relo
 	content.append(dialog);
 	const values = row ? {...row, revision: data.revision} : {revision: data.revision, enable: true, units: 1, maxLogin: 1, subnet: 24, paporchap: 'pap', users: []};
 	settingsForm(dialog, {operation, descriptor: {...descriptor, choiceLabels: {paporchap: {pap: 'PAP', chap: 'CHAP'}}}, values,
-		title: row ? 'Edit PPPoE server ' + row.id : 'Add PPPoE server', submit: 'Save', api, signal,
+		title: row ? message('Edit PPPoE server {id}', {id: row.id}) : 'Add PPPoE server', submit: 'Save', api, signal,
 		fieldEditors: {byName: {interface: interfaceEditor(data.interfaces)}},
 		sections: SECTIONS.map(({title, icon, description, help, fields}) => ({title, icon, description, help, fields})),
 		saved: async () => { editor.close(); await reload('PPPoE server saved. Apply the changes to start or restart the servers.'); }});
@@ -120,7 +120,7 @@ export async function render(ctx) {
 			const running = state.running['pppoe' + row.id];
 			const status = !row.enable ? badge('Disabled') : running ? badge('Running', 'pass') : badge('Not running', 'warn');
 			const actions = rowActions();
-			if (ops.editPppoeServer || ctx.permissions.pppoeServerEditor) actions.append(iconButton('edit', 'Edit PPPoE server ' + row.id, () => open(row)));
+			if (ops.editPppoeServer || ctx.permissions.pppoeServerEditor) actions.append(iconButton('edit', message('Edit PPPoE server {id}', {id: row.id}), () => open(row)));
 			if (ops.removePppoeServer) actions.append(deleteForm(row, state, ops.removePppoeServer, api, signal, reload));
 			body.push([name, row.localip, String(row.units), row.descr, status, actions]);
 		}

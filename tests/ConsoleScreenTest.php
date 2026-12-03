@@ -64,7 +64,7 @@ $available[16] = false;
 $screen = consoleScreen(['down', 'enter'], true, 100, 30, $frames);
 checkConsole($screen->menu($snapshot, $available, $refresh) === '2', 'Down from the first highlighted action then Enter picks action 2.');
 $all = implode("\n", consoleRows($frames));
-checkConsole(str_contains($all, 'fw-ufs.home.arpa') && str_contains($all, 'Up 0d 1h 2m') && str_contains($all, 'Admin +')
+checkConsole(str_contains($all, 'fw-ufs.home.arpa') && str_contains($all, 'Up: 0d 1h 2m') && str_contains($all, 'Admin +')
 	&& str_contains($all, 'IPv4 198.51.100.2'), 'The overview shows the host, uptime, administrator state and gateway.');
 checkConsole(str_contains($all, 'd9a606cd75ad') && str_contains($all, 'WAN') && str_contains($all, 'em0') && str_contains($all, '198.51.100.155/24')
 	&& str_contains($all, 'Unassigned'), 'The overview shows the firewall policy and every interface with its addresses.');

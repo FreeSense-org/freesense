@@ -25,9 +25,11 @@ final readonly class TargetConfiguration {
 		// The scponly package's rc script has no default of its own, and rc warns at every boot without one.
 		'scponlyc_enable' => 'NO'];
 
+	public const string DEFAULT_VERSION = '2.0.0-DEVELOPMENT';
+
 	/** Either settings and an administrator hash (a new installation) or a saved configuration to restore, never both. */
 	public function __construct(private StoragePlan $plan, private ?FirstBootSettings $settings, private ?string $adminHash,
-		private string $firmware = 'uefi', private string $console = 'both', private string $version = '2.0.0-DEVELOPMENT', private ?string $restoreXml = null,
+		private string $firmware = 'uefi', private string $console = 'both', private string $version = self::DEFAULT_VERSION, private ?string $restoreXml = null,
 		private ?string $restoreOriginal = null) {
 		if ($restoreXml !== null ? ($settings !== null || $adminHash !== null) : ($settings === null || $adminHash === null
 			|| preg_match('/\A\$2[aby]\$(?:0[4-9]|[12][0-9]|3[01])\$[A-Za-z0-9.\/]{53}\z/D', $adminHash) !== 1)) {
@@ -84,20 +86,32 @@ final readonly class TargetConfiguration {
 			. $this->settings->domain] + self::APPLIANCE_RC + $this->plan->rc;
 	}
 
-	/** The physical consoles run the FreeSense console; every other terminal stays off. */
+	/**
+	 * The physical consoles run the FreeSense console; every other terminal stays off. The serial console opens the callout
+	 * device (`cuau0`, see ConsoleSession), so login sees that name, and pam_securetty accepts uid 0 (root and the
+	 * administrator) there only when /etc/ttys lists it as secure.
+	 */
 	public static function ttys(string $current): string {
 		$out = [];
+		$callout = false;
 		foreach (explode("\n", rtrim($current, "\n")) as $line) {
 			$fields = preg_split('/\s+/', trim($line));
 			$tty = $fields[0] ?? '';
-			if ($tty === 'ttyv0' || $tty === 'ttyu0') {
-				$line = "$tty\t\"/usr/local/sbin/freesense-console\"\tvt100\ton secure";
+			if ($tty === 'cuau0') {
+				$callout = true;
+				$line = "cuau0\tnone\tunknown\toff secure";
+			} elseif ($tty === 'ttyv0' || $tty === 'ttyu0') {
+				// A machine without that serial port would respawn the console every few seconds (init: "repeating too quickly").
+				$line = "$tty\t\"/usr/local/sbin/freesense-console\"\tvt100\t" . ($tty === 'ttyu0' ? 'onifexists' : 'on') . ' secure';
 			} elseif ($tty === 'console') {
 				$line = "console\tnone\tunknown\toff secure";
 			} elseif (preg_match('/\Atty[uv][0-9a-f]+\z/D', $tty) === 1) {
 				$line = "$tty\tnone\tunknown\toff";
 			}
 			$out[] = $line;
+		}
+		if (!$callout) {
+			$out[] = "cuau0\tnone\tunknown\toff secure";
 		}
 		return implode("\n", $out) . "\n";
 	}

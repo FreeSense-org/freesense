@@ -3,7 +3,7 @@ import {registerForm} from '../shared/commands.js';
 import {actionLink, asIconButton, badge as sharedBadge, button, card, el, errorOutput, modal, pillTabs, rowActions, searchField, toolbar, toolbarFill, toSwitch} from '../shared/ui.js';
 import {icon} from '../shared/icons.js';
 import {classes, tableFrame} from '../shared/diagnostic-filters.js';
-import {message as translated} from '../shared/language.js';
+import {message as translated, formatNumber} from '../shared/language.js';
 
 const page = '/interfaces/nic-settings';
 const base = '/api/v1' + page;
@@ -66,7 +66,7 @@ export async function nicSettingsPage(content, api, signal, view, announce) {
 
 	const tabs = pillTabs('NIC Settings');
 	for (const [key, title, path] of [['adapters', 'Adapters', page], ['profile', 'Profile', page + '/profile']]) {
-		const link = el('a', title);
+		const link = el('a', translated(title));
 		link.href = path;
 		link.dataset.page = '';
 		if (key === view) link.setAttribute('aria-current', 'page');
@@ -88,7 +88,7 @@ function chip(label, kind, custom, title) {
 	item.dataset.offload = kind;
 	item.title = title;
 	const hidden = node('span', title, 'visually-hidden');
-	const visible = node('span', label);
+	const visible = node('span', translated(label));
 	visible.setAttribute('aria-hidden', 'true');
 	item.append(icon({on: 'check', off: 'close', na: 'revocation'}[kind]), visible, hidden);
 	if (custom) item.append(icon('edit'));
@@ -103,9 +103,9 @@ function offloadChips(row) {
 		const supported = offload?.supported === true;
 		const on = supported && offload.on === true;
 		const custom = supported && offload.custom === true;
-		const status = !supported ? 'not supported' : on ? 'on' : 'off';
+		const status = translated(!supported ? 'not supported' : on ? 'on' : 'off');
 		box.append(chip(SHORT[setting], !supported ? 'na' : on ? 'on' : 'off', custom,
-			SETTINGS[setting] + ': ' + status + (custom ? ' (set on this adapter)' : '')));
+			translated(SETTINGS[setting]) + ': ' + status + (custom ? ' ' + translated('(set on this adapter)') : '')));
 	}
 	if (row.tuned) {
 		const tag = node('span', 'tuned', 'nic-custom');
@@ -122,7 +122,7 @@ function adaptersTab(context) {
 	search.id = 'nic-search';
 	const filter = el('select');
 	filter.id = 'nic-assigned';
-	for (const [value, label] of [['', 'All adapters'], ['yes', 'Assigned'], ['no', 'Unassigned']]) filter.add(new Option(label, value));
+	for (const [value, label] of [['', 'All adapters'], ['yes', 'Assigned'], ['no', 'Unassigned']]) filter.add(new Option(translated(label), value));
 	const filterLabel = node('label', 'Show adapters', 'visually-hidden');
 	filterLabel.htmlFor = filter.id;
 	const profile = actionLink(translated('Profile: ') + profileLabel(state.profile), page + '/profile', 'sliders');
@@ -158,12 +158,12 @@ function adaptersTab(context) {
 	const legend = node('p', undefined, 'form-text nic-legend');
 	legend.setAttribute('aria-hidden', 'true');
 	for (const [kind, label, text] of [['on', 'on', 'enabled'], ['off', 'off', 'disabled'], ['na', 'n/a', 'not supported by the adapter'],
-		['on', 'set', 'set on this adapter instead of the profile']]) {
+		['on', 'custom', 'set on this adapter instead of the profile']]) {
 		const item = el('span');
-		const sample = chip(label, kind, label === 'set', '');
+		const sample = chip(label, kind, label === 'custom', '');
 		sample.removeAttribute('title');
 		sample.querySelector('.visually-hidden')?.remove();
-		item.append(sample, ' ' + text);
+		item.append(sample, ' ' + translated(text));
 		legend.append(item);
 	}
 	section.append(bar, wrap, empty, pager, legend);
@@ -182,15 +182,15 @@ function adaptersTab(context) {
 		body.replaceChildren();
 		for (const row of rows.slice(state.page * PAGE_SIZE, (state.page + 1) * PAGE_SIZE)) body.append(adapterRow(row));
 		count.textContent = rows.length === state.inventory.adapters.length
-			? state.inventory.adapters.length + (state.inventory.adapters.length === 1 ? ' adapter' : ' adapters')
-			: rows.length + ' of ' + state.inventory.adapters.length + ' adapters';
+			? state.inventory.adapters.length + ' ' + translated(state.inventory.adapters.length === 1 ? 'adapter' : 'adapters')
+			: translated('{shown} of {total} adapters', {shown: rows.length, total: state.inventory.adapters.length});
 		wrap.hidden = rows.length === 0;
 		empty.hidden = rows.length !== 0;
-		empty.textContent = state.inventory.adapters.length === 0 ? 'No network adapters were found.' : 'No matching adapters.';
+		empty.textContent = translated(state.inventory.adapters.length === 0 ? 'No network adapters were found.' : 'No matching adapters.');
 		pager.hidden = pages === 1;
 		previous.disabled = state.page === 0;
 		next.disabled = state.page >= pages - 1;
-		position.textContent = translated('Page ') + (state.page + 1) + ' of ' + pages;
+		position.textContent = translated('Page {page} of {last}', {page: state.page + 1, last: pages});
 	}
 
 	function adapterRow(row) {
@@ -347,7 +347,7 @@ function configureForm(detail, descriptor, hooks) {
 				'The adapter encrypts and decrypts IPsec itself. Only AES-GCM security associations are offloaded; others stay in software. Applies to tunnels that come up after saving. Experimental: not yet tested on this hardware.');
 		}
 		settingControls[setting] = select;
-		row(offloads, el('label', SETTINGS[setting]), select, 'settings.' + setting, helps);
+		row(offloads, el('label', translated(SETTINGS[setting])), select, 'settings.' + setting, helps);
 	}
 	const mtu = el('input');
 	mtu.type = 'number';
@@ -462,7 +462,7 @@ function detailsView(detail, descriptor, hooks) {
 	const tuning = detail.tuning ?? {};
 	const capabilities = node('div', undefined, 'nic-offloads');
 	for (const capability of [...(detail.capabilities ?? [])].sort((a, b) => a.name.localeCompare(b.name))) {
-		const item = chip(capability.name, capability.enabled ? 'on' : 'off', false, capability.name + ': ' + (capability.enabled ? 'enabled' : 'supported, disabled'));
+		const item = chip(capability.name, capability.enabled ? 'on' : 'off', false, capability.name + ': ' + translated(capability.enabled ? 'enabled' : 'supported, disabled'));
 		item.classList.add('nic-cap');
 		capabilities.append(item);
 	}
@@ -487,7 +487,7 @@ function detailsView(detail, descriptor, hooks) {
 	const counters = Object.entries(COUNTERS).filter(([key]) => Number.isFinite(detail.counters?.[key]));
 	if (counters.length) {
 		box.append(node('h3', 'Drops and errors since boot', 'nic-subtitle'),
-			facts(counters.map(([key, label]) => [label, Number(detail.counters[key]).toLocaleString('en-US'),
+			facts(counters.map(([key, label]) => [label, formatNumber(Number(detail.counters[key])),
 				'nic-mono' + (detail.counters[key] > 0 ? ' nic-warn' : '')])));
 	}
 	const controls = tuning.controls ?? {};
@@ -578,7 +578,7 @@ function profileTab(context) {
 		const chips = node('span', undefined, 'nic-offloads');
 		for (const setting of ['checksum', 'tso', 'lro', 'vlan']) {
 			const on = item.offloads?.[setting] === 'on';
-			chips.append(chip(SHORT[setting], on ? 'on' : 'off', false, SETTINGS[setting] + ': ' + (on ? 'on' : 'off')));
+			chips.append(chip(SHORT[setting], on ? 'on' : 'off', false, translated(SETTINGS[setting]) + ': ' + translated(on ? 'on' : 'off')));
 		}
 		card.append(radio, name, node('span', item.help, 'nic-profile-help'), chips);
 		cards.append(card);

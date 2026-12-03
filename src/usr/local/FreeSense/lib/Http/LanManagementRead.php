@@ -80,7 +80,7 @@ final readonly class LanManagementRead {
 		if ($assetPrefix !== null && $file !== null && in_array($route, [ManagementRoute::StatusShell, ManagementRoute::Styles,
 			ManagementRoute::AppearanceStyles, ManagementRoute::EarlyAppearanceScript, ManagementRoute::BootstrapStyles,
 				ManagementRoute::BootstrapScript, ManagementRoute::BootstrapModule, ManagementRoute::IconClose, ManagementRoute::IconCheck,
-				ManagementRoute::IconIndeterminate, ManagementRoute::IconChevron, ManagementRoute::IconSearch, ManagementRoute::ThemeStyles, ManagementRoute::FontStyles,
+				ManagementRoute::IconIndeterminate, ManagementRoute::IconChevron, ManagementRoute::IconSearch, ManagementRoute::IconFavicon, ManagementRoute::ThemeStyles, ManagementRoute::FontStyles,
 				ManagementRoute::FontAwesomeStyles, ManagementRoute::IconsScript, ManagementRoute::PageParts, ManagementRoute::LegacyPages, ManagementRoute::PageIntro,
 				ManagementRoute::RobotoLight, ManagementRoute::RobotoRegular, ManagementRoute::RobotoMedium, ManagementRoute::RobotoBold,
 				ManagementRoute::RobotoItalic, ManagementRoute::FontAwesomeSolid, ManagementRoute::FontAwesomeRegular,

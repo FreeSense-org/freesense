@@ -301,7 +301,7 @@ final class FullScreenConsole {
 		// The values start after the longest label of the panel (9 columns in English).
 		$lw = min(14, max(9, 1 + max(...array_map(TextWidth::width(...), $labels))));
 		$canvas->text($x, $y++, $this->clip((string)($snapshot['hostname'] ?? ''), $w), $t->accentBold());
-		$canvas->text($x, $y++, $this->clip(($snapshot['firmware'] ?? '') . '   ' . $tx->t('Up') . ' ' . ($snapshot['uptime'] ?? ''), $w), $t->dim());
+		$canvas->text($x, $y++, $this->clip(($snapshot['firmware'] ?? '') . '   ' . $tx->t('Up:') . ' ' . ($snapshot['uptime'] ?? ''), $w), $t->dim());
 		$administrator = $snapshot['administrator'] ?? 'set';
 		$config = $tx->t('Config') . ' ' . $this->clip((string)($snapshot['configuration'] ?? ''), 12);
 		$canvas->text($x, $y, $config, $t->text());

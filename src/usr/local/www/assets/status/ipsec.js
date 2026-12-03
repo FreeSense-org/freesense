@@ -47,7 +47,7 @@ function endpointCell(side) {
 	cell.append(side.id ?? '');
 	if (side.user) cell.append(el('br'), side.user);
 	cell.append(el('br'), el('small', side.host + (side.nat ? ' · NAT-T' : '')));
-	if (side.spi) cell.append(el('br'), el('small', 'SPI ' + side.spi));
+	if (side.spi) cell.append(el('br'), el('small', message('SPI {spi}', {spi: side.spi})));
 	if (side.vips?.length) cell.append(el('br'), el('small', message('Virtual IP: {list}', {list: side.vips.join(', ')})));
 	return cell;
 }

@@ -48,6 +48,17 @@ final readonly class SystemUpdate {
 			UpdateChannelCatalog::standard(), automatic: AutomaticEnvironments::standard());
 	}
 
+	/**
+	 * Why there is nothing to update from. No System repository address is published for Development builds yet (the build
+	 * publishes installer images and an Optional snapshot only), so that channel says so instead of calling it a
+	 * configuration fault.
+	 */
+	private static function noRepository(?UpdateChannel $channel): string {
+		return $channel === UpdateChannel::Development
+			? 'The FreeSense System repository for Development builds is not published yet. Install a newer image to update.'
+			: 'No FreeSense system repository is configured.';
+	}
+
 	public function job(): PackageJob {
 		return $this->job;
 	}
@@ -67,7 +78,7 @@ final readonly class SystemUpdate {
 			'availableVersion' => $available, 'checkedAt' => $this->checkedAt(), 'zfs' => $this->bootEnvironments->environments() !== null,
 			'rebootRequired' => $required, 'status' => $status, 'plan' => null, 'notes' => [], 'downgrade' => false, 'rebootAfter' => false, 'reasons' => [], 'upToDate' => false];
 		if ($repositories === []) {
-			$data['reasons'][] = 'No FreeSense system repository is configured.';
+			$data['reasons'][] = self::noRepository($settings->channel);
 			return $data;
 		}
 		if (!$data['channelOffered']) {
@@ -135,9 +146,9 @@ final readonly class SystemUpdate {
 	 * @return string the job id
 	 * @throws DomainException|RuntimeException
 	 */
-	public function check(): string {
+	public function check(?UpdateSettings $settings = null): string {
 		if ($this->repositories->updateSources() === []) {
-			throw new DomainException('No FreeSense system repository is configured.');
+			throw new DomainException(self::noRepository($settings?->channel));
 		}
 		return $this->job->start($this->catalog->argv(['update', '-f'], false), ['operation' => self::OPERATION_CHECK, 'package' => '', 'repository' => '']);
 	}
@@ -156,7 +167,7 @@ final readonly class SystemUpdate {
 		}
 		$repositories = $this->repositories->updateSources();
 		if ($repositories === []) {
-			throw new DomainException('No FreeSense system repository is configured.');
+			throw new DomainException(self::noRepository($settings->channel));
 		}
 		$plan = $this->plan();
 		$installed = $this->installedVersion();

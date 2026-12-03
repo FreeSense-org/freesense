@@ -224,7 +224,7 @@ export async function render(ctx) {
 			if (term && ![row.device, ports, row.descr, row.typeLabel].some(text => text.toLowerCase().includes(term))) continue;
 			const status = state.status[row.device];
 			const state_ = !row.usedBy ? badge('Not assigned') : status ? badge({up: 'Connected', connecting: 'Connecting', stopped: 'Stopped'}[status.state] ?? 'Unavailable',
-				status.state === 'up' ? 'pass' : status.state === 'connecting' ? 'warn' : 'neutral') : badge('Assigned to ' + row.usedBy.toUpperCase());
+				status.state === 'up' ? 'pass' : status.state === 'connecting' ? 'warn' : 'neutral') : badge(translated('Assigned to {name}', {name: row.usedBy.toUpperCase()}));
 			const actions = rowActions();
 			if (ops.editPpp || ctx.permissions.pppEditor) actions.append(iconButton('edit', 'Edit ' + row.device, () => open(row)));
 			if (ops.removePpp) actions.append(deleteForm(row, state, ops.removePpp, api, signal, reload));

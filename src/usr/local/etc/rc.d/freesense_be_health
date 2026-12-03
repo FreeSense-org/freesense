@@ -19,7 +19,8 @@ stop_cmd=:
 
 freesense_be_health_start()
 {
-	[ -x /sbin/bectl ] || return 0
+	# On a UFS installation bectl would only load the ZFS module to find that there is no pool.
+	[ -x /sbin/bectl ] && [ -c /dev/zfs ] || return 0
 	/usr/sbin/daemon -f -S -T freesense-be /usr/local/sbin/freesense-be health
 }
 

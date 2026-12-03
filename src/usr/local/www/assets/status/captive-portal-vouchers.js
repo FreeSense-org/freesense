@@ -1,11 +1,11 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 // Status > Captive Portal > Active Vouchers (1.2 status_captiveportal_vouchers.php).
-import {message as t} from '../shared/language.js';
+import {message as t, formatDateTime} from '../shared/language.js';
 import {recordList} from '../shared/record-list.js';
 import {actionLink, badge, banner, el} from '../shared/ui.js';
 import {SERVICE, zoneLoad} from '../services/captive-portal-common.js';
 
-const when = seconds => new Date(seconds * 1000).toLocaleString();
+const when = seconds => formatDateTime(seconds);
 
 export async function render(ctx) {
 	const loaded = await zoneLoad(ctx, '/status/captive-portal/vouchers');

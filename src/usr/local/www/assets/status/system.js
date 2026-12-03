@@ -2,9 +2,9 @@
 import {el} from '../shared/ui.js';
 import {liveChart} from '../shared/live-chart.js';
 import {subscribe} from '../shared/live.js';
-import {message as translated} from '../shared/language.js';
+import {message as translated, formatNumber, formatDateTime} from '../shared/language.js';
 
-const number = new Intl.NumberFormat(undefined, {maximumFractionDigits: 1});
+const number = {format: value => formatNumber(value, {maximumFractionDigits: 1})};
 const bytes = value => {
 	const units = ['B','KiB','MiB','GiB','TiB','PiB'];
 	let unit = 0;
@@ -23,9 +23,9 @@ function releaseCpu() {
 // A paused dashboard ("widgets load once") keeps the chart without a subscription.
 function cpuChart(streaming) {
 	if (!cpuLive) {
-		const chart = liveChart({label:'CPU usage',series:[
-			{key:'user',label:'User',colorVar:'--fs-series-1'},{key:'system',label:'System',colorVar:'--fs-series-2'},
-			{key:'interrupt',label:'Interrupt',colorVar:'--fs-series-5'},{key:'other',label:'Other',colorVar:'--fs-series-other'}]});
+		const chart = liveChart({label:translated('CPU usage'),series:[
+			{key:'user',label:translated('User'),colorVar:'--fs-series-1'},{key:'system',label:translated('System'),colorVar:'--fs-series-2'},
+			{key:'interrupt',label:translated('Interrupt'),colorVar:'--fs-series-5'},{key:'other',label:translated('Other'),colorVar:'--fs-series-other'}]});
 		cpuLive = {chart,seen:Date.now(),stop:null};
 	}
 	const state = cpuLive;
@@ -71,17 +71,17 @@ export function systemWidget(info, live, full, streaming = true) {
 		const cpu=live.cpu;
 		const meters=el('div'); meters.className='fs-sysload';
 		region.append(meters);
-		meter(meters,'CPU',cpu.usage);
+		meter(meters,translated('CPU'),cpu.usage);
 		const graph=el('div'); graph.className='fs-syscpu';
 		graph.append(cpuChart(streaming));
 		meters.append(graph);
 		const summary=[];
-		if (cpu.load?.length===3) summary.push('Load '+cpu.load.map(n=>number.format(n)).join(' · '));
-		if (cpu.freq_mhz>0) summary.push(number.format(cpu.freq_mhz)+' MHz');
-		if (cpu.usage!==null) summary.push('user '+number.format(cpu.user)+'%, system '+number.format(cpu.system)+'%, interrupt '+number.format(cpu.interrupt)+'%');
+		if (cpu.load?.length===3) summary.push(translated('Load {values}',{values:cpu.load.map(n=>number.format(n)).join(' · ')}));
+		if (cpu.freq_mhz>0) summary.push(translated('{value} MHz',{value:number.format(cpu.freq_mhz)}));
+		if (cpu.usage!==null) summary.push(translated('user {user}%, system {system}%, interrupt {interrupt}%',{user:number.format(cpu.user),system:number.format(cpu.system),interrupt:number.format(cpu.interrupt)}));
 		if (summary.length) meters.append(el('small',summary.join(' · ')));
-		for (const [label,entry] of [['Memory',live.memory],['Swap',live.swap]]) {
-			if (entry?.total_bytes>0) meter(meters,label,100*entry.used_bytes/entry.total_bytes,bytes(entry.used_bytes)+' of '+bytes(entry.total_bytes));
+		for (const [label,entry] of [[translated('Memory'),live.memory],[translated('Swap'),live.swap]]) {
+			if (entry?.total_bytes>0) meter(meters,label,100*entry.used_bytes/entry.total_bytes,translated('{used} of {total}',{used:bytes(entry.used_bytes),total:bytes(entry.total_bytes)}));
 		}
 	} else region.append(el('p',translated('Live system measurements are unavailable.')));
 	if (!info) { region.append(el('p',translated('System information is unavailable.'))); return region; }
@@ -91,17 +91,17 @@ export function systemWidget(info, live, full, streaming = true) {
 	};
 	if (Number.isFinite(info.uptime_seconds)) {
 		const minutes=Math.floor(info.uptime_seconds/60);
-		row('Uptime',Math.floor(minutes/1440)+'d '+Math.floor(minutes%1440/60)+'h '+(minutes%60)+'m');
+		row(translated('Uptime'),translated('{days}d {hours}h {minutes}m',{days:Math.floor(minutes/1440),hours:Math.floor(minutes%1440/60),minutes:minutes%60}));
 	}
-	row('Hardware',info.hardware);
-	row('CPU',[info.cpu,info.cpu_count && info.cpu_count+' CPUs'].filter(Boolean).join(' · '));
-	row('DNS servers',info.dns_servers.join(', '));
-	if (info.config_changed) row('Config changed',new Date(info.config_changed*1000).toLocaleString());
+	row(translated('Hardware'),info.hardware);
+	row(translated('CPU'),[info.cpu,info.cpu_count && translated('{count} CPUs',{count:info.cpu_count})].filter(Boolean).join(' · '));
+	row(translated('DNS servers'),info.dns_servers.join(', '));
+	if (info.config_changed) row(translated('Config changed'),formatDateTime(info.config_changed));
 	if (full) {
-		row('Kernel',info.kernel);
-		row('BIOS',[info.bios.vendor,info.bios.version,info.bios.date].filter(Boolean).join(' · '));
-		row('Boot method',info.boot_method);
-		row('Time zone',info.timezone);
+		row(translated('Kernel'),info.kernel);
+		row(translated('BIOS'),[info.bios.vendor,info.bios.version,info.bios.date].filter(Boolean).join(' · '));
+		row(translated('Boot method'),info.boot_method);
+		row(translated('Time zone'),info.timezone);
 	}
 	region.append(facts);
 	return region;

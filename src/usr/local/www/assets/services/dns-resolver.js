@@ -38,7 +38,7 @@ export async function advancedResolver(content, api, signal, permissions, facts,
 			['Prefetch DNS Key Support', values.prefetchkey], ['Harden DNSSEC Data', values.dnssecstripped],
 			['Aggressive NSEC', values.aggressivensec], ['Disable auto-added access control',values.disable_auto_added_access_control],
 			['Prefetch frequently queried records', values.prefetch], ['Serve expired cache records', values.dnsrecordcache]]
-			.map(([label, enabled]) => [label, enabled ? 'Enabled' : 'Disabled'])));
+			.map(([label, enabled]) => [label, message(enabled ? 'Enabled' : 'Disabled')])));
 		content.append(facts(Object.entries(tuning).map(([key, label]) => [label, String(values[key])])));
 	}
 }

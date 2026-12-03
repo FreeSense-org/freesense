@@ -95,6 +95,7 @@ enum ManagementRoute {
 	case IconIndeterminate;
 	case IconChevron;
 	case IconSearch;
+	case IconFavicon;
 	case ThemeStyles;
 	case FontStyles;
 	case FontAwesomeStyles;

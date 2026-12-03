@@ -65,7 +65,7 @@ try {
 	$long['administrator'] = 'set';
 	$long['hostname'] = str_repeat('very-long-firewall-name-', 4) . 'example.test';
 	$wide = $board->home($long, 80, 24);
-	dashboardExpect(str_contains($wide, 'Admin password set') && str_contains($wide, 'very-long-firewall') && str_contains($wide, '...'));
+	dashboardExpect(str_contains($wide, 'Admin password set') && str_contains($wide, 'very-long-fire') && str_contains($wide, '...'));
 	$snapshot['fleet'] = 'Fleet seed pending: attended';
 	$snapshot['hostname'] = "bad\033]0;title\007";
 	dashboardExpect(str_contains($board->home($snapshot, 80, 24), $snapshot['fleet'])

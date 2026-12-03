@@ -81,7 +81,7 @@ function pools(content, state, operations, api, signal, refresh) {
 	if (!state.pools.length) box.append(emptyState(message('No additional pools on this interface.')));
 	else box.append(table([message('Pool Start'), message('Pool End'), message('Description'), message('Actions')], state.pools.map(row => {
 		const actions = rowActions();
-		if (operations.editDhcpPool) actions.append(iconButton('edit', 'Edit pool ' + row.from, () => open(row)));
+		if (operations.editDhcpPool) actions.append(iconButton('edit', message('Edit pool {name}', {name: row.from}), () => open(row)));
 		if (operations.removeDhcpPool) actions.append(deleteForm('the pool ' + row.from + ' - ' + row.to, 'removeDhcpPool', operations.removeDhcpPool,
 			{interface: state.interface, revision: state.revision, id: row.id}, api, signal, refresh,
 			message('Address pool deleted. Apply the changes to stop serving it.')));

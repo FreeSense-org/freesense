@@ -3,7 +3,7 @@
 // clients with their link state, refreshed every 5 seconds from the HTTP snapshot (pinned status_openvpn.php). A connected client
 // can be disconnected and an instance restarted. Live updates over the WebSocket wait for the shared live status table (requests.md).
 import {registerForm} from '../shared/commands.js';
-import {message} from '../shared/language.js';
+import {message, formatDateTime} from '../shared/language.js';
 import {asIconButton, badge, card, el, emptyState, errorOutput, tableWrap} from '../shared/ui.js';
 import {table} from '../shared/page-parts.js';
 
@@ -22,7 +22,7 @@ function bytes(value) {
 
 function since(unix) {
 	const seconds = Number(unix);
-	return Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000).toLocaleString() : '-';
+	return Number.isFinite(seconds) && seconds > 0 ? formatDateTime(seconds) : '-';
 }
 
 function actionForm(operation, descriptor, fields, label, icon, api, signal, done) {

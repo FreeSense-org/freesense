@@ -25,8 +25,13 @@ final readonly class BootEnvironmentService {
 	/** @param Closure(list<string>,int):CommandOutput $command */
 	public function __construct(private Closure $command, private BectlListParser $parser = new BectlListParser()) {}
 
-	public static function standard(): self {
-		return new self(CommandOutput::read(...));
+	/**
+	 * bectl loads the ZFS module when /dev/zfs is missing, which a UFS installation never needs (and which prints the ZFS
+	 * version on its console). A root on ZFS has the module loaded by the loader, so only that case reaches bectl.
+	 */
+	public static function standard(string $zfsDevice = '/dev/zfs'): self {
+		return new self(static fn(array $argv, int $limit): CommandOutput => file_exists($zfsDevice)
+			? CommandOutput::read($argv, $limit) : throw new RuntimeException('This system has no ZFS.'));
 	}
 
 	/**

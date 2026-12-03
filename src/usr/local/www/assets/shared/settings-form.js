@@ -41,7 +41,7 @@ export function settingsPanels(target, {id, label, sections, selected, change}) 
 	for (const [key, title] of Object.entries(sections)) {
 		const panel = el('div');
 		panel.id = id + '-' + key;
-		const link = el('a', title);
+		const link = el('a', translated(title));
 		link.href = '#' + panel.id;
 		link.addEventListener('click', event => {
 			event.preventDefault();
@@ -188,7 +188,7 @@ function localized(spec) {
 export function settingsForm(target, {operation, descriptor, values, title, submit, api, signal, saved, advanced, fieldEditors, sections = [],
 	alwaysSubmit = [], accordion, textareas = [], danger = false, collapse = false, hidden = {}, saveWhenChanged = false}) {
 	const section = el('section');
-	section.append(el('h2', title));
+	section.append(el('h2', translated(title)));
 	const form = el('form');
 	if (descriptor.maxUploadBytes !== undefined) {
 		form.append(hint(translated('Combined limit across all file fields is ') + capacity(descriptor.maxUploadBytes) + '.'));
@@ -428,7 +428,7 @@ export function settingsForm(target, {operation, descriptor, values, title, subm
 	refresh();
 	const bar = cardFooter();
 	bar.dataset.formActions = '';
-	const submitter = style(el('button', submit), 'button');
+	const submitter = style(el('button', translated(submit)), 'button');
 	submitter.type = 'submit'; submitter.disabled = true;
 	if (danger) submitter.className = '', style(submitter, 'button.danger');
 	bar.append(submitter, errorOutput());

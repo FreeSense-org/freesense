@@ -70,7 +70,10 @@ if ($session->physical) {
 		fwrite(STDERR, $error->getMessage() . "\n");
 		exit(77);
 	}
-	if (!($tty = @fopen($device, 'r+e'))) {
+	// A login the physical console started (option 8) has its terminal on the standard streams but no controlling terminal,
+	// so /dev/tty does not open; the device of the streams does.
+	$own = posix_ttyname(STDIN);
+	if (!($tty = @fopen($device, 'r+e')) && !(is_string($own) && str_starts_with($own, '/dev/') && ($tty = @fopen($own, 'r+e')))) {
 		fwrite(STDERR, $text->t('The console menu needs a terminal. Use {command}, or give a command to run.', ['command' => 'ssh -t']) . "\n");
 		exit(1);
 	}

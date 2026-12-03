@@ -4,13 +4,13 @@
 import {registerForm} from '../shared/commands.js';
 import {table} from '../shared/page-parts.js';
 import {asIconButton, badge, button, countLabel, el, emptyState, errorOutput, pager, rowActions, toolbar, toolbarFill} from '../shared/ui.js';
-import {message as translated} from '../shared/language.js';
+import {message as translated, formatDateTime} from '../shared/language.js';
 
 const endpoint = '/api/v1/status/dhcpv6-leases';
 const states = {all: 'All states', active: 'Active', expired: 'Expired', declined: 'Declined', reclaimed: 'Reclaimed', released: 'Released'};
 const types = {all: 'Leases and prefixes', na: 'Leases', pd: 'Delegated prefixes'};
 const tones = {active: 'pass', expired: 'neutral', declined: 'warn', reclaimed: 'neutral', released: 'neutral'};
-const time = value => value === null ? 'Never' : new Date(value * 1000).toLocaleString();
+const time = value => value === null ? 'Never' : formatDateTime(value);
 
 function deleteForm(row, descriptor, api, signal, reload) {
 	const form = el('form');

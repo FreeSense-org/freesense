@@ -1,14 +1,14 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 import {registerForm} from '../shared/commands.js';
 import {diagnosticPage, node, sortableHeaders} from '../shared/diagnostic-filters.js';
-import {message as translated} from '../shared/language.js';
+import {message as translated, formatNumber} from '../shared/language.js';
 
 const numeric = new Intl.Collator(undefined, {numeric: true});
 const reasonLabels = {rows: 'row limit', records: 'record limit', bytes: 'scan byte limit', time: 'time limit', response: 'response size limit'};
 const FOLLOW = 2500;
 
 function count(value) {
-	return typeof value === 'string' && /^[0-9]+$/.test(value) ? BigInt(value).toLocaleString() : value === null || value === undefined ? '—' : String(value);
+	return typeof value === 'string' && /^[0-9]+$/.test(value) ? formatNumber(BigInt(value)) : value === null || value === undefined ? '—' : String(value);
 }
 
 function duration(seconds) {

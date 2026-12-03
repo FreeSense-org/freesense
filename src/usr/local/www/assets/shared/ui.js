@@ -4,7 +4,7 @@
 // Pages and shared code never write component class names themselves.
 import {actionIcon, icon, icon as glyph, iconForTitle} from './icons.js';
 import {Dialog, Drawer, Menu, Popover, Tooltip} from './bootstrap.js';
-import {message as translated} from './language.js';
+import {elementText, message as translated, formatDate, formatTime} from './language.js';
 
 export const theme = Object.freeze({
 	button: 'btn-solid theme-primary',
@@ -51,13 +51,13 @@ export function style(node, ...roles) {
 
 export function el(tag, text) {
 	const item = document.createElement(tag);
-	if (text !== undefined) item.textContent = text;
+	if (text !== undefined) item.textContent = elementText(tag, text);
 	return item;
 }
 
 // kind: '' (primary action), 'secondary' or 'danger'.
 export function button(label, activate, kind = 'secondary') {
-	const control = el('button', label);
+	const control = el('button', translated(label));
 	control.type = 'button';
 	style(control, kind ? 'button.' + kind : 'button', 'button.small');
 	if (!kind) control.classList.remove(theme['button.small']);
@@ -105,7 +105,7 @@ export function labeled(container, label, field, {pick = false} = {}) {
 	const isCheck = field instanceof HTMLInputElement && ['checkbox', 'radio'].includes(field.type);
 	const isSwitch = isCheck && field.type === 'checkbox' && !pick;
 	field.id ||= 'field-' + (++serial);
-	const text = el('label', label);
+	const text = el('label', translated(label));
 	text.htmlFor = field.id;
 	if (isSwitch) toSwitch(field);
 	control(field);
@@ -185,6 +185,7 @@ export function repeatRow(cells, ...buttons) {
 // A control that is only an icon (Font Awesome through icons.js). It always has an accessible name and a tooltip.
 // kind: 'secondary' (default) or 'danger' (red on hover).
 export function iconButton(name, label, activate, kind = 'secondary') {
+	label = translated(label);
 	const control = style(el('button'), 'iconButton');
 	control.type = 'button';
 	control.append(icon(name));
@@ -276,6 +277,7 @@ function dangerLast(holder) {
 
 // A link that looks like a row-action icon button (edit, view). `label` is its accessible name.
 export function iconLink(name, label, href) {
+	label = translated(label);
 	const link = style(el('a'), 'iconButton');
 	link.href = href;
 	link.dataset.page = '';
@@ -294,7 +296,7 @@ export function rowActions(...buttons) {
 
 // A small status pill. tone: pass, block, reject, warn, info or neutral. The text says it; colour only backs it up.
 export function badge(text, tone = 'neutral') {
-	const item = style(el('span', text), 'badge');
+	const item = style(el('span', translated(text)), 'badge');
 	item.dataset.badge = tone;
 	return item;
 }
@@ -318,7 +320,7 @@ export function countLabel(unit, units = unit + 's') {
 	const output = el('span');
 	output.dataset.count = '';
 	output.setAttribute('role', 'status');
-	output.update = count => { output.textContent = count + ' ' + (count === 1 ? unit : units); };
+	output.update = count => { output.textContent = count + ' ' + translated(count === 1 ? unit : units); };
 	return output;
 }
 
@@ -343,7 +345,7 @@ export function searchField(label, placeholder) {
 
 // A state pill with a dot for a page header. tone: pass, warn, block or neutral. The text says the state; the dot backs it up.
 export function statusPill(text, tone = 'neutral') {
-	const pill = el('span', text);
+	const pill = el('span', translated(text));
 	pill.dataset.statusPill = tone;
 	return pill;
 }
@@ -362,8 +364,8 @@ export function emptyState(text, detail, action, iconName) {
 	else tile.append(icon('table'));
 	tile.firstChild.setAttribute('aria-hidden', 'true');
 	box.append(tile);
-	box.append(el('strong', text));
-	if (detail) box.append(el('span', detail));
+	box.append(el('strong', translated(text)));
+	if (detail) box.append(el('span', translated(detail)));
 	if (action) box.append(action);
 	return box;
 }
@@ -382,7 +384,7 @@ export function pager(page, last, show) {
 
 export function fieldset(title) {
 	const group = style(el('fieldset'), 'fieldset');
-	if (title !== undefined) group.append(style(el('legend', title), 'legend'));
+	if (title !== undefined) group.append(style(el('legend', translated(title)), 'legend'));
 	return group;
 }
 
@@ -395,13 +397,13 @@ export function errorOutput(name) {
 }
 
 export function hint(text) {
-	return style(el('p', text), 'hint');
+	return style(el('p', translated(text)), 'hint');
 }
 
 // A status or explanatory line that belongs to a field or a panel (a value kept, free memory, "Saved. ..."): a small icon, then the text, in the
 // control column under the field it belongs to. tone: 'info' (default) or 'warn'.
 export function note(text, tone = 'info') {
-	const line = el('p', text);
+	const line = el('p', translated(text));
 	line.dataset.note = tone;
 	return line;
 }
@@ -478,12 +480,12 @@ export function tableWrap(table) {
 export function tabs(label) {
 	const navigation = style(el('nav'), 'tabs');
 	navigation.dataset.tabs = '';
-	navigation.setAttribute('aria-label', label);
+	navigation.setAttribute('aria-label', translated(label));
 	return navigation;
 }
 
 export function tab(title, href) {
-	const link = style(el('a', title), 'tab');
+	const link = style(el('a', translated(title)), 'tab');
 	link.href = href;
 	return link;
 }
@@ -764,7 +766,7 @@ export function banner(text, action, kind = 'info') {
 	const note = el('div');
 	note.dataset.banner = kind;
 	note.setAttribute('role', kind === 'error' ? 'alert' : 'status');
-	note.append(el('p', text));
+	note.append(el('p', translated(text)));
 	if (action) note.append(action);
 	return note;
 }
@@ -1094,7 +1096,7 @@ export function certificatePicker(label, items, value = '', {none, manage, help,
 			if (!groups.has(heading)) { const optgroup = el('optgroup'); optgroup.label = heading; select.append(optgroup); groups.set(heading, optgroup); }
 			parent = groups.get(heading);
 		}
-		const details = [item.subject, Number.isFinite(item.expires) ? translated('until {date}', {date: new Date(item.expires * 1000).toLocaleDateString()}) : '']
+		const details = [item.subject, Number.isFinite(item.expires) ? translated('until {date}', {date: formatDate(item.expires,{dateStyle:'short'})}) : '']
 			.filter(Boolean).join(', ');
 		const marks = [Number.isFinite(item.expires) && item.expires < now ? translated('expired') : '', item.revoked ? translated('revoked') : ''].filter(Boolean);
 		const text = item.descr + (details ? ' (' + details + ')' : '') + (marks.length ? ' - ' + marks.join(', ') : '');
@@ -1257,7 +1259,7 @@ export function liveTable({label, columns, load, key, interval = 10, signal, emp
 			if (request.signal.aborted || signal?.aborted) return;
 			failures = 0;
 			paint(Array.isArray(rows) ? rows : []);
-			status.textContent = translated('Updated {time}', {time: new Date().toLocaleTimeString()});
+			status.textContent = translated('Updated {time}', {time: formatTime()});
 			delete status.dataset.error;
 		} catch (error) {
 			if (request.signal.aborted || signal?.aborted) return;

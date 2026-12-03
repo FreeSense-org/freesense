@@ -4,12 +4,12 @@ import {asIconButton, badge, emptyState, errorOutput, iconLink, rowActions, tool
 import {registerForm} from '../shared/commands.js';
 import {notify} from '../shared/notify.js';
 import {rowCommand} from '../shared/settings-form.js';
-import {message as translated} from '../shared/language.js';
+import {message as translated, formatDateTime} from '../shared/language.js';
 
 const stateBadge = state => badge(labels[state] ?? state, {active: 'pass', expired: 'neutral', declined: 'block', reclaimed: 'neutral', released: 'neutral'}[state] ?? 'neutral');
 
 const route = '/status/dhcp-leases';
-const time = value => new Date(value * 1000).toLocaleString();
+const time = value => formatDateTime(value);
 const columns = [['interface','Interface'], ['address','IP address'], ['mac','MAC address'], ['hostname','Hostname'], ['reserved','Type'],
 	['state','State'], ['starts','Start'], ['expires','Expires']];
 const collator = new Intl.Collator(undefined, {numeric:true, sensitivity:'base'});
@@ -73,13 +73,13 @@ export async function dhcpLeasesPage(content, api, signal, table) {
 				if (link) actions.append(link);
 			}
 			if (saveDevice && lease.mac && lease.interface) {
-				const link = iconLink('add', 'Add Wake-on-LAN mapping for ' + lease.address, '#');
+				const link = iconLink('add', translated('Add Wake-on-LAN mapping for {address}', {address: lease.address}), '#');
 				link.href = '/services/wake-on-lan?' + new URLSearchParams({add: '1', interface: lease.interface, mac: lease.mac, descr: lease.hostname ?? ''});
 				link.dataset.page = '';
 				actions.append(link);
 			}
 			if (wake && lease.mac && lease.interface) {
-				actions.append(rowCommand({icon: 'power', label: 'Send Wake-on-LAN packet to ' + lease.address, command: 'wakeDevice', descriptor: wake,
+				actions.append(rowCommand({icon: 'power', label: translated('Send Wake-on-LAN packet to {address}', {address: lease.address}), command: 'wakeDevice', descriptor: wake,
 					values: {interface: lease.interface, mac: lease.mac.toLowerCase()}, api, signal, done: receipt => notify(receipt.message)}));
 			}
 			if (remove) actions.append(leaseForm({operation: 'deleteDhcpLease', descriptor: remove, body: {address: lease.address},
@@ -98,7 +98,7 @@ export async function dhcpLeasesPage(content, api, signal, table) {
 			search.maxLength = 253;
 			search.value = searchText;
 			const state = node('select');
-			state.add(new Option('All states', 'all'));
+			state.add(new Option(translated('All states'), 'all'));
 			for (const [key, title] of Object.entries(labels)) state.add(new Option(title, key));
 			state.value = stateFilter;
 			const label = (text, input) => {

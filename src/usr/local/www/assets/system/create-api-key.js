@@ -3,7 +3,7 @@
 // then the one-time display of the new key.
 import {addButton, style, el, button, labeled, errorOutput, hint, modal} from '../shared/ui.js';
 import {registerForm} from '../shared/commands.js';
-import {message} from '../shared/language.js';
+import {message, formatDateTime} from '../shared/language.js';
 
 export function createKeyAction(api,signal,registry,initial,refresh,command,host) {
 	let delivering = false;
@@ -112,7 +112,7 @@ export function createKeyAction(api,signal,registry,initial,refresh,command,host
 		if (descriptor.fields.expiresDays) {
 			labeled(body,message('Expires after (days)'),days);
 			body.append(hint(draft.expires === null ? message('Leave empty for a key that does not expire.') : message(
-				'Leave empty to use the account or issuing credential expiry on {date}.',{date:new Date(draft.expires*1000).toLocaleString()})));
+				'Leave empty to use the account or issuing credential expiry on {date}.',{date:formatDateTime(draft.expires)})));
 		}
 		body.append(errorOutput('expiresDays'));
 		return {description,computed:{revision:()=>draft.revision,recipientUid:()=>draft.recipientUid,readonly:()=>readonly.checked,

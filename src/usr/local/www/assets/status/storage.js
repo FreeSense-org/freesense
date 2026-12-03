@@ -3,9 +3,9 @@
 // fragmented and error counts, the scrub or resilver line and (from Medium up) the device table, plus the boot environment in use.
 // Storage: file system and swap usage; ZFS datasets share their pool's space, so by default only distinct sizes are listed.
 import {el, tableWrap} from '../shared/ui.js';
-import {message} from '../shared/language.js';
+import {message, formatNumber, formatDateTime} from '../shared/language.js';
 
-const number = new Intl.NumberFormat(undefined, {maximumFractionDigits: 1});
+const number = {format: value => formatNumber(value, {maximumFractionDigits: 1})};
 export const bytes = value => {
 	const units = ['B','KiB','MiB','GiB','TiB','PiB'];
 	let unit = 0;
@@ -37,7 +37,7 @@ function scanText(pool) {
 	const kind = scrub.kind === 'resilver' ? message('Resilver') : message('Scrub');
 	if (scrub.state === 'running') return message('{kind} running', {kind})+(Number.isFinite(scrub.percent) ? ' · '+number.format(scrub.percent)+'%' : '');
 	if (scrub.state === 'finished') return message('Last {kind}: {date}, {errors} errors', {kind: kind.toLowerCase(),
-		date: scrub.endedAt ? new Date(scrub.endedAt*1000).toLocaleString() : '—', errors: scrub.errors ?? 0});
+		date: scrub.endedAt ? formatDateTime(scrub.endedAt) : '—', errors: scrub.errors ?? 0});
 	if (scrub.state === 'none') return message('Never scrubbed');
 	return pool.scan ?? '';
 }

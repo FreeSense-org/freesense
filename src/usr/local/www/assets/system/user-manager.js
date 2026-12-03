@@ -184,7 +184,7 @@ function checkList(id, label, items, selected, {disabled = false, empty = '', lo
 function sourceBadge(source) {
 	if (source === 'direct') return badge('Direct', 'info', 'Assigned to this account directly');
 	const name = String(source).replace(/^group:/, '');
-	return badge('Group: ' + name, 'group', 'Inherited from the group ' + name);
+	return badge(message('Group: {name}', {name}), 'group', message('Inherited from the group {name}', {name}));
 }
 
 /** A bounded list: filter box, count and pages for a table the operator may have many rows in. */
@@ -202,7 +202,7 @@ function listControls(state, onChange, labelText, extra) {
 	if (extra?.status) {
 		status = el('select');
 		status.id = 'um-status-' + sequence;
-		for (const [value, label] of extra.status) status.add(new Option(label, value));
+		for (const [value, label] of extra.status) status.add(new Option(message(label), value));
 		status.value = state.status;
 		const statusLabel = node('label', 'Show accounts', 'visually-hidden');
 		statusLabel.htmlFor = status.id;

@@ -3,7 +3,7 @@
 // approve, done) with the manual link-and-key path, and leaving the fleet. The browser checks the same formats as the appliance
 // (fleetInvitation, fleetJoinKeyOrEmpty); the invitation and the key are write-only and are never shown again.
 import {fleetInvitation, validFormat} from '/assets/shared/formats.js';
-import {message as t} from '/assets/shared/language.js';
+import {message as t, formatDateTime} from '/assets/shared/language.js';
 import {notify} from '/assets/shared/notify.js';
 import {actions, badge, button, el, errorOutput, helpNote, labeled, panel} from '/assets/shared/ui.js';
 
@@ -371,7 +371,7 @@ export function renderPage({target, detail, api, signal, operations, settingsFor
 				const state=values.changePause, box=panel(t('Emergency suspension'));
 				row(box,'Controller changes',t(state.active ? 'Suspended' : 'Allowed'));
 				if (state.fault) box.append(helpNote(t('The local suspension record needs review. A full administrator can reset it by resuming changes.')));
-				if (state.until) row(box,'Suspended until',new Date(state.until*1000).toLocaleString(document.documentElement.lang));
+				if (state.until) row(box,'Suspended until',formatDateTime(state.until));
 				if (state.by) row(box,'Suspended by',state.by);
 				if (state.reason) row(box,'Local reason',state.reason);
 				box.append(helpNote(t('Suspend controller changes for 1 to 24 hours. Monitoring, previews and previously authorized backup reads continue.')));

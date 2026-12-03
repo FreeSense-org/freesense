@@ -187,7 +187,7 @@ async function dnsResolver(ctx, edit, permissions) {
 	if (signal.aborted) return;
 	if (typeof state?.enabled !== 'boolean' || typeof state.revision !== 'string' || !Array.isArray(state.forwarders)
 		|| !state.forwarders.every(value => typeof value === 'string')) throw new Error('Invalid DNS resolver settings.');
-	content.append(facts([['Resolver setting', state.enabled ? 'Enabled' : 'Disabled']]));
+	content.append(facts([['Resolver setting', translated(state.enabled ? 'Enabled' : 'Disabled')]]));
 	if (state.service) {
 		const serviceForm = forms?.operations?.saveResolverService;
 		if (serviceForm) {
@@ -309,8 +309,8 @@ function packageCollection(ctx, slug, values, available) {
 			rows.map(row => columns.map(([key]) => draw(row[key]))));
 		if (canEdit || canRemove) {
 			[...grid.querySelector('tbody').rows].forEach((tr, i) => {
-				const actions = rowActions(iconButton('edit', 'Edit ' + item + ' ' + rows[i].id, () => edit(rows[i])));
-				if (canEdit && collection.copyReset) actions.append(iconButton('copy', 'Duplicate ' + item + ' ' + rows[i].id, () => edit(rows[i], true)));
+				const actions = rowActions(iconButton('edit', translated('Edit {item} {id}', {item, id: rows[i].id}), () => edit(rows[i])));
+				if (canEdit && collection.copyReset) actions.append(iconButton('copy', translated('Duplicate {item} {id}', {item, id: rows[i].id}), () => edit(rows[i], true)));
 				tr.insertCell().append(actions);
 			});
 		}

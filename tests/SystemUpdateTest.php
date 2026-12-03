@@ -222,6 +222,15 @@ try {
 		new BootEnvironmentService($fake(...)), new UpdateChannelCatalog(UpdateChannel::cases(), null), $root . '/state-none', $root . '/db');
 	sysCheck($noRepo->state($settings)['reasons'] === ['No FreeSense system repository is configured.'], 'Without a system repository there is nothing to check.');
 	$refuses(fn() => $noRepo->check(), DomainException::class, 'No FreeSense system repository');
+	$development = new UpdateSettings(UpdateChannel::Development, false);
+	sysCheck($noRepo->state($development)['reasons'] === ['The FreeSense System repository for Development builds is not published yet. Install a newer image to update.'],
+		'A Development build says the System repository is not published yet.');
+	$refuses(fn() => $noRepo->check($development), DomainException::class, 'not published yet');
+	sysCheck(UpdateChannel::fromStored(null, '2.0.0-dev.20261202.28') === UpdateChannel::Development
+		&& UpdateChannel::fromStored('', '2.0.0-DEVELOPMENT') === UpdateChannel::Development
+		&& UpdateChannel::fromStored('stable', '2.0.0-dev.20261202.28') === UpdateChannel::Stable
+		&& UpdateChannel::fromStored(null, '2.0.0') === UpdateChannel::Stable && UpdateChannel::fromStored(null) === UpdateChannel::Stable,
+		'A branch that was never saved follows the build: Development on a Development build.');
 
 	// 3. Never downgrade.
 	$fake->plan = "Installed packages to be DOWNGRADED:\n\tFreeSense-system: 2.0.1 -> 2.0.0 [FreeSense]\n\nNumber of packages to be downgraded: 1\n";

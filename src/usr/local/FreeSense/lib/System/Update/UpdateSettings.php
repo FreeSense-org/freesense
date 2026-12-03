@@ -20,8 +20,9 @@ final readonly class UpdateSettings {
 
 	public function __construct(public UpdateChannel $channel, public bool $checkDisabled) {}
 
-	public static function read(DOMDocument $document): self {
-		return new self(UpdateChannel::fromStored(ConfigSection::find($document, 'system')->text('pkg_repo_conf_path')),
+	public static function read(DOMDocument $document, ?string $version = null): self {
+		return new self(UpdateChannel::fromStored(ConfigSection::find($document, 'system')->text('pkg_repo_conf_path'),
+			$version ?? UpdateChannelCatalog::standard()->version()),
 			ConfigSection::find($document, 'system', 'firmware')->text('disablecheck') !== null);
 	}
 

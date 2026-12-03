@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 import {style, el} from '../shared/ui.js';
 import {settingsForm} from '../shared/settings-form.js';
-import {message as translated} from '../shared/language.js';
+import {message as translated, formatNumber} from '../shared/language.js';
 
 export async function logDisplayPage(content, api, signal, permissions, saved) {
 	const [state,registry,logging] = await Promise.all([api.request('/api/v1/logs/settings',{signal}),api.request('/api/v1/forms',{signal}),
@@ -70,7 +70,7 @@ export async function logDisplayPage(content, api, signal, permissions, saved) {
 			disclosure.append(el('h2',translated('Firewall decision log')),el('p',note));
 		}
 		const effective = state.effective;
-		disclosure.append(el('p',translated('Effective firewall log policy: ') + effective.logfilesize.toLocaleString()
+		disclosure.append(el('p',translated('Effective firewall log policy: ') + formatNumber(effective.logfilesize)
 			+ ' bytes, ' + effective.logcompressiontype + ', ' + effective.rotatecount + ' retained generations.'));
 	},{signal});
 }
