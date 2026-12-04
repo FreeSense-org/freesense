@@ -8013,6 +8013,8 @@
 	"Release {release} is available.": "Udgivelse {release} er tilgængelig.",
 	"Tell me, or install in the maintenance window.": "Giv kun besked, eller installer i vedligeholdelsesvinduet.",
 	"The check is finished.": "Kontrollen er færdig.",
+	"Cannot prepare the update boot environment for package scripts.": "Opdateringens opstartsmiljø kan ikke forberedes til pakkescripts.",
+	"The check failed. System Update shows the log.": "Kontrollen mislykkedes. Systemopdatering viser loggen.",
 	"This release needs a restart after it is installed.": "Denne udgivelse kræver en genstart efter installationen.",
 	"Update refused": "Opdatering afvist",
 	"When an update is found": "Når en opdatering findes",

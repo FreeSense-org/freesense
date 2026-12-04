@@ -10,6 +10,7 @@ use FreeSense\Http\ManagementRoute;
 use FreeSense\Http\ManagementRouter;
 use FreeSense\Http\Update\UpdateSettingsForm;
 use FreeSense\Http\Update\UpdateSettingsPage;
+use FreeSense\System\Update\DeviceTimezone;
 use FreeSense\System\Update\UpdateChannel;
 use FreeSense\System\Update\UpdateChannelCatalog;
 use FreeSense\System\Update\UpdateSettings;
@@ -231,9 +232,9 @@ try {
 	$expected = ['revision', ...UpdatePolicy::FIELDS];
 	sort($expected);
 	updCheck($names === $expected, 'The schema carries exactly the policy fields.');
-	updCheck(UpdateSettingsForm::CheckNow->path() === '/api/v1/system/update/settings/check' && UpdateSettingsForm::InstallNow->path() === '/api/v1/system/update/settings/install'
-		&& UpdateSettingsForm::CheckNow->permission() === ApiPermission::EditSystemUpdate && UpdateSettingsForm::InstallNow->schema()['fields'] === []
-		&& is_string(UpdateSettingsForm::InstallNow->schema()['confirmation']) && !isset(UpdateSettingsForm::CheckNow->schema()['confirmation']), 'Check now and Install now are separate commands.');
+	updCheck(UpdateSettingsForm::InstallNow->path() === '/api/v1/system/update/settings/install'
+		&& UpdateSettingsForm::InstallNow->permission() === ApiPermission::EditSystemUpdate && UpdateSettingsForm::InstallNow->schema()['fields'] === []
+		&& is_string(UpdateSettingsForm::InstallNow->schema()['confirmation']), 'Install now is its own confirmed command; Check now is the System Update job.');
 	$runner = new FakeRunner(new UpdateStatus(checkedAt: 1790000000, current: '2.0.0-dev.1', offered: '2.0.0-dev.2', security: true, rebootRequired: true));
 	$now = new DateTimeImmutable('2026-12-06 12:00:00', new DateTimeZone('UTC'));
 	$page = new UpdateSettingsPage(new UpdateChannelCatalog(UpdateChannel::cases(), null), $runner, $now);
@@ -243,6 +244,21 @@ try {
 		&& $packet['body']['data']['status']['offered'] === '2.0.0-dev.2' && $packet['body']['data']['nextCheck'] === (new DateTimeImmutable('2026-12-13 03:00', new DateTimeZone('UTC')))->getTimestamp(),
 		'The reader serves the settings, the state of the last check and the next check.');
 	updCheck($page->read($config, $config->document(), UpdateSettingsForm::PATH . '/x')->packet()['status'] === 404, 'The reader serves the page path only.');
+	// The policy's times are times of day on the firewall: PHP runs in UTC, so the slot is worked out in the zone of General Setup.
+	$zoned = static function (string $zone): DOMDocument {
+		$document = new DOMDocument();
+		$document->loadXML('<freesense><system><timezone>' . $zone . '</timezone></system></freesense>');
+		return $document;
+	};
+	$copenhagen = DeviceTimezone::read($zoned('Europe/Copenhagen'));
+	updCheck($copenhagen->getName() === 'Europe/Copenhagen' && DeviceTimezone::read($zoned('Not/AZone'))->getName() === 'Etc/UTC'
+		&& DeviceTimezone::read(new DOMDocument())->getName() === 'Etc/UTC', 'The device zone is the configured one; an unknown or missing zone reads as UTC.');
+	$policy = new UpdatePolicy(UpdateInterval::Weekly, 0, '03:00');
+	$next = $policy->nextCheckSlot(new DateTimeImmutable('2026-12-04 13:04', $copenhagen));
+	updCheck($next->format('D H:i T') === 'Sun 03:00 CET' && $next->getTimestamp() === (new DateTimeImmutable('2026-12-06 02:00', new DateTimeZone('UTC')))->getTimestamp(),
+		'Sunday 03:00 on a Copenhagen firewall is 02:00 UTC in winter; read as UTC it would show as 04:00 on the device.');
+	$summer = $policy->nextCheckSlot(new DateTimeImmutable('2026-07-01 13:04', $copenhagen));
+	updCheck($summer->format('D H:i T') === 'Sun 03:00 CEST', 'The slot keeps its time of day across daylight saving time.');
 	$submit = static function (array $body, ?Closure $authorize = null) use ($config, $form, $catalog): array {
 		$values = FormInput::read(['CONTENT_TYPE' => 'application/json'], $form->schema(), json_encode($body, JSON_THROW_ON_ERROR));
 		return $form->run($config, $values, $authorize ?? static fn() => null, $catalog);
@@ -275,19 +291,17 @@ try {
 	$reject($narrowForm, 422, 'channel');
 	updCheck($config->document()->saveXML() === $unchanged, 'Refused saves write nothing.');
 
-	// Check now and Install now: the grant is checked first, then the updater runs.
+	// Install now: the grant is checked first, then the updater runs. Check now is the System Update job (SystemUpdateForm::Check).
 	$ran = new FakeRunner(new UpdateStatus(offered: '2.0.0-dev.2'));
-	$answer = UpdateSettingsForm::CheckNow->execute($config, [], static fn() => null, $ran);
-	updCheck($ran->calls === ['check'] && $answer['status']['offered'] === '2.0.0-dev.2', 'Check now calls the updater and returns its state.');
 	UpdateSettingsForm::InstallNow->execute($config, [], static fn() => null, $ran);
-	updCheck($ran->calls === ['check', 'apply'], 'Install now applies the offered release.');
+	updCheck($ran->calls === ['apply'], 'Install now applies the offered release.');
 	$denied = new FakeRunner(new UpdateStatus());
-	$reject(fn() => UpdateSettingsForm::CheckNow->execute($config, [], static fn() => throw new FormError(403, 'forbidden', 'No.'), $denied), 403);
+	$reject(fn() => UpdateSettingsForm::InstallNow->execute($config, [], static fn() => throw new FormError(403, 'forbidden', 'No.'), $denied), 403);
 	updCheck($denied->calls === [], 'The updater is not called without the grant.');
 	$refused = new FakeRunner(new UpdateStatus(), new DomainException('This system cannot roll the update back.'));
 	$reject(fn() => UpdateSettingsForm::InstallNow->execute($config, [], static fn() => null, $refused), 409);
 	$failed = new FakeRunner(new UpdateStatus(), new RuntimeException('The update failed.'));
-	$reject(fn() => UpdateSettingsForm::CheckNow->execute($config, [], static fn() => null, $failed), 503);
+	$reject(fn() => UpdateSettingsForm::InstallNow->execute($config, [], static fn() => null, $failed), 503);
 
 	// 7. Grants and routes.
 	$grant = 'page-system-update-settings';
@@ -335,7 +349,7 @@ try {
 		updCheck($call('GET', '/api/v1/system/update/settings?x=1', 'reader')['status'] === 400, 'The read refuses a query.');
 		$put = $call('PUT', $form->path(), 'plain', ['HTTP_X_FREESENSE_COMMAND' => $form->value, 'HTTP_ORIGIN' => 'http://127.0.0.1', 'CONTENT_TYPE' => 'application/json']);
 		updCheck($put['status'] === 403 && !isset($put['body']['data']), 'The save answers 403 without the grant.');
-		foreach (['saveUpdateSettings', 'checkUpdateNow', 'installUpdateNow'] as $command) {
+		foreach (['saveUpdateSettings', 'checkSystemUpdate', 'installUpdateNow'] as $command) {
 			updCheck(isset(ManagementRouter::systemCommands()[$command]), "The command $command is registered with the router.");
 		}
 	} finally {

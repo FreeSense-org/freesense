@@ -11,6 +11,7 @@ import {banner, button, el, errorOutput, hint, labeled, pageStatus, statusPill, 
 import {facts} from '../shared/page-parts.js';
 
 const endpoint = '/api/v1/system/update/settings';
+const systemEndpoint = '/api/v1/system/update';
 
 const help = {
 	check_interval: 'How often this firewall asks its channel for a newer release.',
@@ -83,10 +84,27 @@ export async function render(ctx) {
 	const status = state.status;
 	const done = text => ctx.reload(message(text));
 
-	// Header: the state of the last check and the one primary manual action.
-	pageStatus(signal, {status: pill(status), action: operations.checkUpdateNow
-		? commandForm({descriptor: operations.checkUpdateNow, command: 'checkUpdateNow', label: message('Check now'), iconName: 'refresh', api, signal,
-			done: () => done('The check is finished.')}).form : undefined});
+	// Header: the state of the last check and the one primary manual action. Check now starts the same background check as
+	// System > Update > System Update (the web request cannot write the updater's state), waits for it and shows the result.
+	let checking = null;
+	const check = operations.checkSystemUpdate ? commandForm({descriptor: operations.checkSystemUpdate, command: 'checkSystemUpdate', label: message('Check now'),
+		iconName: 'refresh', api, signal, done: async () => {
+			checking.submit.disabled = true;
+			checking.submit.lastChild.textContent = message('Checking for updates.');
+			let outcome = 'The check is finished.';
+			for (let wait = 0; wait < 180 && !signal.aborted; wait++) {
+				await new Promise(resolve => setTimeout(resolve, 1000));
+				if (signal.aborted) return;
+				const job = await api.request(systemEndpoint, {signal}).catch(() => null);
+				if (job && job.status.state !== 'running') {
+					if (job.status.state !== 'succeeded') outcome = 'The check failed. System Update shows the log.';
+					break;
+				}
+			}
+			if (!signal.aborted) done(outcome);
+		}}) : undefined;
+	checking = check;
+	pageStatus(signal, {status: pill(status), action: check?.form});
 
 	content.append(facts([
 		[message('Installed version'), status.current ?? state.version ?? message('Unknown')],

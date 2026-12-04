@@ -9,6 +9,7 @@ use FreeSense\Http\PageReader;
 use DOMDocument;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\System\Update\UpdateRunnerFactory;
+use FreeSense\System\Update\DeviceTimezone;
 use FreeSense\System\Update\UpdateChannelCatalog;
 use FreeSense\System\Update\UpdateRunner;
 use FreeSense\System\Update\UpdateSettings;
@@ -28,6 +29,6 @@ final readonly class UpdateSettingsPage implements PageReader {
 		$settings = UpdateSettings::read($document);
 		$status = ($this->runner ?? UpdateRunnerFactory::standard($store))->status();
 		return new ManagementResponse(200, ['data' => UpdateSettings::draft($document) + $catalog->model($settings)
-			+ ['status' => $status->toArray(), 'nextCheck' => $settings->policy->nextCheckSlot($this->now ?? new DateTimeImmutable('now'))?->getTimestamp()]]);
+			+ ['status' => $status->toArray(), 'nextCheck' => $settings->policy->nextCheckSlot($this->now ?? new DateTimeImmutable('now', DeviceTimezone::read($document)))?->getTimestamp()]]);
 	}
 }

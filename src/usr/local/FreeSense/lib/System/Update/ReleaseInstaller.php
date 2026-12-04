@@ -9,6 +9,7 @@ use FreeSense\System\BootEnvironments\BootEnvironmentProperties;
 use FreeSense\System\BootEnvironments\BootEnvironmentService;
 use FreeSense\System\BootEnvironments\BootEnvironmentSettings;
 use FreeSense\System\BootEnvironments\ChrootMounts;
+use FreeSense\System\AtomicTextFile;
 use FreeSense\System\Packages\PackageCatalog;
 use RuntimeException;
 use Throwable;
@@ -53,6 +54,9 @@ final readonly class ReleaseInstaller {
 	public function stage(ReleaseManifest $manifest, array $layers, BootEnvironmentSettings $settings, array $localDirectories = []): UpdateOutcome {
 		$prepared = $this->automatic->prepare($settings);
 		$name = $prepared['name'];
+		foreach ($prepared['failed'] as $removed) {
+			($this->say)(">>> Removed the boot environment $removed of an earlier update that failed.");
+		}
 		$directory = $this->mountRoot . '/' . $name;
 		if (!is_dir($directory) && !@mkdir($directory, 0700, true) && !is_dir($directory)) {
 			$this->abandon($name, $manifest, 'The mount point of the update boot environment cannot be created.');
@@ -67,6 +71,9 @@ final readonly class ReleaseInstaller {
 				$mounted = $this->chroot->attach($directory, $localDirectories);
 				$this->writeRepositories($directory . $this->reposDirectory, $layers);
 				$status = $this->packages($directory, $manifest);
+				if ($status === 0) {
+					$this->writeVersion($directory, $manifest);
+				}
 			} finally {
 				$this->chroot->detach($mounted);
 				($this->say)(">>> Unmounting boot environment $name");
@@ -77,6 +84,7 @@ final readonly class ReleaseInstaller {
 				}
 			}
 		} catch (Throwable $error) {
+			$status = 1;
 			($this->say)('>>> ' . ($error instanceof RuntimeException ? $error->getMessage() : 'The update boot environment could not be prepared.'));
 		} finally {
 			@rmdir($directory);
@@ -101,7 +109,9 @@ final readonly class ReleaseInstaller {
 	 */
 	public function installInPlace(ReleaseManifest $manifest, array $layers): UpdateOutcome {
 		$this->writeRepositories($this->reposDirectory, $layers);
-		if ($this->packages('', $manifest) !== 0) {
+		if ($this->packages('', $manifest) === 0) {
+			$this->writeVersion('', $manifest);
+		} else {
 			$at = ($this->clock)();
 			$this->state->update(static function (array $state) use ($manifest, $at): array {
 				$state['last_failure'] = ['at' => $at, 'release' => $manifest->id, 'reason' => 'The in-place installation failed.'];
@@ -128,6 +138,15 @@ final readonly class ReleaseInstaller {
 	}
 
 	/**
+	 * The release id as the running build (`/etc/version`): no package owns the file, so the update writes it, atomically, into the
+	 * clone (a rollback keeps the old environment's file) or the live root. Everything that reads the running build reads this file.
+	 */
+	private function writeVersion(string $root, ReleaseManifest $manifest): void {
+		(new AtomicTextFile())->write($root . '/etc/version', $manifest->id . "
+", 0644);
+	}
+
+	/**
 	 * One definition file per layer. Other FreeSense repository files are removed first: after this the three layers are the only
 	 * FreeSense repositories of that root, and every package comes from exactly one of them.
 	 * @param list<ReleaseLayer> $layers
@@ -142,7 +161,7 @@ final readonly class ReleaseInstaller {
 			}
 		}
 		foreach ($layers as $layer) {
-			$conf = $layer->repositoryName() . ": {\n\turl: \"" . $layer->url . "\",\n\tmirror_type: \"none\",\n\tsignature_type: \"pubkey\",\n\tpubkey: \"" . self::KEY
+			$conf = $layer->repositoryName() . ": {\n\turl: \"" . rtrim($layer->url, '/') . "\",\n\tmirror_type: \"none\",\n\tsignature_type: \"pubkey\",\n\tpubkey: \"" . self::KEY
 				. "\",\n\tpriority: " . self::PRIORITIES[$layer->name] . ",\n\tenabled: yes\n}\n";
 			if (file_put_contents($directory . '/' . $layer->repositoryName() . '.conf', $conf) !== strlen($conf)) {
 				throw new RuntimeException('The repository definitions cannot be written.');

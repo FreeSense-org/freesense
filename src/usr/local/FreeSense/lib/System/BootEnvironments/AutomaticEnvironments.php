@@ -11,7 +11,8 @@ use Throwable;
 /**
  * The boot environments System Update creates by itself (1.2 `be_pkg_upgrade`): a recursive clone of the running environment named
  * `update-<UTC stamp>` that the update installs into, marked `origin=automatic`, `health=preparing` and `rollback=<running>`, and the
- * retention rule that keeps at most `retention_auto` of them. Manual environments, environments a boot uses and environments that are
+ * retention rule that keeps at most `retention_auto` of them. A clone whose update failed (`health=failed`) is removed by the next
+ * preparation, so failures do not pile up. Manual environments, environments a boot uses and environments that are
  * still being prepared or waiting for their health check are never removed.
  */
 final readonly class AutomaticEnvironments {
@@ -24,6 +25,24 @@ final readonly class AutomaticEnvironments {
 
 	public static function standard(): self {
 		return new self(BootEnvironmentService::standard(), BootEnvironmentProperties::standard(), static fn(): int => time());
+	}
+
+	/**
+	 * Destroy the automatic environments whose update failed and that no boot uses (not the running one, not the one for the next
+	 * boot, not a trial). Environments still preparing or waiting for their health check carry another health value and stay.
+	 * @return list<string> the destroyed names
+	 */
+	public function removeFailed(): array {
+		$properties = $this->properties->all();
+		$destroyed = [];
+		foreach ($this->service->environments() ?? [] as $environment) {
+			$meta = $properties[$environment->name] ?? [];
+			if (($meta['origin'] ?? '') === self::AUTOMATIC && ($meta['health'] ?? '') === 'failed' && !$environment->inUse()) {
+				$this->service->destroy($environment->name);
+				$destroyed[] = $environment->name;
+			}
+		}
+		return $destroyed;
 	}
 
 	/**
@@ -53,7 +72,7 @@ final readonly class AutomaticEnvironments {
 
 	/**
 	 * Make room under the retention rule, then clone the running environment for an update.
-	 * @return array{name:string,rollback:string,pruned:list<string>}
+	 * @return array{name:string,rollback:string,pruned:list<string>,failed:list<string>}
 	 * @throws DomainException|RuntimeException
 	 */
 	public function prepare(BootEnvironmentSettings $settings): array {
@@ -65,8 +84,9 @@ final readonly class AutomaticEnvironments {
 		if ($running === null) {
 			throw new DomainException('The running boot environment is unknown.');
 		}
+		$failed = $this->removeFailed();
 		$pruned = $this->prune($settings->retentionAuto - 1);
-		$names = array_map(static fn(BootEnvironment $each): string => $each->name, $list);
+		$names = array_values(array_diff(array_map(static fn(BootEnvironment $each): string => $each->name, $list), $failed));
 		$now = ($this->clock)();
 		$base = self::PREFIX . gmdate('Ymd-His', $now);
 		$name = $base;
@@ -88,6 +108,6 @@ final readonly class AutomaticEnvironments {
 			}
 			throw new RuntimeException('The update boot environment could not be prepared.', 0, $error);
 		}
-		return ['name' => $name, 'rollback' => $running, 'pruned' => $pruned];
+		return ['name' => $name, 'rollback' => $running, 'pruned' => $pruned, 'failed' => $failed];
 	}
 }

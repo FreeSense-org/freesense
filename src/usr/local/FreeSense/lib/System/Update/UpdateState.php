@@ -18,7 +18,8 @@ use JsonException;
  *                 offered: null or {id, sequence, created, reboot_required, security, changes, layers{base,system,optional: digest}}
  *   applied       {release, created, at, layers}    the release that passed its first-boot health check
  *   trial         {boot_environment, release, created, layers, at}   staged for one boot, waiting for the health check
- *   last_failure  {at, release, reason}             a staged release that failed (install or first boot)
+ *   last_failure  {at, release, reason}             a staged release that failed (install or first boot); cleared when a new trial starts
+ *   failure_history  [{at, release, reason}]        the failures that a later trial replaced, newest first, at most HISTORY
  *
  * Dashboard and Settings pages read it; the check, the installer and the first-boot check write it.
  */
@@ -26,6 +27,7 @@ final readonly class UpdateState {
 	public const string SCHEMA = 'freesense.update-state/v1';
 	public const string FILE = '/var/db/freesense/update/state.json';
 	private const int MAX_BYTES = 262144;
+	public const int HISTORY = 10;
 
 	public function __construct(private string $path = self::FILE, private AtomicTextFile $files = new AtomicTextFile()) {}
 
@@ -52,7 +54,7 @@ final readonly class UpdateState {
 
 	/** @return array<string,mixed> */
 	private static function empty(): array {
-		return ['schema' => self::SCHEMA, 'trust' => ['version' => 0], 'channels' => [], 'last_check' => null, 'applied' => null, 'trial' => null, 'last_failure' => null];
+		return ['schema' => self::SCHEMA, 'trust' => ['version' => 0], 'channels' => [], 'last_check' => null, 'applied' => null, 'trial' => null, 'last_failure' => null, 'failure_history' => []];
 	}
 
 	public function highestSequence(string $channel): int {
@@ -113,6 +115,12 @@ final readonly class UpdateState {
 	/** @param array<string,mixed> $trial */
 	public function recordTrial(array $trial): void {
 		$this->update(static function (array $state) use ($trial): array {
+			// A new trial makes the earlier failure history: the pages must not show it as the outcome of this one.
+			if (is_array($state['last_failure'])) {
+				$history = is_array($state['failure_history']) ? $state['failure_history'] : [];
+				$state['failure_history'] = array_slice([$state['last_failure'], ...$history], 0, self::HISTORY);
+				$state['last_failure'] = null;
+			}
 			$state['trial'] = $trial;
 			return $state;
 		});

@@ -5,6 +5,7 @@ namespace FreeSense\System\Update;
 
 use Closure;
 use DateTimeImmutable;
+use DateTimeZone;
 use DomainException;
 use FreeSense\Config\PrivateFile;
 use FreeSense\System\CommandOutput;
@@ -53,9 +54,10 @@ final class UpdateScheduler {
 	public function __construct(private UpdateRunner $runner, private Closure $clock, private Closure $busy, private Closure $restart,
 		private Closure $log, private Closure $lastAttempt, private Closure $rememberAttempt) {}
 
-	public static function standard(UpdateRunner $runner): self {
+	/** @param DateTimeZone $zone the zone of the firewall (`DeviceTimezone`): the times of the policy are times of day there */
+	public static function standard(UpdateRunner $runner, DateTimeZone $zone): self {
 		$state = static fn(): PrivateServiceState => new PrivateServiceState(self::DIRECTORY);
-		return new self($runner, static fn(): DateTimeImmutable => new DateTimeImmutable('now'),
+		return new self($runner, static fn(): DateTimeImmutable => new DateTimeImmutable('now', $zone),
 			static fn(): bool => PackageJob::standard()->status()['state'] === 'running',
 			static function (): void { CommandOutput::read(['/sbin/shutdown', '-r', 'now'], 10); },
 			static function (string $line): void { openlog('freesense-update-check', LOG_PID, LOG_DAEMON); syslog(LOG_NOTICE, $line); closelog(); },
@@ -67,10 +69,10 @@ final class UpdateScheduler {
 	}
 
 	/** The policy of the stored configuration, then one run, never two at once. */
-	public static function runStandard(UpdateRunner $runner, UpdatePolicy $policy): string {
+	public static function runStandard(UpdateRunner $runner, UpdatePolicy $policy, DateTimeZone $zone): string {
 		$lock = new PrivateServiceState(self::DIRECTORY);
 		try {
-			return $lock->exclusive(static fn(): string => self::standard($runner)->run($policy), false);
+			return $lock->exclusive(static fn(): string => self::standard($runner, $zone)->run($policy), false);
 		} catch (RuntimeException $error) {
 			// The one failure that is not an error: another run still holds the lock.
 			if (str_starts_with($error->getMessage(), 'Another service operation')) {

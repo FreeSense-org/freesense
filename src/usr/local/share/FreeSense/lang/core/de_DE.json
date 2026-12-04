@@ -8012,6 +8012,8 @@
 	"Release {release} is available.": "Release {release} ist verfügbar.",
 	"Tell me, or install in the maintenance window.": "Nur melden oder im Wartungsfenster installieren.",
 	"The check is finished.": "Die Prüfung ist abgeschlossen.",
+	"Cannot prepare the update boot environment for package scripts.": "Die Boot-Umgebung der Aktualisierung kann nicht für die Paketskripte vorbereitet werden.",
+	"The check failed. System Update shows the log.": "Die Prüfung ist fehlgeschlagen. Das Protokoll steht unter Systemaktualisierung.",
 	"This release needs a restart after it is installed.": "Dieses Release braucht nach der Installation einen Neustart.",
 	"Update refused": "Update abgelehnt",
 	"When an update is found": "Wenn ein Update gefunden wird",

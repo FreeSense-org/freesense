@@ -9,7 +9,8 @@ from advanced_fixture import AdvancedBrowserCase, AdvancedFixture
 
 PAGE = "/system/update/settings"
 API = "/api/v1" + PAGE
-REBOOT = "/api/v1/system/update/reboot"
+SYSTEM = "/api/v1/system/update"
+REBOOT = SYSTEM + "/reboot"
 READY = "Check for updates"
 LABELS = {"test": "Test", "devel": "Development", "stable": "Stable"}
 WARNINGS = {"test": "Test builds come from every successful build, before they have been tried. Use them on lab systems only.",
@@ -22,6 +23,8 @@ IDLE = {"checkedAt": None, "current": "2.0.0-dev.1", "offered": None, "security"
 
 class Fixture(AdvancedFixture):
     def read(self, path):
+        if path == SYSTEM:
+            return {"status": {"state": "succeeded"}, "log": {"text": "", "offset": 0, "size": 0}}
         if path != API:
             return None
         s = self.server.state
@@ -38,9 +41,9 @@ class Fixture(AdvancedFixture):
                 return
             s["policy"] = {key: body[key] for key in POLICY}
             self.ok(dict(s["policy"]))
-        elif command == "checkUpdateNow":
+        elif command == "checkSystemUpdate":
             s["status"] = s.get("found", IDLE) | {"checkedAt": 1795990000}
-            self.ok({"message": "The check is finished.", "status": s["status"]})
+            self.ok({"message": "Checking for updates.", "job": "job-1"})
         elif command == "installUpdateNow":
             s["status"] = IDLE | {"checkedAt": 1795990000, "rebootPending": True}
             self.ok({"message": "The update is installed.", "status": s["status"]})
@@ -53,7 +56,7 @@ class UpdateSettingsBrowserTests(AdvancedBrowserCase):
     handler = Fixture
     enums = ["FreeSense\\Http\\Update\\UpdateSettingsForm", "FreeSense\\Http\\Update\\SystemUpdateForm"]
     pages = {PAGE}
-    commands = {API: "saveUpdateSettings", API + "/check": "checkUpdateNow", API + "/install": "installUpdateNow", REBOOT: "rebootSystem"}
+    commands = {API: "saveUpdateSettings", SYSTEM + "/check": "checkSystemUpdate", API + "/install": "installUpdateNow", REBOOT: "rebootSystem"}
     permissions = {"updateSettings": True}
     name = "update-settings"
 
@@ -151,13 +154,13 @@ class UpdateSettingsBrowserTests(AdvancedBrowserCase):
         self.open()
         self.page.get_by_role("button", name="Check now").click()
         expect(self.page.locator("#feedback")).to_have_text("The check is finished.")
-        self.assertEqual(self.server.puts[-1]["command"], "checkUpdateNow")
+        self.assertEqual(self.server.puts[-1]["command"], "checkSystemUpdate")
         expect(self.page.get_by_text("Release 2.0.0-dev.2 is available.")).to_be_visible()
         expect(self.page.get_by_text("Update available")).to_be_visible()
         expect(self.page.get_by_text("This release needs a restart after it is installed.")).to_be_visible()
         self.page.once("dialog", lambda dialog: dialog.dismiss())
         self.page.get_by_role("button", name="Install now").click()
-        self.assertEqual([put["command"] for put in self.server.puts], ["checkUpdateNow"])
+        self.assertEqual([put["command"] for put in self.server.puts], ["checkSystemUpdate"])
         self.page.once("dialog", lambda dialog: dialog.accept())
         self.page.get_by_role("button", name="Install now").click()
         expect(self.page.get_by_text("An installed update waits for a restart.")).to_be_visible()

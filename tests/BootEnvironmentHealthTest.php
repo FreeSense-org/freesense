@@ -215,6 +215,25 @@ bhCheck($automatic->prune(1) === [$name] && isset($fake->flags[$second['name']],
 	'The oldest settled automatic environment goes first.');
 bhCheck($automatic->prune(0) === [$second['name']] && $automatic->prune(0) === [], 'Retention never touches pending, manual or running environments.');
 
+// 5b. The next preparation removes clones of failed updates that nothing boots, and nothing else.
+$fake->flags['broken'] = '';
+$fake->props['broken'] = ['origin' => 'automatic', 'health' => 'failed', 'created' => '2026-01-02T00:00:00Z'];
+$fake->flags['broken-active'] = 'T';
+$fake->props['broken-active'] = ['origin' => 'automatic', 'health' => 'failed', 'created' => '2026-01-03T00:00:00Z'];
+$fake->flags['broken-manual'] = '';
+$fake->props['broken-manual'] = ['origin' => 'manual', 'health' => 'failed'];
+$fake->flags['trial'] = '';
+$fake->props['trial'] = ['origin' => 'automatic', 'health' => 'pending', 'created' => '2026-01-04T00:00:00Z'];
+bhCheck($automatic->removeFailed() === ['broken'] && !isset($fake->flags['broken']) && isset($fake->flags['broken-active'], $fake->flags['broken-manual'], $fake->flags['trial'], $fake->flags['default']),
+	'Only failed automatic environments that no boot uses are removed; the running, trial, active and manual ones stay.');
+$fake->flags['broken-again'] = '';
+$fake->props['broken-again'] = ['origin' => 'automatic', 'health' => 'failed', 'created' => '2026-01-05T00:00:00Z'];
+$next = $automatic->prepare(new BootEnvironmentSettings(true, true, 10, 180));
+bhCheck($next['failed'] === ['broken-again'] && !isset($fake->flags['broken-again']) && isset($fake->flags[$next['name']], $fake->flags['broken-active']),
+	'Preparing an update reports and removes the failed clones of earlier updates.');
+unset($fake->flags[$next['name']], $fake->props[$next['name']], $fake->flags['broken-active'], $fake->props['broken-active'], $fake->flags['broken-manual'], $fake->props['broken-manual'],
+	$fake->flags['trial'], $fake->props['trial']);
+
 // 6. The first boot: confirm after three passing probes.
 $notices = [];
 $reboots = 0;

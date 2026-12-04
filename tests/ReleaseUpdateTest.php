@@ -310,6 +310,14 @@ try {
 		&& $manifest->refusals('0') === [ReleaseManifest::REFUSE_UPDATER], 'An updater older than minimum_updater is refused.');
 	$abi = ReleaseManifest::parse(ruJson($manifestData('2.0.0-dev.20261117.1', $now, ['base' => ['abi' => 2], 'optional' => ['requires' => ['platform_abi' => ['2.1', '2.3']]]])));
 	ruCheck($abi->refusals('2.0.0') === [ReleaseManifest::REFUSE_BASE_ABI, ReleaseManifest::REFUSE_PLATFORM_ABI], 'Layers that do not fit each other are refused.');
+	// pkg does not enforce the ranges (a package requiring a newer FreeSense-base-abi installs anyway), so these refusals are the gate.
+	$fit = static fn(array $change): array => ReleaseManifest::parse(ruJson($manifestData('2.0.0-dev.20261117.1', $now, $change)))->refusals('2.0.0');
+	ruCheck($fit(['base' => ['abi' => 3], 'system' => ['requires' => ['base_abi' => [2, 4]]]]) === [], 'A base ABI inside the System layer range is accepted.');
+	ruCheck($fit(['base' => ['abi' => 1], 'system' => ['requires' => ['base_abi' => [2, 4]]]]) === [ReleaseManifest::REFUSE_BASE_ABI], 'A base ABI below the range is refused.');
+	ruCheck($fit(['base' => ['abi' => 5], 'system' => ['requires' => ['base_abi' => [2, 4]]]]) === [ReleaseManifest::REFUSE_BASE_ABI], 'A base ABI above the range is refused.');
+	ruCheck($fit(['system' => ['platform_abi' => '2.4'], 'optional' => ['requires' => ['platform_abi' => ['2.0', '2.3']]]]) === [ReleaseManifest::REFUSE_PLATFORM_ABI], 'A platform ABI above the range is refused.');
+	ruCheck($fit(['system' => ['platform_abi' => '1.9'], 'optional' => ['requires' => ['platform_abi' => ['2.0', '2.3']]]]) === [ReleaseManifest::REFUSE_PLATFORM_ABI], 'A platform ABI below the range is refused.');
+	ruCheck($fit(['system' => ['platform_abi' => '2.10'], 'optional' => ['requires' => ['platform_abi' => ['2.9', '2.10']]]]) === [], 'Platform ABI versions compare as versions, not text.');
 
 	// 6. The check, with the state file.
 	$be = new RuFakeBe();
@@ -440,10 +448,16 @@ try {
 	$repos = fn(string $text): array => [preg_match('/url: "([^"]+)"/', $text, $u) === 1 ? $u[1] : '', preg_match('/priority: (\d+)/', $text, $p) === 1 ? (int)$p[1] : 0,
 		str_contains($text, 'signature_type: "pubkey"') && str_contains($text, 'pubkey: "/usr/share/keys/freesense/pkg.pub"')];
 	ruCheck(array_keys($conf) === ['FreeSense-base.conf', 'FreeSense-optional.conf', 'FreeSense-system.conf']
-		&& $repos($conf['FreeSense-base.conf']) === [$release->manifest->base->url, 30, true] && $repos($conf['FreeSense-system.conf']) === [$release->manifest->system->url, 20, true]
-		&& $repos($conf['FreeSense-optional.conf']) === [$release->manifest->optional->url, 10, true]
+		&& $repos($conf['FreeSense-base.conf']) === [rtrim($release->manifest->base->url, '/'), 30, true] && $repos($conf['FreeSense-system.conf']) === [rtrim($release->manifest->system->url, '/'), 20, true]
+		&& $repos($conf['FreeSense-optional.conf']) === [rtrim($release->manifest->optional->url, '/'), 10, true]
 		&& str_contains($conf['FreeSense-base.conf'], 'FreeSense-base: {') && str_contains($conf['FreeSense-optional.conf'], 'FreeSense-optional: {'),
 		'Three repositories: the manifest addresses, one pkg key, distinct names and priorities.');
+	ruCheck(!str_contains(implode('', $conf), '/"') && str_ends_with($repos($conf['FreeSense-base.conf'])[0], '/amd64'),
+		'The address in the repository file has no trailing slash: pkg adds its own and a double slash is a 404 on the object store.');
+	ruCheck(is_dir($directory . '/var/run') && is_dir($directory . '/var/tmp'), 'The clone gets /var/run and /var/tmp for package scripts (ldconfig writes its hints there).');
+	ruCheck(file_get_contents($directory . '/etc/version') === '2.0.0-dev.20261117.1' . "
+" && !glob($directory . '/etc/.fs-*'),
+		'The release id is written to the clone as /etc/version, atomically.');
 	$prefix = [PackageCatalog::PKG, '-o', 'REPOS_DIR=' . (new PackageRepositoryFiles())->reposDirectories(false), '-c', $directory];
 	ruCheck($ran === [[...$prefix, 'update', '-f'], [...$prefix, 'install', '-y', '-U', 'FreeSense-base-set', 'FreeSense-system-set'], [...$prefix, 'upgrade', '-y', '-U'],
 		[...$prefix, 'autoremove', '-y']], 'pkg runs inside the mounted clone (-c), never --rootdir.');
@@ -534,9 +548,12 @@ try {
 	$recovered = $update->recover($recoverDir . '/manifest.json');
 	$local = [realpath($recoverDir . '/base'), realpath($recoverDir . '/system'), realpath($recoverDir . '/optional')];
 	ruCheck($recovered->status === UpdateOutcome::STAGED && $recovered->release === $recoverId && $be->flags[$recovered->bootEnvironment] === 'T'
-		&& str_contains($conf['FreeSense-system.conf'], 'url: "file://' . $local[1] . '/"') && str_contains($conf['FreeSense-optional.conf'], 'priority: 10'),
+		&& str_contains($conf['FreeSense-system.conf'], 'url: "file://' . $local[1] . '"') && str_contains($conf['FreeSense-optional.conf'], 'priority: 10'),
 		'Recovery stages the release from local file repositories.');
 	ruCheck($state->highestSequence('devel') === 12, 'Recovery does not touch the channel sequences.');
+	ruCheck($state->read()['last_failure'] === null && count($state->read()['failure_history']) === 2
+		&& str_contains($state->read()['failure_history'][0]['reason'], 'exit status 1') && $state->read()['failure_history'][0]['release'] === '2.0.0-dev.20261119.1',
+		'A new trial moves the earlier failure into the history, so it is not shown as the result of the new one.');
 	$state->update(function (array $s): array {
 		$s['trial'] = null;
 		return $s;

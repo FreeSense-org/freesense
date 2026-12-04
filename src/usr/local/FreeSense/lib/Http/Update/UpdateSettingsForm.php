@@ -23,13 +23,12 @@ use InvalidArgumentException;
 use RuntimeException;
 
 /**
- * System > Update > Update Settings writes. Save stores and validates the update policy only and starts nothing. Check now and
- * Install now go through the release updater (`UpdateRunner`), each after the grant is rechecked under the configuration lock;
- * the updater runs without holding it. A restart is the separate `rebootSystem` command of the System Update commands.
+ * System > Update > Update Settings writes. Save stores and validates the update policy only and starts nothing. Install now goes through the release updater (`UpdateRunner`) after the grant
+ * is rechecked under the configuration lock; the updater runs without holding it. Check now is the System Update command
+ * `checkSystemUpdate` (the background job), so both pages run one check. A restart is the separate `rebootSystem` command of the System Update commands.
  */
 enum UpdateSettingsForm: string implements SystemCommand {
 	case Save = 'saveUpdateSettings';
-	case CheckNow = 'checkUpdateNow';
 	case InstallNow = 'installUpdateNow';
 
 	public const string PAGE = '/system/update/settings';
@@ -37,7 +36,7 @@ enum UpdateSettingsForm: string implements SystemCommand {
 
 	public function path(): string {
 		return self::PATH . match ($this) {
-			self::Save => '', self::CheckNow => '/check', self::InstallNow => '/install',
+			self::Save => '', self::InstallNow => '/install',
 		};
 	}
 
@@ -68,7 +67,7 @@ enum UpdateSettingsForm: string implements SystemCommand {
 				'window_end' => $time + ['label' => 'Window ends'],
 				'channel' => ['type' => 'enum', 'required' => true, 'label' => 'Release channel', 'choices' => array_column(UpdateChannel::cases(), 'value')],
 			],
-			self::CheckNow, self::InstallNow => [],
+			self::InstallNow => [],
 		};
 		$schema = ['method' => 'PUT', 'path' => $this->path(), 'encoding' => 'json', 'fields' => $fields];
 		if ($this === self::Save) {
@@ -108,9 +107,7 @@ enum UpdateSettingsForm: string implements SystemCommand {
 			$store->withLockedDocument(static function (DOMDocument $document) use ($authorize): void {
 				$authorize($document);
 			});
-			return $this === self::CheckNow
-				? ['message' => 'The check is finished.', 'status' => $runner->check()->toArray()]
-				: ['message' => 'The update is installed.', 'status' => $runner->apply()->toArray()];
+			return ['message' => 'The update is installed.', 'status' => $runner->apply()->toArray()];
 		} catch (FormError $error) {
 			throw $error;
 		} catch (InvalidField $error) {

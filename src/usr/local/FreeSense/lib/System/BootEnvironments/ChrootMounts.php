@@ -46,6 +46,22 @@ final readonly class ChrootMounts {
 	}
 
 	/**
+	 * The directories package scripts write to that a mounted clone lacks: `/var` is a dataset of its own whose `run` and `tmp` are
+	 * made at boot (ldconfig in a post-install script writes its hints file to /var/run first).
+	 * @throws RuntimeException
+	 */
+	private function prepareScratch(string $root): void {
+		foreach (['/var/run' => 0755, '/var/tmp' => 01777] as $path => $mode) {
+			if (!is_dir($root . $path) && !@mkdir($root . $path, $mode, true) && !is_dir($root . $path)) {
+				throw new RuntimeException('Cannot prepare the update boot environment for package scripts.');
+			}
+			if (!is_link($root . $path)) {
+				@chmod($root . $path, $mode);
+			}
+		}
+	}
+
+	/**
 	 * Mount devfs and the file repositories under $root, plus any extra read-only directories the caller needs there (the repositories of a
 	 * recovery set). On a failure everything mounted so far is taken down again.
 	 * @param list<string> $extra plain absolute directories
@@ -61,6 +77,7 @@ final readonly class ChrootMounts {
 				throw new \InvalidArgumentException('A chroot directory is an absolute plain path.');
 			}
 		}
+		$this->prepareScratch($root);
 		$mounted = [];
 		try {
 			$this->mount([self::MOUNT, '-t', 'devfs', 'devfs', $root . '/dev'], $root . '/dev', $mounted);
