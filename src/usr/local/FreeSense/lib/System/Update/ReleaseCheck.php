@@ -16,8 +16,9 @@ final readonly class ReleaseCheck {
 	public function __construct(public int $checkedAt, public string $channel, public ?string $current, public ?Release $offered, public array $refusals = [],
 		public ?string $error = null, public ?string $errorCode = null, public bool $upToDate = false, public bool $updaterTooOld = false, public bool $rollback = false) {}
 
+	/** Whether installing the offered release needs a restart; false when nothing is offered to install (the running build is the offered one). */
 	public function rebootRequired(): bool {
-		return $this->offered?->manifest->rebootRequired ?? false;
+		return !$this->upToDate && ($this->offered?->manifest->rebootRequired ?? false);
 	}
 
 	public function security(): bool {

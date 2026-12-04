@@ -26,9 +26,29 @@ final readonly class CurlReleaseFetcher implements ReleaseFetcher {
 			}]);
 		$done = curl_exec($handle);
 		$code = (int)curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
-		if ($done === false || $code !== 200) {
+		if ($done === false || $code === 0) {
 			throw $failure;
 		}
+		if ($code !== 200) {
+			throw self::refusal($url, $code);
+		}
 		return $body;
+	}
+
+	/**
+	 * What an answer other than 200 means to the operator. All of them keep the reason `network`: the server did not give what was asked,
+	 * so the copy of the trust information and the last check on this system stay as they are.
+	 */
+	public static function refusal(string $url, int $code): UpdateRefused {
+		if ($code !== 404) {
+			return new UpdateRefused('The update server answered with an error.', UpdateRefused::NETWORK);
+		}
+		$channel = preg_match('#/v2/channels/(test|devel|stable)\.json(?:\.sig)?\z#', $url, $found) === 1 ? $found[1] : null;
+		return new UpdateRefused(match ($channel) {
+			'test' => 'The test channel has no published release.',
+			'devel' => 'The devel channel has no published release.',
+			'stable' => 'The stable channel has no published release.',
+			default => 'The update server does not have the file that was asked for.',
+		}, UpdateRefused::NETWORK);
 	}
 }

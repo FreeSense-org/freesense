@@ -28,6 +28,9 @@ final readonly class PackageInstaller {
 	/** The public key a signed installer medium carries. The installed system keeps it at the same path. */
 	public const string MEDIA_KEY = self::KEY_DIRECTORY . '/pkg.pub';
 
+	/** The trust root of the update channels (System\Update\TrustStore): the root key, its key set and the signature of the set. */
+	public const array TRUST_FILES = ['root.pub', 'root.json', 'root.json.sig'];
+
 	/**
 	 * @param list<string> $packages
 	 * @param ?string $fingerprint SHA-256 fingerprint of the repository signing key. Required for https repositories.
@@ -83,21 +86,30 @@ final readonly class PackageInstaller {
 
 	/**
 	 * pkg reads fingerprint files relative to the target root, so the trusted key is written there before anything is fetched.
-	 * The public key of a signed medium is written too: the installed system verifies later repositories with it.
+	 * The public key of a signed medium is written too: the installed system verifies later repositories with it. So is the
+	 * trust root that sits beside it on the medium: without it the installed system cannot verify an update channel.
 	 * @return array<string, string> path under the target root => content
 	 */
 	public function keyFiles(): array {
 		if ($this->publicKey !== null) {
-			$content = file_get_contents($this->publicKey);
-			if (!is_string($content) || $content === '') {
-				throw new \RuntimeException('Cannot read the repository public key.');
+			$files = [self::MEDIA_KEY => self::readFile($this->publicKey, 'the repository public key')];
+			foreach (self::TRUST_FILES as $name) {
+				$files[self::KEY_DIRECTORY . '/' . $name] = self::readFile(dirname($this->publicKey) . '/' . $name, "the trust root file $name");
 			}
-			return [self::MEDIA_KEY => $content];
+			return $files;
 		}
 		if ($this->fingerprint === null) {
 			return [];
 		}
 		return [self::KEY_DIRECTORY . '/trusted/freesense' => "function: sha256\nfingerprint: {$this->fingerprint}\n"];
+	}
+
+	private static function readFile(string $path, string $what): string {
+		$content = is_file($path) ? file_get_contents($path) : false;
+		if (!is_string($content) || $content === '') {
+			throw new \RuntimeException("Cannot read $what.");
+		}
+		return $content;
 	}
 
 	/** Only a qualified amd64 medium carries the digest of the published, signed Optional Package catalogue archive. */

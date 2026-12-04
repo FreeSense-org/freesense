@@ -58,7 +58,7 @@ $fixture = '<freesense format="2.0"><system><hostname>fw</hostname><pkg_repo_con
 $doc = ConfigurationDocument::parse($fixture);
 $defaults = UpdatePolicy::read($doc);
 updCheck($defaults == UpdatePolicy::defaults() && $defaults->view() === ['check_interval' => 'weekly', 'check_day' => 0, 'check_time' => '03:00', 'behaviour' => 'notify',
-	'security_auto' => false, 'channel' => 'devel', 'window_start' => '02:00', 'window_end' => '05:00'], 'A configuration without the policy reads as the defaults.');
+	'security_auto' => false, 'channel' => 'test', 'window_start' => '02:00', 'window_end' => '05:00'], 'A configuration without the policy reads as the defaults.');
 updCheck(!UpdateSettings::read($doc)->policy->checkDisabled(), 'The retired 1.2 check flag and branch are not read.');
 $bare = UpdatePolicy::read(ConfigurationDocument::parse('<freesense format="2.0"><system/></freesense>'));
 updCheck($bare == UpdatePolicy::defaults() && UpdatePolicy::read(ConfigurationDocument::parse('<freesense format="2.0"/>')) == UpdatePolicy::defaults(),
@@ -238,7 +238,7 @@ try {
 	$now = new DateTimeImmutable('2026-12-06 12:00:00', new DateTimeZone('UTC'));
 	$page = new UpdateSettingsPage(new UpdateChannelCatalog(UpdateChannel::cases(), null), $runner, $now);
 	$packet = $page->read($config, $config->document(), UpdateSettingsForm::PATH)->packet();
-	updCheck($packet['status'] === 200 && $packet['body']['data']['check_interval'] === 'weekly' && $packet['body']['data']['channel'] === 'devel'
+	updCheck($packet['status'] === 200 && $packet['body']['data']['check_interval'] === 'weekly' && $packet['body']['data']['channel'] === 'test'
 		&& isset($packet['body']['data']['revision'], $packet['body']['data']['choices']) && $packet['body']['data']['version'] === null
 		&& $packet['body']['data']['status']['offered'] === '2.0.0-dev.2' && $packet['body']['data']['nextCheck'] === (new DateTimeImmutable('2026-12-13 03:00', new DateTimeZone('UTC')))->getTimestamp(),
 		'The reader serves the settings, the state of the last check and the next check.');

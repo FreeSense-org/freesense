@@ -12,6 +12,7 @@ use FreeSense\System\CommandOutput;
 use FreeSense\System\Packages\PackageCatalog;
 use FreeSense\System\Packages\PackageRepositoryFiles;
 use FreeSense\System\Packages\SystemRepositories;
+use FreeSense\System\Update\CurlReleaseFetcher;
 use FreeSense\System\Update\ReleaseChannel;
 use FreeSense\System\Update\ReleaseDevice;
 use FreeSense\System\Update\ReleaseFetcher;
@@ -377,6 +378,7 @@ try {
 	$publish('devel', 6, '2.0.0-dev.20261110.9', $now - 86400 * 7);
 	$same = $update->check('devel');
 	ruCheck($same->upToDate && !$same->installable() && $same->offered?->id() === $device->buildId, 'The release the system runs is "up to date".');
+	ruCheck($same->offered?->manifest->rebootRequired === true && !$same->rebootRequired(), 'An up-to-date system is not asked to restart.');
 	$old = $build($fetcher, $be, new ReleaseDevice('2.0.0-dev.20261110.9', '1.9.0'));
 	$publish('devel', 7, '2.0.0-dev.20261117.1', $now - 86400);
 	$tooOld = $old->check('devel');
@@ -409,6 +411,20 @@ try {
 		ruCheck(!($error instanceof UpdateRefused) && str_contains($error->getMessage(), 'could not be reached'), 'The runner raises a network failure.');
 	}
 	$fetcher->offline = false;
+
+	// An answer other than 200 says what is wrong: a missing channel names the channel, anything else is an error of the server.
+	$base = 'https://pkg2.example.test/';
+	foreach (['test', 'devel', 'stable'] as $name) {
+		foreach (['', '.sig'] as $suffix) {
+			$missing = CurlReleaseFetcher::refusal($base . "v2/channels/$name.json$suffix", 404);
+			ruCheck($missing->getMessage() === "The $name channel has no published release." && $missing->reason === UpdateRefused::NETWORK, "A missing $name channel is named.");
+		}
+	}
+	$file = CurlReleaseFetcher::refusal($base . 'v2/trust/root.json', 404);
+	$status = CurlReleaseFetcher::refusal($base . 'v2/channels/devel.json', 503);
+	ruCheck($file->getMessage() === 'The update server does not have the file that was asked for.' && $status->getMessage() === 'The update server answered with an error.'
+		&& $file->reason === UpdateRefused::NETWORK && $status->reason === UpdateRefused::NETWORK && $status->getMessage() !== 'The update server could not be reached.',
+		'A missing file and an error status are told apart from an unreachable server.');
 
 	// 8. apply(): a new boot environment, three repositories, pkg inside the clone, activated for one boot, state trial.
 	$release = $update->check('devel')->offered;

@@ -202,13 +202,21 @@ foreach ([[FirstBootSettings::fromArray($settings), null], [null, $config->admin
 	}
 }
 // A signed medium: its key verifies the repository on the medium, and the installed system keeps it.
-$mediaKey = str_replace('\\', '/', (string)tempnam(sys_get_temp_dir(), 'fs20-key'));
+$mediaFolder = str_replace('\\', '/', (string)tempnam(sys_get_temp_dir(), 'fs20-media'));
+unlink($mediaFolder);
+mkdir($mediaFolder);
+$mediaKey = "$mediaFolder/pkg.pub";
 file_put_contents($mediaKey, "\x30\x5epkgecc binary key");
+foreach (\FreeSense\Installer\PackageInstaller::TRUST_FILES as $trustName) {
+	file_put_contents("$mediaFolder/$trustName", "trust $trustName\n");
+}
 $key = \FreeSense\Installer\PackageInstaller::mediaKey('file:///media/repo', null, $mediaKey);
 $signed = new \FreeSense\Installer\PackageInstaller('/mnt', 'file:///media/repo', publicKey: $key);
 checkPipe($key === $mediaKey && str_contains($signed->repositoryConfiguration(), 'signature_type: "pubkey"')
 	&& str_contains($signed->repositoryConfiguration(), "pubkey: \"$mediaKey\"")
-	&& $signed->keyFiles() === [\FreeSense\Installer\PackageInstaller::MEDIA_KEY => "\x30\x5epkgecc binary key"], 'The signed installer medium.');
+	&& $signed->keyFiles() === [\FreeSense\Installer\PackageInstaller::MEDIA_KEY => "\x30\x5epkgecc binary key",
+		'/usr/share/keys/freesense/root.pub' => "trust root.pub\n", '/usr/share/keys/freesense/root.json' => "trust root.json\n",
+		'/usr/share/keys/freesense/root.json.sig' => "trust root.json.sig\n"], 'The signed installer medium installs its key and the trust root.');
 checkPipe(\FreeSense\Installer\PackageInstaller::mediaKey('file:///repo', null, $mediaKey) === null
 	&& \FreeSense\Installer\PackageInstaller::mediaKey('file:///media/repo', str_repeat('a', 64), $mediaKey) === null
 	&& \FreeSense\Installer\PackageInstaller::mediaKey('file:///media/repo', null, $mediaKey . '.missing') === null
@@ -231,7 +239,17 @@ try {
 } catch (InvalidArgumentException) {
 }
 unlink($mediaKey . '.optional');
-unlink($mediaKey);
+unlink("$mediaFolder/root.json");
+try {
+	$signed->keyFiles();
+	throw new LogicException('A signed medium without its trust root was accepted.');
+} catch (RuntimeException $error) {
+	checkPipe(str_contains($error->getMessage(), 'root.json'), 'A signed medium without the trust root is refused.');
+}
+foreach (array_merge(['pkg.pub'], \FreeSense\Installer\PackageInstaller::TRUST_FILES) as $trustName) {
+	@unlink("$mediaFolder/$trustName");
+}
+rmdir($mediaFolder);
 // Installer media: the consoles start the installer, the second terminal keeps a login.
 $mediaTtys = \FreeSense\Installer\InstallerMedia::ttys($ttys);
 checkPipe(str_contains($mediaTtys, "ttyv0	\"" . \FreeSense\Installer\InstallerMedia::COMMAND . "\"	vt100	on secure")

@@ -12,7 +12,8 @@ use FreeSense\Validation\InvalidField;
  * When the system looks for a release, what it does with one and which channel it follows: the `system/update/policy` element of
  * the configuration (planning/update-formats.md, "Device interface"). Every value has a default, so a configuration without the
  * element, such as an imported 1.2 file, reads as: weekly on Sunday at 03:00, only tell, no automatic security updates, channel
- * devel, window 02:00 to 05:00. A stored value that is not valid reads as its default; saving the page writes valid values only.
+ * test, window 02:00 to 05:00. The channel default is temporary: no signed v2 `devel` channel is promoted yet, so a first boot
+ * follows `test`; it goes back to `devel` after the first promote (planning/update-formats.md). A stored value that is not valid reads as its default; saving the page writes valid values only.
  * The window is a time of day on this device's clock. A window whose end is before its start runs over midnight.
  */
 final readonly class UpdatePolicy {
@@ -32,7 +33,7 @@ final readonly class UpdatePolicy {
 
 	public function __construct(public UpdateInterval $interval = UpdateInterval::Weekly, public int $checkDay = 0, public string $checkTime = '03:00',
 		public UpdateBehaviour $behaviour = UpdateBehaviour::Notify, public bool $securityAuto = false,
-		public UpdateChannel $channel = UpdateChannel::Development, public string $windowStart = '02:00', public string $windowEnd = '05:00') {}
+		public UpdateChannel $channel = UpdateChannel::Test, public string $windowStart = '02:00', public string $windowEnd = '05:00') {}
 
 	public static function defaults(): self {
 		return new self();
