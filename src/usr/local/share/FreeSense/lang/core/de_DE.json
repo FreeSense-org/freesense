@@ -8637,5 +8637,8 @@
 	"Force service restart": "Dienstneustart erzwingen",
 	"CA": "Zertifizierungsstelle",
 	"HAProxy": "HAProxy",
-	"The firewall hook of the package %s is enabled but the package is not registered; its saved block rules stay in force. Reinstall the package or turn its firewall hook off.": "Der Firewall-Hook des Pakets %s ist aktiviert, aber das Paket ist nicht registriert; seine gespeicherten Sperrregeln bleiben in Kraft. Installieren Sie das Paket neu oder schalten Sie seinen Firewall-Hook aus."
+	"The firewall hook of the package %s is enabled but the package is not registered; its saved block rules stay in force. Reinstall the package or turn its firewall hook off.": "Der Firewall-Hook des Pakets %s ist aktiviert, aber das Paket ist nicht registriert; seine gespeicherten Sperrregeln bleiben in Kraft. Installieren Sie das Paket neu oder schalten Sie seinen Firewall-Hook aus.",
+	"Raw fields are read-only without the advanced privilege of this package.": "Rohfelder sind ohne das erweiterte Recht dieses Pakets schreibgeschützt.",
+	"Confirm advanced content": "Erweiterten Inhalt bestätigen",
+	"The advanced content is confirmed. Apply the saved settings to use it.": "Der erweiterte Inhalt ist bestätigt. Wenden Sie die gespeicherten Einstellungen an, um ihn zu verwenden."
 }

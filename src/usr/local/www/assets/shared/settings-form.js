@@ -56,6 +56,46 @@ export function settingsPanels(target, {id, label, sections, selected, change}) 
 	return Object.fromEntries([...panels].map(([key, {panel}]) => [key, panel]));
 }
 
+/**
+ * Gated raw fields (a registration's `rawFields`, the strong grant `<page grant>-advanced`): without the grant the named controls of a form
+ * are read-only, with a notice (unless `notice` is false). `advanced` is the page's `advanced` value ({held, fields}); `descriptor` is the operation of the form.
+ * Names are form fields, `list.member` for a member of a row list, or a bare member name of any row list. The server stays authoritative:
+ * a save without the grant keeps the stored value whatever the browser sends.
+ */
+export function gateRawFields(root, advanced, descriptor, notice = true) {
+	if (!advanced || advanced.held !== false) return false;
+	const lock = control => {
+		if (!control) return false;
+		if (control.matches('textarea, input:not([type="checkbox"]):not([type="radio"])')) control.readOnly = true;
+		else control.disabled = true;
+		control.setAttribute('aria-readonly', 'true');
+		return true;
+	};
+	const members = (list, key) => {
+		const spec = descriptor?.fields?.[list]?.items?.fields?.[key];
+		if (!spec) return false;
+		const text = translated(spec.label ?? key);
+		let found = false;
+		for (const label of root.querySelectorAll('[data-computed="' + list + '"] label')) {
+			if (label.textContent.trim().startsWith(text)) found = lock(label.control) || found;
+		}
+		return found;
+	};
+	let locked = false;
+	for (const name of advanced.fields ?? []) {
+		const [list, key] = name.includes('.') ? name.split('.') : [null, name];
+		if (list) { locked = members(list, key) || locked; continue; }
+		for (const control of root.querySelectorAll('[data-computed="' + key + '"]')) locked = lock(control) || locked;
+		for (const [field, spec] of Object.entries(descriptor?.fields ?? {})) if (spec.items?.type === 'record') locked = members(field, key) || locked;
+	}
+	if (locked && notice) {
+		const note = el('p', translated('Raw fields are read-only without the advanced privilege of this package.'));
+		note.className = 'quiet';
+		root.prepend(note);
+	}
+	return locked;
+}
+
 // One record as the cells of a repeater row: a hidden label per member keeps every control addressable by name.
 function recordEditor(name, spec, values, labels = {}) {
 	const group = el('div');

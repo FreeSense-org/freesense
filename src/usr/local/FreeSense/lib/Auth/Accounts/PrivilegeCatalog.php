@@ -243,6 +243,20 @@ final readonly class PrivilegeCatalog {
 	public const array STRONG = [
 		'page-services-haproxy-advanced' => ['WebCfg - Services: HAProxy advanced and Lua',
 			'Allow changes to the raw directives and Lua scripts that HAProxy runs as root, and confirm raw content that came from an import. Never implied by All pages.'],
+		'page-services-frr-advanced' => ['WebCfg - Services: FRR raw configuration',
+			'Allow changes to the raw daemon configuration text that FRR reads as root, and confirm raw content that came from an import. Never implied by All pages.'],
+		'page-services-webgateway-advanced' => ['WebCfg - Services: Web Gateway custom options',
+			'Allow changes to the custom and expert Squid options of the Web Gateway, and confirm content that came from an import. Never implied by All pages.'],
+		'page-services-zabbix-agent-advanced' => ['WebCfg - Services: Zabbix agent user parameters',
+			'Allow changes to the Zabbix agent user parameters, which run shell commands, and confirm content that came from an import. Never implied by All pages.'],
+		'page-services-zabbix-proxy-advanced' => ['WebCfg - Services: Zabbix proxy advanced parameters',
+			'Allow changes to the raw Zabbix proxy parameters and confirm content that came from an import. Never implied by All pages.'],
+		'page-services-telegraf-advanced' => ['WebCfg - Services: Telegraf raw configuration',
+			'Allow changes to the raw Telegraf configuration, which can run commands, and confirm content that came from an import. Never implied by All pages.'],
+		'page-services-syslogng-advanced' => ['WebCfg - Services: syslog-ng custom objects',
+			'Allow changes to the custom syslog-ng objects, whose text syslog-ng reads as root (programs, files, pipes), and confirm content that came from an import. Never implied by All pages.'],
+		'page-services-suricata-advanced' => ['WebCfg - Services: Suricata raw configuration',
+			'Allow changes to the raw suricata.yaml pass-through text of an interface and confirm content that came from an import. Never implied by All pages.'],
 	];
 
 	/** @var array<string,array{label:string,description:string,warning?:string}> */

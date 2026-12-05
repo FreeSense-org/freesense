@@ -24,14 +24,15 @@ use InvalidArgumentException;
 final readonly class PackageRegistration {
 	/** Every top-level property a manifest may carry. */
 	private const array PROPERTIES = ['id', 'title', 'provider', 'pageGrant', 'area', 'operations', 'menu', 'menuTitle', 'menuGroup', 'pagePath', 'module',
-		'tab', 'fileDownload', 'fullAdminDownload', 'archiveName', 'queryFields', 'fullAdminQueryFields', 'serviceLabel', 'dashboardWidget', 'logs', 'pfHook'];
+		'tab', 'fileDownload', 'fullAdminDownload', 'archiveName', 'queryFields', 'fullAdminQueryFields', 'serviceLabel', 'dashboardWidget', 'logs', 'pfHook', 'rawFields'];
 
 	private function __construct(public string $id, public string $title, private string $provider,
 		private string $grant, private string $area, public array $commands, public ?string $menu, public ?string $menuTitle,
 		public ?string $pagePath, public ?string $module, public ?array $widget, public bool $fileDownload, private ?string $archiveName,
 		public array $queryFields, public ?string $serviceLabel, public ?string $menuGroup = null, private ?array $tab = null, private bool $fullAdminDownload = false, private array $fullAdminQueryFields = [],
 		/** The package's log on Status > System Logs > Packages: [label, file below /var/log] */ public ?array $logs = null,
-		/** The firewall hook the package declares (PackageHookDeclaration::parse), or null */ public ?array $pfHook = null) {}
+		/** The firewall hook the package declares (PackageHookDeclaration::parse), or null */ public ?array $pfHook = null,
+		/** The form fields that carry raw text for a privileged parser; they need the strong grant `<pageGrant>-advanced` (RawGate), or null */ public ?array $rawFields = null) {}
 
 	/** @return array<string,self> */
 	public static function installed(string $prefix): array {
@@ -235,13 +236,24 @@ final readonly class PackageRegistration {
 		}
 		// A package that asks the packet filter for tables or redirects declares them here; a bad declaration refuses the registration.
 		$pfHook = property_exists($doc, 'pfHook') ? \FreeSense\Firewall\Packages\PackageHookDeclaration::parse($id, $doc->pfHook) : null;
+		// Raw fields: the registration names them, the grant is derived from the page grant and must be a listed strong grant.
+		$rawFields = null;
+		if (property_exists($doc, 'rawFields')) {
+			$rawFields = $doc->rawFields;
+			if (!is_array($rawFields) || !array_is_list($rawFields) || $rawFields === [] || count($rawFields) > 64
+				|| array_any($rawFields, static fn(mixed $name): bool => !is_string($name) || !preg_match('/\A[A-Za-z][A-Za-z0-9_. -]{0,63}\z/', $name))
+				|| count(array_unique($rawFields)) !== count($rawFields)
+				|| !isset(\FreeSense\Auth\Accounts\PrivilegeCatalog::STRONG[RawGate::grantFor($doc->pageGrant)])) {
+				throw new \RuntimeException('Invalid raw field registration: it needs a list of field names and a listed <page grant>-advanced strong grant.');
+			}
+		}
 		$serviceLabel = $doc->serviceLabel ?? null;
 		if (property_exists($doc, 'serviceLabel') && (!is_string($serviceLabel) || strlen($serviceLabel) > 96
 			|| !preg_match('/\S/u', $serviceLabel) || !\FreeSense\Validation\TextFormat::PrintableLine->accepts($serviceLabel))) {
 			throw new \RuntimeException('A package service label must be printable text of at most 96 bytes.');
 		}
 		return new self($id, $doc->title, $doc->provider, $doc->pageGrant, $doc->area, $commands, $doc->menu ?? null, $doc->menuTitle ?? null, $page,
-			$module, $widget, $fileDownload, $archiveName, $queryFields, $serviceLabel, $doc->menuGroup ?? null, $tab, $fullAdminDownload, $fullAdminQueryFields, $logs, $pfHook);
+			$module, $widget, $fileDownload, $archiveName, $queryFields, $serviceLabel, $doc->menuGroup ?? null, $tab, $fullAdminDownload, $fullAdminQueryFields, $logs, $pfHook, $rawFields);
 	}
 
 	public function query(string $raw): array {
@@ -258,12 +270,27 @@ final readonly class PackageRegistration {
 			$provider = $provider->forIdentity($identity);
 		}
 		if ($this->queryFields === []) {
-			return $provider->values();
+			return $this->withRawGate($provider->values(), $identity);
 		}
 		if (!$provider instanceof PackageQueryPage) {
 			throw new \RuntimeException('The registered package query provider is unavailable.');
 		}
-		return $provider->queryValues($query);
+		return $this->withRawGate($provider->queryValues($query), $identity);
+	}
+
+	/** The grant of the registered raw fields (RawGate::grantFor), or null when the package has none. */
+	public function rawGrant(): ?string {
+		return $this->rawFields === null ? null : RawGate::grantFor($this->grant);
+	}
+
+	/** The registration states which fields are gated and whether the caller may change them; the page adds what waits for confirmation. */
+	private function withRawGate(array $values, ?ApiIdentity $identity): array {
+		if ($this->rawFields !== null) {
+			$grant = RawGate::grantFor($this->grant);
+			$values['advanced'] = array_replace(is_array($values['advanced'] ?? null) ? $values['advanced'] : [],
+				['grant' => $grant, 'held' => $identity?->holdsStrong($grant) === true, 'fields' => $this->rawFields]);
+		}
+		return $values;
 	}
 
 	/** Apply the registered form contract to saved or local scalar settings after revision checking. */
