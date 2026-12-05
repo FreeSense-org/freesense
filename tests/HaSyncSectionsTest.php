@@ -34,7 +34,7 @@ $source = str_replace('<defaultgw4>WANGW</defaultgw4>', '<gateway_item><interfac
 	. '<ipprotocol>inet</ipprotocol></gateway_item><gateway_group><name>Failover</name><item>WANGW|1|address</item><item>BACKUPGW|2|address</item>'
 	. '<trigger>down</trigger></gateway_group><defaultgw4>WANGW</defaultgw4>', $source);
 $sender = ConfigurationDocument::parse(ConfigurationImporter12::import($source)['xml']);
-haSectionsCheck(count(StoredPolicy::fromDocument($sender)['rules']) === 11 && PortForwards::draft($sender)['forwards'] !== []
+haSectionsCheck(count(StoredPolicy::fromDocument($sender)['rules']) === 10 && PortForwards::draft($sender)['forwards'] !== []
 	&& OneToOneMappings::draft($sender)['mappings'] !== [] && StaticRouting::definitions($sender)['routes'] !== [], 'The sender has every section.');
 
 // The receiver has the same interfaces and none of the policy.

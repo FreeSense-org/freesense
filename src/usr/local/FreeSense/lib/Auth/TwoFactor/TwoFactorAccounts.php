@@ -54,14 +54,13 @@ final readonly class TwoFactorAccounts {
 	 */
 	public function requiringGroups(string $user, array $remoteGroups = []): array {
 		$element = $this->element('user', $user);
-		if ($element === null) return [];
-		$uid = $this->path->evaluate('string(uid)', $element);
+		$uid = $element === null ? '' : $this->path->evaluate('string(uid)', $element);
 		$names = [];
 		foreach ($this->path->query('/freesense/system/group[totprequired]') as $group) {
 			$name = $this->path->evaluate('string(name)', $group);
 			if ($this->path->evaluate('string(scope)', $group) === 'remote') {
 				if (in_array($name, $remoteGroups, true)) $names[] = $name;
-			} elseif ($name === 'all' || ($uid !== '' && $this->path->evaluate('boolean(member[.=' . DOMXPath::quote($uid) . '])', $group))) {
+			} elseif ($element !== null && ($name === 'all' || ($uid !== '' && $this->path->evaluate('boolean(member[.=' . DOMXPath::quote($uid) . '])', $group)))) {
 				$names[] = $name;
 			}
 		}

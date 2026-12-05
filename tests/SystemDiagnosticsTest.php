@@ -204,7 +204,7 @@ sdThrows(InvalidField::class, static fn() => $smart->control('da9', 'short'), 'A
 $constA = 'fs20a_0123456789abcdef01234567';
 $constB = 'fs20a_89abcdef0123456789abcdef';
 $loose = 'fs20a_00000000000000000000d1a9';
-$pf = ['tables' => ['c-a-r--' . "\t" . $constA, 'c-a-r--' . "\t" . $constB, '-pa----' . "\t" . $loose, '-pa----' . "\t" . 'bogons'],
+$pf = ['tables' => ['c-a-r--' . "\t" . $constA, 'c-a-r--' . "\t" . $constB, '-pa----' . "\t" . $loose, '-pa----' . "\t" . 'foreignapp'],
 	'members' => [$constA => ['10.0.0.0/8', '192.0.2.1', '192.0.2.0/24', '2001:db8::/32', '2001:db8:1::5'], $constB => [], $loose => ['198.51.100.7', '198.51.100.0/24']]];
 $pfLog = [];
 // The kernel's tables as typed facts, rebuilt from $pf after every change: flags as names, members as address, prefix and negation.
@@ -254,7 +254,7 @@ sd($listing['ignored'] === 1 && array_keys($listing['tables']) === [$loose, $con
 	&& $listing['tables'][$constA] === 'c-a-r--',
 	'Only FreeSense-owned tables are listed; others are counted.');
 sd(PfTables::constant('c-a-r--') && !PfTables::constant('-pa----'), 'The constant flag differs.');
-sdThrows(RuntimeException::class, static fn() => $tables->entries('bogons'), 'A table outside FreeSense ownership was read.');
+sdThrows(RuntimeException::class, static fn() => $tables->entries('foreignapp'), 'A table outside FreeSense ownership was read.');
 sdThrows(RuntimeException::class, static fn() => (new PfTables(null, $failingPf))->listing(), 'A failed table query was reported as no tables.');
 $garbage = new FakePfFacts();
 $garbage->tables = [['flags' => []]];
@@ -293,7 +293,7 @@ sdThrows(InvalidField::class, static fn() => $diagnostic->read(TableFilter::from
 foreach (['sshguard', 'virusprot'] as $runtimeTable) {
 	sd(TableFilter::fromInput(['table' => $runtimeTable])->table === $runtimeTable, "A run time table is selectable: $runtimeTable.");
 }
-foreach ([['table' => 'foreign'], ['table' => 'bogons'], ['table' => "$constA\n"], ['table' => 'FS12A_0123456789ABCDEF01234567'], ['table' => '-f'], ['limit' => '1001'],
+foreach ([['table' => 'foreign'], ['table' => 'foreignapp'], ['table' => "$constA\n"], ['table' => 'FS12A_0123456789ABCDEF01234567'], ['table' => '-f'], ['limit' => '1001'],
 	['filter' => "x\ty"], ['all' => '1']] as $bad) {
 	sdThrows(InvalidArgumentException::class, static fn() => TableFilter::fromInput($bad), 'Accepted an invalid table query: ' . json_encode($bad));
 }
@@ -481,10 +481,10 @@ try {
 	$answer = $call('/api/v1/diagnostics/tables?table=fs20a_ffffffffffffffffffffffff');
 	sd($answer['status'] === 422 && isset($answer['body']['error']['fields']->table), 'An unlisted table must be a field error.');
 	$data = $call('/api/v1/diagnostics/tables?table=' . $constA . '&filter=192')['body']['data'];
-	sd($data['table']['matched'] === 2 && $data['tables'][0] === ['name' => $office, 'label' => 'Office', 'kind' => 'alias', 'constant' => true]
+	sd($data['table']['matched'] === 2 && $data['tables'][0] === ['name' => $office, 'label' => 'Office', 'kind' => 'alias', 'constant' => true, 'refresh' => null]
 		&& $data['ignored'] === 1, 'The table read differs.');
 	$data = $call('/api/v1/diagnostics/tables')['body']['data'];
-	sd(!str_contains(json_encode($data), 'bogons'), 'A table outside FreeSense ownership was named.');
+	sd(!str_contains(json_encode($data), 'foreignapp'), 'A table outside FreeSense ownership was named.');
 	// A reader that fails answers 503 without native detail.
 	$broken = new ManagementRouter($prefix, $directory, '', '', 0,
 		diagnosticReaders: new DiagnosticReaders(new ProcessActivity(static fn() => throw new RuntimeException('private /etc/secret')),

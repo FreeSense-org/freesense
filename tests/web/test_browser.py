@@ -723,13 +723,13 @@ class WebShellTests(unittest.TestCase):
         self.page.get_by_role("button", name="Sign out").click()
         self.login("resolver-read")
         expect(self.current_link()).to_have_text("DNS Resolver")
-        expect(self.page.locator("#content dd")).to_have_text(["Enabled", "Plain DNS"])
+        expect(self.page.locator("#content dd")).to_have_text(["Enabled", "Disabled", "Plain DNS"])
         expect(self.page.locator("#content ol li")).to_have_text(self.server.forwarders)
         expect(self.page.get_by_role("button", name="Save forwarders")).to_have_count(0)
         self.server.resolver_enabled = False
         self.server.forwarders = []
         self.page.get_by_role("button", name="Refresh").click()
-        expect(self.page.locator("#content dd")).to_have_text(["Disabled", "Plain DNS"])
+        expect(self.page.locator("#content dd")).to_have_text(["Disabled", "Disabled", "Plain DNS"])
         expect(self.page.get_by_text("No upstream servers: names are resolved from the DNS root servers.", exact=True)).to_be_visible()
         self.assertEqual(self.server.puts, [])
 

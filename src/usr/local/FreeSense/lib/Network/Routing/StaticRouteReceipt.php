@@ -42,7 +42,9 @@ final readonly class StaticRouteReceipt {
 			}
 			return;
 		}
-		if (array_keys($route) !== ['gateway','role','device','primary','prefix'] || !is_string($route['gateway']) || !RouteGateway::validAddress($route['gateway'])
+		// A non-local gateway (1.2 nonlocalgateway) carries one more key: it is not on the subnet of its interface.
+		$nonlocal = ($route['nonlocal'] ?? null) === true;
+		if (array_keys($route) !== ['gateway','role','device','primary','prefix',...($nonlocal ? ['nonlocal'] : [])] || !is_string($route['gateway']) || !RouteGateway::validAddress($route['gateway'])
 			|| !is_string($route['primary']) || !TextFormat::RoutedHost->accepts($route['primary'])
 			|| !is_string($route['role']) || !InterfaceBinding::validRole($route['role'])
 			|| !is_string($route['device']) || !InterfaceBinding::validDevice($route['device']) || !is_int($route['prefix'])) {
@@ -56,10 +58,10 @@ final readonly class StaticRouteReceipt {
 			throw new RuntimeException('The route and gateway binding use incompatible addresses.');
 		}
 		if ($v6) {
-			if ($route['prefix'] !== 64 || (!str_starts_with($address,'fe80:') && StaticIpv6::network($primary) !== StaticIpv6::network($address))) {
+			if ($route['prefix'] !== 64 || (!$nonlocal && !str_starts_with($address,'fe80:') && StaticIpv6::network($primary) !== StaticIpv6::network($address))) {
 				throw new RuntimeException('The saved IPv6 gateway is outside its bound interface.');
 			}
-		} elseif ($route['prefix'] < 1 || $route['prefix'] > 32 || !LanAddress::isHostOnNetwork($address, LanAddress::network($primary . '/' . $route['prefix']))) {
+		} elseif ($route['prefix'] < 1 || $route['prefix'] > 32 || (!$nonlocal && !LanAddress::isHostOnNetwork($address, LanAddress::network($primary . '/' . $route['prefix'])))) {
 			throw new RuntimeException('The saved IPv4 gateway is outside its bound interface.');
 		}
 	}

@@ -15,6 +15,8 @@ final readonly class PrivilegeCatalog {
 	private const array CORE = [
 		'page-dashboard-all' => 'Dashboard',
 		'page-status-interfaces' => 'Status > Interfaces',
+		'page-status-trafficgraph' => 'Status > Traffic Graph',
+		'page-status-cpuload' => 'Status > CPU Load',
 		'page-status-trafficshaper-queues' => 'Status > Queues',
 		'page-diagnostics-limiter-info' => 'Diagnostics > Limiter Info',
 		'page-status-gateways' => 'Status > Gateways',
@@ -24,6 +26,7 @@ final readonly class PrivilegeCatalog {
 		'page-openvpn-server' => 'VPN > OpenVPN > Servers',
 		'page-openvpn-client' => 'VPN > OpenVPN > Clients',
 		'page-openvpn-csc' => 'VPN > OpenVPN > Client Specific Overrides',
+		'page-openvpn-wizard' => 'VPN > OpenVPN > Wizards',
 		'page-vpn-ipsec' => 'VPN > IPsec > Tunnels',
 		'page-vpn-ipsec-editphase1' => 'VPN > IPsec > Edit Phase 1',
 		'page-vpn-ipsec-editphase2' => 'VPN > IPsec > Edit Phase 2',
@@ -99,6 +102,7 @@ final readonly class PrivilegeCatalog {
 		'page-diagnostics-testport' => 'Diagnostics > Test Port',
 		'page-diagnostics-traceroute' => 'Diagnostics > Traceroute',
 		'page-firewall-alias-edit' => 'Firewall > Aliases > Edit',
+		'page-firewall-easyrule' => 'Firewall > EasyRule',
 		'page-firewall-aliases' => 'Firewall > Aliases',
 		'page-firewall-nat-1-1' => 'Firewall > NAT > 1:1',
 		'page-firewall-nat-1-1-edit' => 'Firewall > NAT > 1:1 > Edit',
@@ -130,6 +134,8 @@ final readonly class PrivilegeCatalog {
 		'page-interfaces-lagg' => 'Interfaces > LAGGs', 'page-interfaces-lagg-edit' => 'Interfaces > LAGGs > Edit',
 		'page-interfaces-vlan' => 'Interfaces > VLANs', 'page-interfaces-vlan-edit' => 'Interfaces > VLANs > Edit',
 		'page-interfaces-qinq' => 'Interfaces > QinQs', 'page-interfaces-qinq-edit' => 'Interfaces > QinQs > Edit',
+		'page-interfaces-wireless' => 'Interfaces > Wireless', 'page-interfaces-wireless-edit' => 'Interfaces > Wireless > Edit',
+		'page-diagnostics-wirelessstatus' => 'Status > Wireless',
 		'page-interfaces-nicsettings' => 'Interfaces > NIC Settings',
 		'page-services-captiveportal' => 'Services > Captive Portal',
 		'page-services-captiveportal-zones' => 'Services > Captive Portal > Zones',
@@ -186,6 +192,10 @@ final readonly class PrivilegeCatalog {
 		'page-services-upnp' => 'Services > UPnP IGD & PCP',
 		'page-status-upnpstatus' => 'Status > UPnP IGD & PCP',
 		'page-diagnostics-packetcapture' => 'Diagnostics > Packet Capture',
+		'page-diagnostics-rebootsystem' => 'Diagnostics > Reboot',
+		'page-diagnostics-haltsystem' => 'Diagnostics > Halt System',
+		'page-diagnostics-factorydefaults' => 'Diagnostics > Factory Defaults',
+		'page-status-filterreloadstatus' => 'Status > Filter Reload',
 		'page-status-dns-resolver' => 'Status > DNS Resolver',
 		'page-interfaces-ppps' => 'Interfaces > PPPs',
 		'page-interfaces-ppps-edit' => 'Interfaces > PPPs > Edit',
@@ -196,6 +206,8 @@ final readonly class PrivilegeCatalog {
 		'page-vpn-vpnl2tp-users-edit' => 'VPN > L2TP > Users > Edit',
 		'page-diagnostics-logs-pptpvpn' => 'Status > System Logs > PPPoE/L2TP Server',
 		'page-diagnostics-logs-resolver' => 'Status > System Logs > DNS Resolver',
+		'page-diagnostics-logs-system' => 'Status > System Logs > System, Authentication and service logs',
+		'page-status-packagelogs' => 'Status > Package Logs',
 	];
 
 	/** id => [label, description, administrator-capable] */

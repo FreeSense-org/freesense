@@ -1,0 +1,46 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Http\Certificates\CertificateCommand;
+use FreeSense\Notifications\Dispatcher;
+use FreeSense\Notifications\Severity;
+use FreeSense\System\Certificates\AutoRenewal;
+use FreeSense\System\CommandOutput;
+use FreeSense\System\LocalAdministrator;
+
+/*
+ * Certificate upkeep for entries with "Renew automatically" on (System > Certificates). Run daily by cron.
+ *
+ *   freesense-cert renew-due   renew every due certificate, tell the services that present it, raise a notice
+ */
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+if (($argv[1] ?? '') !== 'renew-due' || $argc !== 2) {
+	fwrite(STDERR, "Usage: freesense-cert renew-due\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	if (posix_geteuid() !== 0) throw new RuntimeException('Only root can renew certificates.');
+	umask(0077);
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	$command = CertificateCommand::standard();
+	$job = new AutoRenewal($command->renewal, $command->certificates);
+	$report = $store->editDocument(static fn(DOMDocument $document): array => $job->run($document, time()));
+	if ($report['renewed'] !== []) {
+		foreach (AutoRenewal::commands(array_column($report['renewed'], 'uses')) as $argvOfService) {
+			CommandOutput::read($argvOfService, 4096);
+		}
+	}
+	$dispatcher = Dispatcher::standard($store);
+	foreach ($report['renewed'] as $entry) {
+		$dispatcher->send(Severity::Info, 'Certificate renewed', 'The certificate "' . $entry['descr'] . '" was renewed automatically.', 'certificates', '/system/certificates/certificates');
+	}
+	foreach ($report['failed'] as $entry) {
+		$dispatcher->send(Severity::Warning, 'Certificate not renewed', 'The certificate "' . $entry['descr'] . '" could not be renewed: ' . $entry['reason'], 'certificates', '/system/certificates/certificates');
+	}
+} catch (Throwable $failure) {
+	fwrite(STDERR, (($failure instanceof RuntimeException || $failure instanceof DomainException) ? $failure->getMessage() : 'Cannot complete the certificate command.') . "\n");
+	exit(1);
+}

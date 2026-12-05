@@ -22,7 +22,7 @@ final readonly class ReleaseDevice {
 		$catalog ??= PackageCatalog::standard();
 		$version = '0';
 		try {
-			$answer = $command($catalog->argv(['query', '%v', SystemUpdate::PACKAGE], false), 4096, PackageCatalog::ENVIRONMENT);
+			$answer = $command($catalog->argv(['query', '%v', SystemUpdate::PACKAGE], false), 4096, PackageCatalog::environment());
 			if ($answer->exitCode === 0 && preg_match('/\A[0-9]+(?:\.[0-9]+){0,3}/', trim($answer->stdout), $match) === 1) {
 				$version = $match[0];
 			}

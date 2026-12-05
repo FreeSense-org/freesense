@@ -10,12 +10,12 @@ from advanced_fixture import AdvancedBrowserCase, AdvancedFixture
 
 PAGE = "/system/advanced/admin"
 API = "/api/v1" + PAGE
-ENDPOINT_ONLY = {"revision", "webguiPort", "lockoutInterface"}
+ENDPOINT_ONLY = {"revision", "lockoutInterface", "certificates"}
 
 
 def fresh_state():
     return {"counter": 1, "values": {
-        "webgui-hsts": False, "webgui-login-messages": False, "noantilockout": False, "nodnsrebindcheck": False,
+        "ssl-certref": "", "webguiport": 443, "webgui-hsts": False, "webgui-login-messages": False, "noantilockout": False, "nodnsrebindcheck": False,
         "althostnames": ["fw.lab.test"], "pagenamefirst": False, "webgui-api-key-sign-in": False,
         "enablesshd": False, "sshdkeyonly": "disabled", "sshdagentforwarding": False, "sshport": 22,
         "sshguard_threshold": 30, "sshguard_blocktime": 120, "sshguard_detection_time": 1800, "sshguard_whitelist": ["192.0.2.0/24"],
@@ -26,7 +26,8 @@ class Fixture(AdvancedFixture):
     def read(self, path):
         if path != API:
             return None
-        return self.server.state["values"] | {"revision": self.revision, "webguiPort": 443, "lockoutInterface": "LAN"}
+        return self.server.state["values"] | {"revision": self.revision, "lockoutInterface": "LAN",
+                                                    "certificates": {"5f2c9a1b7d3e4": "Lab certificate"}}
 
     def write(self, command, path, body):
         s = self.server.state
@@ -138,7 +139,7 @@ class AdminAccessBrowserTests(AdvancedBrowserCase):
         expect(self.page.get_by_text("System / Advanced / Admin Access")).to_be_visible()
         for legend in ["webConfigurator", "Secure Shell", "Login Protection", "Serial Communications", "Console Options"]:
             expect(self.page.locator("legend, summary", has_text=legend).first).to_be_visible()
-        for label in ["Disable HTTP Strict Transport Security", "Lower syslog level for successful GUI login events", "Disable webConfigurator anti-lockout rule",
+        for label in ["SSL/TLS Certificate", "TCP port", "Disable HTTP Strict Transport Security", "Lower syslog level for successful GUI login events", "Disable webConfigurator anti-lockout rule",
                       "Disable DNS Rebinding Checks", "Display page name first in browser tab", "Allow API key sign-in", "Enable Secure Shell",
                       "Allow Agent Forwarding", "SSH port", "Threshold", "Blocktime", "Detection time", "Serial Terminal", "Serial Speed", "Primary Console", "Console menu"]:
             expect(self.page.get_by_label(label, exact=True)).to_be_visible()
@@ -151,7 +152,10 @@ class AdminAccessBrowserTests(AdvancedBrowserCase):
         expect(self.page.get_by_label("Threshold", exact=True)).to_have_value("30")
         expect(self.page.get_by_label("Blocktime", exact=True)).to_have_value("120")
         expect(self.page.get_by_label("Detection time", exact=True)).to_have_value("1800")
-        expect(self.page.get_by_text("served over HTTPS only, on TCP port 443")).to_be_visible()
+        expect(self.page.get_by_label("TCP port", exact=True)).to_have_value("443")
+        expect(self.page.get_by_label("SSL/TLS Certificate", exact=True)).to_have_value("")
+        self.assertEqual(["Default (self-signed)", "Lab certificate"], options_of(self.page.get_by_label("SSL/TLS Certificate", exact=True)))
+        expect(self.page.get_by_text("The webConfigurator is served over HTTPS only.")).to_be_visible()
         # The dropped options of the pinned page have no control.
         for gone in ["Protocol", "Max Processes", "WebGUI redirect", "Roaming", "Browser HTTP_REFERER enforcement", "OCSP Must-Staple", "WebGUI Login Autocomplete"]:
             expect(self.page.get_by_label(gone, exact=False)).to_have_count(0)
@@ -182,7 +186,7 @@ class AdminAccessBrowserTests(AdvancedBrowserCase):
                          ("enabled", 2222, 60, "57600", "serial"))
         self.assertEqual(body["althostnames"], ["fw.lab.test", "firewall.lab.test"])
         self.assertEqual(body["sshguard_whitelist"], ["192.0.2.0/24"])
-        self.assertEqual(len(body), 20)
+        self.assertEqual(len(body), 22)
         self.assertEqual(self.server.state["values"]["sshport"], 2222)
         expect(self.page.get_by_label("SSH port", exact=True)).to_have_value("2222")
         expect(self.page.get_by_label("Enable Secure Shell", exact=True)).to_be_checked()

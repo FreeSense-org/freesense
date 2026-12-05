@@ -9,6 +9,7 @@ use FreeSense\System\BootEnvironments\BootEnvironmentProperties;
 use FreeSense\System\BootEnvironments\BootEnvironmentService;
 use FreeSense\System\BootEnvironments\BootEnvironmentSettings;
 use FreeSense\System\BootEnvironments\ChrootMounts;
+use FreeSense\System\Misc\ProxySettings;
 use FreeSense\System\Packages\PackageCatalog;
 use RuntimeException;
 
@@ -41,13 +42,13 @@ final readonly class ReleaseUpdate {
 	public static function standard(string $baseUrl = self::BASE_URL, ?Closure $say = null): self {
 		$say ??= static function (string $line): void { fwrite(STDOUT, $line . "\n"); };
 		$verifier = new SignatureVerifier();
-		$fetcher = new CurlReleaseFetcher();
+		$fetcher = new CurlReleaseFetcher(proxy: ProxySettings::standard());
 		$state = new UpdateState();
 		$service = BootEnvironmentService::standard();
 		$properties = BootEnvironmentProperties::standard();
 		$clock = static fn(): int => time();
 		$runner = static function (array $argv): int {
-			$process = proc_open($argv, [0 => ['file', '/dev/null', 'r'], 1 => STDOUT, 2 => STDOUT], $pipes, '/', PackageCatalog::ENVIRONMENT);
+			$process = proc_open($argv, [0 => ['file', '/dev/null', 'r'], 1 => STDOUT, 2 => STDOUT], $pipes, '/', PackageCatalog::environment());
 			if (!is_resource($process)) {
 				throw new RuntimeException('pkg could not be started.');
 			}

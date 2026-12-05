@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace FreeSense\Config;
 
 use FreeSense\Auth\Accounts\ConfigurationReplacement;
+use FreeSense\Config\Backup\BackupFile;
 use FreeSense\Config\Import\ImportedConfiguration;
 
 use Closure;
@@ -54,6 +55,9 @@ final class UsbSettings {
 					if (SettingsBundle::isBundle($content)) {
 						$info = SettingsBundle::describe($content);
 						$head = ['encrypted' => true, 'host' => $info['host'], 'created' => $info['created']];
+					} elseif (BackupFile::isEncrypted($content)) {
+						// A 1.2 encrypted download carries no readable header: the file date stands in for it.
+						$head['encrypted'] = true;
 					}
 				} catch (Throwable) {
 					continue;
@@ -79,11 +83,12 @@ final class UsbSettings {
 		} finally {
 			$this->key->unmount($directory);
 		}
-		if (SettingsBundle::isBundle($content)) {
+		if (BackupFile::isEncrypted($content)) {
 			if ($passphrase === null || $passphrase === '') {
 				throw new InvalidArgumentException('This file is encrypted. Enter its passphrase.');
 			}
-			$content = SettingsBundle::open($content, $passphrase);
+			// A 2.0 settings file or a 1.2 encrypted download (openssl AES-256-CBC): the importer then converts it.
+			$content = BackupFile::open($content, $passphrase);
 		}
 		return self::convert($content);
 	}

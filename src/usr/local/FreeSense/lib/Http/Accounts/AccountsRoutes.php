@@ -20,6 +20,7 @@ final readonly class AccountsRoutes implements FeatureRoutes {
 			'/account/preferences' => ManagementRoute::Shell,
 			'/account/security' => ManagementRoute::Shell,
 			PersonalApiKeysForm::PATH => ManagementRoute::PersonalKeys,
+			OwnSessionForm::PATH => ManagementRoute::OwnSessions,
 			ApiKeyForm::ALL_PAGE => ManagementRoute::Shell,
 			ApiKeyForm::MY_PAGE => ManagementRoute::Shell,
 			ApiKeyForm::ALL_PATH => ManagementRoute::AllKeyInventory,
@@ -69,7 +70,7 @@ final readonly class AccountsRoutes implements FeatureRoutes {
 	/** The grant of each route of this feature, `null` for none: [grant, route, route...]. */
 	public function grants(): array {
 		return [
-			[ApiPermission::OwnApiKeys, ManagementRoute::PersonalKeys, ManagementRoute::MyKeyInventory],
+			[ApiPermission::OwnApiKeys, ManagementRoute::PersonalKeys, ManagementRoute::OwnSessions, ManagementRoute::MyKeyInventory],
 			[ApiPermission::AllApiKeys, ManagementRoute::AllKeyInventory],
 			[ApiPermission::CreateAdminApiKey, ManagementRoute::KeyRecipients],
 			[null, ManagementRoute::KeyInventoryScript, ManagementRoute::IssueKeyScript, ManagementRoute::PersonalKeysScript, ManagementRoute::Profile,
@@ -96,6 +97,7 @@ final readonly class AccountsRoutes implements FeatureRoutes {
 			'bulkRevokeMyApiKeys' => new ApiKeyBulkForm(false, ApiKeyBulkForm::REVOKE),
 			'bulkDeleteMyApiKeys' => new ApiKeyBulkForm(false, ApiKeyBulkForm::DELETE),
 			PersonalApiKeysForm::OPERATION => new PersonalApiKeysForm(),
+			OwnSessionForm::OPERATION => new OwnSessionForm(),
 		];
 		foreach ([...AccountsForm::cases(), ...AuthServerForm::cases(), ...AuthSettingsForm::cases(), ...TwoFactorForm::cases()] as $form) {
 			$commands[$form->value] = $form;

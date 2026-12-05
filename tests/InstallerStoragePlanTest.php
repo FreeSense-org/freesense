@@ -61,7 +61,7 @@ foreach ($cases as $layout => [$names, $word]) {
 	$zfs = StoragePlan::for(new StorageRequest($disk(...$names), 'uefi', 'zfs', $layout, 0, 'tank'));
 	$prepare = lines($zfs->prepare);
 	$devices = implode(' ', array_map(static fn(string $name): string => "/dev/{$name}p2", $names));
-	checkPlan(has($prepare, "zpool create -f -o altroot=/mnt -o autoexpand=on -O compression=lz4 -O atime=off -O mountpoint=none tank $word$devices"), "ZFS $layout pool command.");
+	checkPlan(has($prepare, "zpool create -f -o altroot=/mnt -o autoexpand=on -o ashift=12 -O compression=lz4 -O atime=off -O mountpoint=none tank $word$devices"), "ZFS $layout pool command.");
 	checkPlan(has($prepare, 'zfs create -o mountpoint=/ tank/ROOT/default'), "ZFS $layout boot environment dataset.");
 	checkPlan(has($prepare, 'zpool set bootfs=tank/ROOT/default tank'), "ZFS $layout sets bootfs.");
 	checkPlan(
@@ -104,7 +104,7 @@ checkPlan($mirror->rc['dumpdev'] === 'AUTO' && $mirror->rc['savecore_enable'] ==
 // The installer addresses partitions, not labels, because label nodes appear a moment after gpart add.
 checkPlan(
 	has(lines($mirror->prepare),
-	'zpool create -f -o altroot=/mnt -o autoexpand=on -O compression=lz4 -O atime=off -O mountpoint=none zroot mirror /dev/da0p3 /dev/da1p2'),
+	'zpool create -f -o altroot=/mnt -o autoexpand=on -o ashift=12 -O compression=lz4 -O atime=off -O mountpoint=none zroot mirror /dev/da0p3 /dev/da1p2'),
 	'Swap shifts the first disk ZFS partition number only.');
 checkPlan(has(lines($ufs->prepare), 'mount /dev/da0p3 /mnt') && has(lines($ufs->finalize), 'mount -t msdosfs /dev/da0p1 /tmp/fs-esp0'),
 	'EFI is partition 1 and the UEFI swap partition comes before the root.');

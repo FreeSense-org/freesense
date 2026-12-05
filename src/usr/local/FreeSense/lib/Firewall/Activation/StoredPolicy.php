@@ -269,7 +269,7 @@ final readonly class StoredPolicy {
 			unset($rule['id'], $rule['enabled']);
 			$validated = PolicyRule::fromRecord($rule, $number, $existing === null, $id);
 			if ($enabled && $enabledRules !== null) {
-				$enabledRules[] = $validated;
+				array_push($enabledRules, ...$validated->expand());
 			}
 			$seen[$id] = true;
 			$records[] = ['id' => $id, 'enabled' => $enabled] + $validated->record();

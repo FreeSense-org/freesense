@@ -214,7 +214,7 @@ try {
 	$reader = new MiscSettingsPage($budget);
 	$data = $reader->read($store, $store->document(), MiscSettingsForm::PATH)->packet()['body']['data'];
 	// The gateway monitor reads gw_down_kill_states and dpinger_dont_add_static_routes, so they carry no "saved only" note.
-	miscCheck(isset($data['revision'], $data['deferred']['use_mfs_tmpvar'], $data['deferred']['keep_failover_states']) && !isset($data['deferred']['gw_down_kill_states'])
+	miscCheck(isset($data['revision'], $data['deferred']['keep_failover_states']) && !isset($data['deferred']['use_mfs_tmpvar']) && !isset($data['deferred']['proxyurl']) && !isset($data['deferred']['gw_down_kill_states'])
 		&& !isset($data['deferred']['dpinger_dont_add_static_routes']) && $data['held']['harddiskstandby'] === true
 		&& $data['memory'] === ['ram' => $gib, 'withSwap' => 2 * $gib] && $data['proxyurl'] === 'proxy2.example.net' && !str_contains(json_encode($data), 'new-secret-value')
 		&& !str_contains(json_encode($data), MISC_PASSWORD), 'The reader returns the values and the notes without the password.');

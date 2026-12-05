@@ -145,7 +145,7 @@ final readonly class InterfaceAddresses {
 				$this->run(['/sbin/ifconfig', $device, 'inet', "$address/$prefix", 'up']);
 				$this->defaultRoute($path, $role, $device);
 			} elseif ($row['type'] === 'dhcp') {
-				if ($role === 'wan') {
+				if ($role === 'wan' && DhcpDefaultRoute::owns($doc, $role)) {
 					// dhclient keeps an existing default route: drop the old one so the lease's gateway takes over.
 					($this->command)(['/sbin/route', '-q', '-n', 'delete', '-inet', 'default']);
 				}
@@ -192,6 +192,10 @@ final readonly class InterfaceAddresses {
 		$gateway = trim((string)$path->evaluate('string(/freesense/interfaces/wan/upstream4)'));
 		if (filter_var($gateway, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false || DefaultGatewaySelection::owned($path->document, 4) !== null) {
 			return;
+		}
+		if (trim((string)$path->evaluate('string(/freesense/interfaces/wan/subnet)')) === '32') {
+			// A /32 WAN reaches its non-local gateway over a direct host route.
+			($this->command)(['/sbin/route', '-q', '-n', 'add', '-inet', '-host', $gateway, '-iface', $device]);
 		}
 		if (($this->command)(['/sbin/route', '-q', '-n', 'change', '-inet', 'default', $gateway])->exitCode !== 0) {
 			($this->command)(['/sbin/route', '-q', '-n', 'add', '-inet', 'default', $gateway]);

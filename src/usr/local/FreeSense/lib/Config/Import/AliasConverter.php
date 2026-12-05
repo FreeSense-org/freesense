@@ -6,7 +6,9 @@ namespace FreeSense\Config\Import;
 use DOMElement;
 use FreeSense\Firewall\Aliases\AddressAliases;
 use FreeSense\Firewall\Aliases\AliasCatalog;
+use FreeSense\Firewall\Aliases\AddressRange;
 use FreeSense\Firewall\Aliases\AliasGraph;
+use FreeSense\Firewall\Aliases\AliasNotes;
 use FreeSense\Firewall\Aliases\PortIntervals;
 use FreeSense\Firewall\Aliases\UrlAlias;
 use FreeSense\Firewall\Aliases\UrlAliases;
@@ -33,9 +35,6 @@ final class AliasConverter implements SectionConverter {
 				continue;
 			}
 			$source[$name] = $alias;
-			if (ImportContext::text($alias, 'descr') !== '' || ImportContext::text($alias, 'detail') !== '') {
-				$context->note('Alias descriptions and notes per entry are not stored by 2.0.');
-			}
 		}
 		$converted = $folded = $lists = [];
 		foreach ($source as $name => $alias) {
@@ -43,6 +42,9 @@ final class AliasConverter implements SectionConverter {
 			try {
 				$type = ImportContext::text($alias, 'type');
 				if (isset(UrlAlias::TYPES[$type])) {
+					if (ImportContext::text($alias, 'descr') !== '') {
+						$context->note("The description of the URL alias \"$name\" is not stored by 2.0.");
+					}
 					AliasGraph::requireName($name);
 					if (isset($folded[strtolower($name)])) {
 						throw new InvalidArgumentException('another alias has the same name in a different case');
@@ -60,7 +62,8 @@ final class AliasConverter implements SectionConverter {
 				if (isset($folded[strtolower($name)])) {
 					throw new InvalidArgumentException('another alias has the same name in a different case');
 				}
-				$converted[$name] = [$kind, $this->members($kind, ImportContext::text($alias, 'address'), $source)];
+				[$members, $notes] = $this->members($kind, ImportContext::text($alias, 'address'), ImportContext::text($alias, 'detail'), $source);
+				$converted[$name] = [$kind, $members, ImportContext::plain(ImportContext::text($alias, 'descr'), AliasNotes::MAX_BYTES), $notes];
 				$folded[strtolower($name)] = true;
 			} catch (InvalidArgumentException | InvalidField $error) {
 				$context->unsupported("Alias \"$name\" is not imported: " . rtrim($error->getMessage(), '.') . '.');
@@ -78,11 +81,17 @@ final class AliasConverter implements SectionConverter {
 			return;
 		}
 		$section = $context->targetSection('aliases');
-		foreach ($converted as $name => [$kind, $members]) {
+		foreach ($converted as $name => [$kind, $members, $descr, $notes]) {
 			$entry = $context->element($section, $kind->value);
 			$context->element($entry, 'name', (string)$name);
+			if ($descr !== '') {
+				$context->element($entry, 'descr', $descr);
+			}
 			foreach ($members as $member) {
 				$context->element($entry, 'member', $member);
+			}
+			foreach (AliasNotes::of('', $notes)['details'] ?? [] as $note) {
+				$context->element($entry, 'detail', $note);
 			}
 			$context->aliases[(string)$name] = $kind === AliasCatalog::Addresses ? 'address' : 'port';
 		}
@@ -144,28 +153,39 @@ final class AliasConverter implements SectionConverter {
 		return $list;
 	}
 
-	/** @return list<string> */
-	private function members(AliasCatalog $kind, string $text, array $source): array {
+	/**
+	 * The members of an alias as 2.0 keeps them, with the 1.2 note of each (`detail`, notes separated by `||`, in the order
+	 * of the entries). An address range becomes the networks that cover it, each with the note of the range.
+	 *
+	 * @return array{0: list<string>, 1: list<string>}
+	 */
+	private function members(AliasCatalog $kind, string $text, string $details, array $source): array {
 		$members = [];
-		foreach (preg_split('/\s+/', $text, -1, PREG_SPLIT_NO_EMPTY) as $member) {
+		$notes = $details === '' ? [] : explode('||', $details);
+		foreach (preg_split('/\s+/', $text, -1, PREG_SPLIT_NO_EMPTY) as $index => $member) {
+			$values = [];
 			if (isset($source[$member])) {
-				$value = '@' . $member;
+				$values = ['@' . $member];
 			} elseif ($kind === AliasCatalog::Ports) {
-				$value = PortIntervals::canonicalMember(str_replace('-', ctype_digit(str_replace('-', '', $member)) ? ':' : '-', $member))
-					?? throw new InvalidArgumentException("\"$member\" is not a port, port range or port alias");
+				$values = [PortIntervals::canonicalMember(str_replace('-', ctype_digit(str_replace('-', '', $member)) ? ':' : '-', $member))
+					?? throw new InvalidArgumentException("\"$member\" is not a port, port range or port alias")];
 			} else {
-				$value = self::address($member) ?? AddressAliases::hostname($member)
-					?? throw new InvalidArgumentException("\"$member\" is not an address, network, full host name or alias (address ranges and single-label names are not supported)");
+				$value = self::address($member) ?? AddressAliases::hostname($member);
+				$values = $value !== null ? [$value] : (AddressRange::cidrs($member)
+					?? throw new InvalidArgumentException("\"$member\" is not an address, network, address range, host name or alias"));
 			}
-			$members[$value] = $value;
+			$note = ImportContext::plain(str_replace('|', ' ', $notes[$index] ?? ''), AliasNotes::MAX_BYTES);
+			foreach ($values as $value) {
+				$members[$value] ??= $note;
+			}
+			if (count($members) > AddressAliases::MAX_MEMBERS) {
+				throw new InvalidArgumentException('it has more than ' . AddressAliases::MAX_MEMBERS . ' entries');
+			}
 		}
 		if ($members === []) {
 			throw new InvalidArgumentException('it has no entries');
 		}
-		if (count($members) > AddressAliases::MAX_MEMBERS) {
-			throw new InvalidArgumentException('it has more than ' . AddressAliases::MAX_MEMBERS . ' entries');
-		}
-		return array_values($members);
+		return [array_map(strval(...), array_keys($members)), array_values($members)];
 	}
 
 	/** The canonical address or network; host bits of a network are cleared, as PF does when 1.2 loads it. */

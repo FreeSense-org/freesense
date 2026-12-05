@@ -41,6 +41,16 @@ function ipParts(text, family, withPrefix) {
 	return {bytes, prefix};
 }
 
+/** An inclusive range `first-last` of two plain addresses of one family, the first not above the last. */
+function addressRange(text) {
+	const match = /^([0-9a-fA-F:.]+)\s*-\s*([0-9a-fA-F:.]+)$/.exec(text);
+	if (!match) return false;
+	const [first, last] = [match[1], match[2]].map(address => ipParts(address, address.includes(':') ? 'ipv6' : 'ipv4', false));
+	if (!first || !last || first.bytes.length !== last.bytes.length) return false;
+	const differs = first.bytes.findIndex((byte, index) => byte !== last.bytes[index]);
+	return differs < 0 || first.bytes[differs] < last.bytes[differs];
+}
+
 function networkAligned({bytes, prefix}) {
 	return bytes.every((byte, index) => {
 		const networkBits = Math.max(0, Math.min(8, prefix - index * 8));
@@ -177,7 +187,7 @@ export function validFormat(text, format) {
 	if (format === 'configurationRevision') return typeof text === 'string' && text.length === 20 && /^cfg-[0-9a-f]{16}$/.test(text);
 	if (format === 'stateSearch') return validFormat(text, 'printableLine');
 	if (format === 'diskDevice') return typeof text === 'string' && /^[a-z]{2,8}[0-9]{1,3}$/.test(text);
-	if (format === 'pfTableName') return typeof text === 'string' && /^(?:fs20a_[0-9a-f]{24}|sshguard|virusprot)$/.test(text);
+	if (format === 'pfTableName') return typeof text === 'string' && /^(?:(?:fs20a|fsurl)_[0-9a-f]{24}|sshguard|virusprot|bogons|bogonsv6)$/.test(text);
 	if (format === 'stateRuleNumbers') {
 		const numbers = text.split(',');
 		return numbers.length <= 50 && new Set(numbers).size === numbers.length &&
@@ -283,7 +293,8 @@ export function validFormat(text, format) {
 	}
 	if (format === 'ipHostOrNetwork') return validFormat(text, 'ip') || validFormat(text, 'ipNetwork');
 	if (format === 'aliasMember') return text.startsWith('@') ? validFormat(text.slice(1), 'aliasName')
-		: validFormat(text, 'ip') || validFormat(text, 'ipNetwork') || (text.replace(/\.$/, '').includes('.') && /[a-z]/i.test(text) && validFormat(text, 'hostname'));
+		: validFormat(text, 'ip') || validFormat(text, 'ipNetwork') || addressRange(text)
+			|| (text.replace(/\.$/, '').includes('.') && /[a-z]/i.test(text) && validFormat(text, 'hostname'));
 	if (format === 'ipv6Routed64' || format === 'ipv6RoutedHost') {
 		const cidr = format === 'ipv6Routed64';
 		const ip = ipParts(text, 'ipv6', cidr);
@@ -355,6 +366,13 @@ function onLinkGateway(gateway, local) {
 	const here = ipv4Number(localIp.bytes), there = ipv4Number(peer), size = 2 ** (32 - localIp.prefix);
 	if (here === there || Math.floor(here / size) !== Math.floor(there / size)) return false;
 	return localIp.prefix >= 31 || [here, there].every(ip => ip % size > 0 && ip % size < size - 1);
+}
+
+/** A /32 address has no other host on its subnet: its next hop is any other unicast address (a non-local gateway). */
+function hostedGateway(gateway, local) {
+	if (typeof gateway !== 'string' || typeof local !== 'string') return false;
+	const localIp = ipParts(local, 'ipv4', true), peer = ipv4Bytes(gateway);
+	return Boolean(localIp && peer && localIp.prefix === 32 && unicastV4(localIp.bytes) && unicastV4(peer) && ipv4Number(localIp.bytes) !== ipv4Number(peer));
 }
 
 /** Check relations between already typed fields before serializing either JSON or multipart. */
@@ -490,7 +508,7 @@ export function fieldError(values, checks = []) {
 			}
 			break;
 		case 'ipv4GatewayFor':
-			if (value !== undefined && peer !== undefined && !onLinkGateway(value, peer)) {
+			if (value !== undefined && peer !== undefined && !onLinkGateway(value, peer) && !hostedGateway(value, peer)) {
 				return {field, message: 'Enter a different usable gateway on the local IPv4 subnet.'};
 			}
 			break;

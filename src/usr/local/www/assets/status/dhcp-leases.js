@@ -1,17 +1,20 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 import {diagnosticPage, node, sortableHeaders} from '../shared/diagnostic-filters.js';
-import {asIconButton, badge, emptyState, errorOutput, iconLink, rowActions, toolbar as bar, toolbarFill} from '../shared/ui.js';
+import {asIconButton, badge, emptyState, errorOutput, iconLink, panel, rowActions, toolbar as bar, toolbarFill} from '../shared/ui.js';
 import {registerForm} from '../shared/commands.js';
 import {notify} from '../shared/notify.js';
 import {rowCommand} from '../shared/settings-form.js';
-import {message as translated, formatDateTime} from '../shared/language.js';
+import {message as translated, formatDateTime, formatNumber} from '../shared/language.js';
 
 const stateBadge = state => badge(labels[state] ?? state, {active: 'pass', expired: 'neutral', declined: 'block', reclaimed: 'neutral', released: 'neutral'}[state] ?? 'neutral');
 
+// 1.2 showed an online/offline mark from the ARP cache; unknown (null) is left empty rather than guessed.
+const onlineBadge = online => online === null || online === undefined ? '' : badge(translated(online ? 'Online' : 'Offline'), online ? 'pass' : 'neutral');
+
 const route = '/status/dhcp-leases';
 const time = value => formatDateTime(value);
-const columns = [['interface','Interface'], ['address','IP address'], ['mac','MAC address'], ['hostname','Hostname'], ['reserved','Type'],
-	['state','State'], ['starts','Start'], ['expires','Expires']];
+const columns = [['interface','Interface'], ['address','IP address'], ['mac','MAC address'], ['clientId','Client ID'], ['hostname','Hostname'], ['description','Description'], ['reserved','Type'],
+	['state','State'], ['online','Online'], ['starts','Start'], ['expires','Expires']];
 const collator = new Intl.Collator(undefined, {numeric:true, sensitivity:'base'});
 const labels = {active: 'Active', expired: 'Expired', declined: 'Declined', reclaimed: 'Reclaimed', released: 'Released', unknown: 'Unknown'};
 
@@ -59,8 +62,8 @@ export async function dhcpLeasesPage(content, api, signal, table) {
 		const saveDevice = Boolean(registry.operations?.saveWakeDevice);
 		const hasActions = canMap || Boolean(remove) || Boolean(wake) || saveDevice;
 		const rows = data.leases.map(lease => {
-			const row = [(lease.interface ?? '').toUpperCase(), lease.address, lease.mac ?? '', lease.hostname ?? '', lease.reserved ? 'Reserved' : 'Dynamic',
-				stateBadge(lease.state), time(lease.starts), lease.expires === null ? 'Never' : time(lease.expires)];
+			const row = [(lease.interface ?? '').toUpperCase(), lease.address, lease.mac ?? '', lease.clientId ?? '', lease.hostname ?? '', lease.description ?? '', lease.reserved ? 'Reserved' : 'Dynamic',
+				stateBadge(lease.state), onlineBadge(lease.online), time(lease.starts), lease.expires === null ? 'Never' : time(lease.expires)];
 			const actions = rowActions();
 			if (canMap) {
 				const action = lease.reserved ? 'Edit static mapping' : 'Add static mapping';
@@ -106,7 +109,7 @@ export async function dhcpLeasesPage(content, api, signal, table) {
 				item.append(input);
 				return item;
 			};
-			toolbar.append(label('Search this page by IP, MAC or hostname', search), label('Lease state', state));
+			toolbar.append(label('Search this page by IP, MAC, hostname or description', search), label('Lease state', state));
 			const grid = table([...columns.map(([,title]) => title),...(hasActions ? ['Actions'] : [])], rows);
 			const body = grid.querySelector('tbody');
 			const entries = Array.from(body.rows).map((row, index) => [data.leases[index], row]);
@@ -132,7 +135,7 @@ export async function dhcpLeasesPage(content, api, signal, table) {
 				let visible = 0;
 				entries.forEach(([lease, row]) => {
 					const matches = (stateFilter === 'all' || lease.state === stateFilter)
-						&& [lease.address, lease.mac, lease.hostname].some(value => value?.toLowerCase().includes(needle));
+						&& [lease.address, lease.mac, lease.hostname, lease.description].some(value => value?.toLowerCase().includes(needle));
 					row.hidden = !matches;
 					if (matches) visible++;
 				});
@@ -159,5 +162,37 @@ export async function dhcpLeasesPage(content, api, signal, table) {
 			nav.append(pageLink('Next page', next));
 		}
 		if (nav.childElementCount) results.append(nav);
+		if (data.pools?.length) results.append(poolPanel(data.pools, table));
+		if (data.ha?.length) results.append(haPanel(data.ha, table));
 	});
+}
+
+// The 1.2 Pools view: addresses leased out of each dynamic range, with a meter that turns amber above 75% and red above 90%.
+function poolPanel(pools, table) {
+	const box = panel('Lease utilization', true);
+	box.open = true;
+	const rows = pools.map(pool => {
+		const meter = node('progress');
+		meter.max = Math.max(1, pool.capacity);
+		meter.value = pool.used;
+		meter.setAttribute('aria-label', translated('{used} of {capacity} addresses in use', {used: pool.used, capacity: pool.capacity}));
+		const cell = node('span');
+		cell.append(meter, node('span', ' ' + pool.percent + '%'));
+		cell.dataset.level = pool.percent > 90 ? 'full' : pool.percent > 75 ? 'warn' : 'ok';
+		return [(pool.interface ?? '').toUpperCase(), pool.from, pool.to, formatNumber(pool.used), formatNumber(pool.capacity), cell];
+	});
+	box.append(table(['Interface', 'Pool start', 'Pool end', 'Used', 'Capacity', 'Utilization'].map(title => translated(title)), rows));
+	return box;
+}
+
+// The Kea high availability state: the local node is always online; the remote one is offline when out of touch.
+function haPanel(nodes, table) {
+	const box = panel('High availability', true);
+	box.open = true;
+	const tones = {online: 'pass', degraded: 'warn', offline: 'block'};
+	const titles = {online: 'Online', degraded: 'Interrupted', offline: 'Offline'};
+	const rows = nodes.map(item => [badge(titles[item.status], tones[item.status]), item.name ?? '', item.type, item.role ?? '',
+		item.age === null ? '' : translated('{seconds} s ago', {seconds: formatNumber(item.age)}), item.state ?? '']);
+	box.append(table(['Status', 'Node name', 'Node type', 'Node role', 'Latest heartbeat', 'Node state'].map(title => translated(title)), rows));
+	return box;
 }

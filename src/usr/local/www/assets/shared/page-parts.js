@@ -92,7 +92,7 @@ function currentIndex(items, path) {
 		const target = parts(item.path);
 		if (target.pathname === here.pathname && target.search === here.search && exact === -1) exact = index;
 		else if (target.pathname === here.pathname && target.search === '' && plain === -1) plain = index;
-		else if ((item.related ?? []).includes(here.pathname) && related === -1) related = index;
+		else if ((item.related ?? []).some(entry => entry === here.pathname || entry === here.pathname + here.search) && related === -1) related = index;
 	});
 	return exact !== -1 ? exact : plain !== -1 ? plain : related;
 }

@@ -5,6 +5,7 @@ namespace FreeSense\System\Packages;
 
 use Closure;
 use FreeSense\System\CommandOutput;
+use FreeSense\System\Misc\ProxySettings;
 use RuntimeException;
 
 /**
@@ -16,6 +17,11 @@ final readonly class PackageCatalog {
 	public const string PKG = '/usr/local/sbin/pkg-static';
 	public const int MAX_BYTES = 12582912;
 	public const array ENVIRONMENT = ['PATH' => '/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin', 'LC_ALL' => 'C'];
+
+	/** The environment of one pkg process: the fixed one plus the saved proxy of Advanced > Miscellaneous (libfetch reads HTTP_PROXY). @return array<string,string> */
+	public static function environment(?ProxySettings $proxy = null): array {
+		return self::ENVIRONMENT + (($proxy ?? ProxySettings::standard())?->environment() ?? []);
+	}
 
 	/** @param Closure(list<string>,int,?array<string,string>):CommandOutput $command */
 	public function __construct(private Closure $command, private PackageRepositoryFiles $files, private string $pkg = self::PKG) {}

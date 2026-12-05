@@ -19,6 +19,7 @@ use FreeSense\Firewall\Activation\StoredPolicy;
 use FreeSense\System\LocalAdministrator;
 
 require dirname(__DIR__) . '/FreeSense/autoload.php';
+\FreeSense\Config\ChangeAttribution::beginLocal('cli', trim('freesense-firewall ' . ($argv[1] ?? '')));
 
 $verb = $argv[1] ?? '';
 $counts = ['preview' => 2, 'list' => 2, 'save' => 3, 'preview-saved' => 2, 'check' => 2, 'nat' => 2, 'nat-set' => 4, 'nat-mappings' => 2, 'nat-replace' => 3,

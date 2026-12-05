@@ -131,6 +131,8 @@ final class MonitorAccess {
 		self::one($xp, '/freesense/fleet')->remove();
 		NodeDnsTemplate::release($doc);
 		NodeTimeTemplate::release($doc);
+		NodeSnmpTemplate::release($doc);
+		NodeSyslogTemplate::release($doc);
 		NodeNetworkListener::remove($doc);
 		NodeUsers::release($doc);
 		$enable = self::one($xp, '/freesense/restapi/enable');

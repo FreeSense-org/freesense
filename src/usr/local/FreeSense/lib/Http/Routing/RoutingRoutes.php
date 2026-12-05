@@ -73,7 +73,7 @@ final readonly class RoutingRoutes implements FeatureRoutes {
 
 	/** @return array<string,SystemCommand> */
 	public function commands(): array {
-		$commands = [];
+		$commands = [GatewayStatesForm::OPERATION => new GatewayStatesForm()];
 		foreach ([...DynamicGatewayForm::cases(), ...StaticRoutingForm::cases(), ...GatewayGroupForm::cases()] as $form) {
 			$commands[$form->value] = $form;
 		}

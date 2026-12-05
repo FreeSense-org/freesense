@@ -15,6 +15,7 @@ use FreeSense\System\Admin\AdminAccessConfig;
 use FreeSense\System\Admin\AntiLockoutGuard;
 use FreeSense\System\Admin\ConsoleFacts;
 use FreeSense\System\StepFailure;
+use FreeSense\System\RestApi\RestApiListeners;
 use FreeSense\System\Ssh\SerialConsoleSettings;
 use FreeSense\System\Ssh\SshdSettings;
 use FreeSense\System\Ssh\SshGuardService;
@@ -49,6 +50,8 @@ enum AdminAccessForm: string implements SystemCommand {
 			'webgui-login-messages' => $flag('Lower syslog level for successful GUI login events'),
 			'noantilockout' => $flag('Disable webConfigurator anti-lockout rule'),
 			'nodnsrebindcheck' => $flag('Disable DNS Rebinding Checks'),
+			'webguiport' => ['type' => 'integer', 'required' => false, 'label' => 'TCP port', 'min' => 1, 'max' => 65535],
+			'ssl-certref' => ['type' => 'string', 'required' => false, 'label' => 'SSL/TLS Certificate', 'minBytes' => 0, 'maxBytes' => 13, 'format' => 'printableLine'],
 			'althostnames' => $names('Alternate Hostnames', AdminAccessConfig::MAX_NAMES, 'networkHost', 253),
 			'pagenamefirst' => $flag('Display page name first in browser tab'),
 			'webgui-api-key-sign-in' => $flag('Allow API key sign-in'),
@@ -87,7 +90,7 @@ enum AdminAccessForm: string implements SystemCommand {
 				return AdminAccessConfig::view($document, $primary) + ['steps' => $steps,
 					'browserTitle' => AdminAccessSettings::title($document, $identity->username)];
 			});
-			foreach ($applier->applySaved(...$saved) as $step) {
+			foreach ($applier->applySaved(...$saved, store: $store) as $step) {
 				$result['steps'][] = $step->record();
 			}
 			// The two-factor `Match` blocks depend on the secure shell choices.
@@ -109,6 +112,6 @@ enum AdminAccessForm: string implements SystemCommand {
 
 	public static function page(DOMDocument $document, ?ConsoleFacts $console = null): array {
 		return AdminAccessConfig::view($document, ($console ?? ConsoleFacts::standard())->primary())
-			+ ['loginProtection' => SshGuardService::enforcement()];
+			+ ['loginProtection' => SshGuardService::enforcement(), 'certificates' => (object)RestApiListeners::certificates($document)];
 	}
 }

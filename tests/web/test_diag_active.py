@@ -263,10 +263,11 @@ class ActiveDiagnosticsBrowserTests(unittest.TestCase):
         self.page.get_by_label("API key", exact=True).fill("fixture-key")
         self.page.get_by_role("button", name="Sign in").click()
         self.page.wait_for_timeout(500)
-        # Entries that are not ported yet stay visible (greyed), so the section remains; the held pages go away.
+        # The held pages go away; no greyed stub of an unported page remains (Command Prompt was removed from the menu).
         expect(self.page.locator("#menu-diagnostics-test-port")).to_be_hidden()
         expect(self.page.locator("#menu-diagnostics-states")).to_be_hidden()
-        expect(self.page.locator("#menu-diagnostics-reboot")).to_have_attribute("aria-disabled", "true")
+        expect(self.page.locator("#menu-diagnostics-reboot")).to_be_hidden()
+        expect(self.page.locator("#menu-diagnostics-command-prompt")).to_have_count(0)
 
     def test_page_without_grant_is_refused(self):
         self.server.state.update(testPort=False, resetStates=False)

@@ -6,7 +6,6 @@ namespace FreeSense\Installer;
 
 /* The complete, ordered storage work for one request: partition, format, mount, make bootable, unmount. Pure data. */
 final readonly class StoragePlan {
-	private const string EFI_SIZE = '260m';
 	private const string BOOT_SIZE = '512k';
 
 	/**
@@ -32,40 +31,48 @@ final readonly class StoragePlan {
 			throw new \InvalidArgumentException('The target root must be an absolute path.');
 		}
 		$zfs = $request->filesystem === 'zfs';
-		$uefi = $request->firmware === 'uefi';
+		$uefi = $request->efi();
+		$bios = $request->bios();
+		$ufsMirror = !$zfs && $request->layout === 'mirror';
 		$prepare = [];
 		$finalize = [];
 		$esp = [];
 		$rootPart = [];
+		$swapPart = [];
 		foreach ($request->deviceNames() as $n => $disk) {
 			// Partition devices exist as soon as gpart adds them. Label nodes appear a moment later, so steps use these.
 			$index = 1;
+			$bootIndex = 1;
 			$prepare[] = new InstallStep("Clear any old partition table on $disk", ['gpart', 'destroy', '-F', $disk], true);
 			$prepare[] = new InstallStep("Create a GPT on $disk", ['gpart', 'create', '-s', 'gpt', $disk]);
 			if ($uefi) {
 				$esp[$n] = "/dev/{$disk}p$index";
 				$index++;
-				$prepare[] = new InstallStep("Add the EFI partition on $disk", ['gpart', 'add', '-t', 'efi', '-a', '1m', '-s', self::EFI_SIZE, '-l', "efiboot$n", $disk]);
+				$prepare[] = new InstallStep("Add the EFI partition on $disk", ['gpart', 'add', '-t', 'efi', '-a', '1m', '-s', $request->espMebibytes . 'm', '-l', "efiboot$n", $disk]);
 				$prepare[] = new InstallStep("Format the EFI partition on $disk", ['newfs_msdos', '-F', '32', '-c', '1', '-L', 'EFISYS' . $n, $esp[$n]]);
-			} else {
+			}
+			if ($bios) {
+				$bootIndex = $index;
 				$index++;
 				$prepare[] = new InstallStep("Add the BIOS boot partition on $disk", ['gpart', 'add', '-t', 'freebsd-boot', '-a', '4k', '-s', self::BOOT_SIZE, '-l', "gptboot$n", $disk]);
 			}
-			if ($n === 0 && $request->swapMebibytes > 0) {
+			if ($request->hasSwapOn($n)) {
+				$swapPart[$n] = "/dev/{$disk}p$index";
 				$index++;
-				$prepare[] = new InstallStep('Add the swap partition', ['gpart', 'add', '-t', 'freebsd-swap', '-a', '1m', '-s', $request->swapMebibytes . 'm', '-l', 'swap0', $disk]);
+				$prepare[] = new InstallStep("Add the swap partition on $disk", ['gpart', 'add', '-t', 'freebsd-swap', '-a', '1m', '-s', $request->swapMebibytes . 'm', '-l', "swap$n", $disk]);
 			}
 			$rootPart[$n] = "/dev/{$disk}p$index";
 			if ($zfs) {
 				$prepare[] = new InstallStep("Add the ZFS partition on $disk", ['gpart', 'add', '-t', 'freebsd-zfs', '-a', '1m', '-l', "zfs$n", $disk]);
 				$prepare[] = new InstallStep("Clear old ZFS labels on $disk", ['zpool', 'labelclear', '-f', $rootPart[$n]], true);
 			} else {
-				$prepare[] = new InstallStep("Add the root partition on $disk", ['gpart', 'add', '-t', 'freebsd-ufs', '-a', '1m', '-l', 'rootfs', $disk]);
+				// Mirrored roots need a label per disk: two partitions must not share one GPT label.
+				$prepare[] = new InstallStep("Add the root partition on $disk", ['gpart', 'add', '-t', 'freebsd-ufs', '-a', '1m', '-l', $ufsMirror ? "rootfs$n" : 'rootfs', $disk]);
 			}
-			if (!$uefi) {
+			if ($bios) {
 				// Boot code comes from the installed system, so it is written after the packages are in place.
 				$program = $zfs ? 'gptzfsboot' : 'gptboot';
-				$finalize[] = new InstallStep("Write BIOS boot code to $disk", ['gpart', 'bootcode', '-b', "$root/boot/pmbr", '-p', "$root/boot/$program", '-i', '1', $disk]);
+				$finalize[] = new InstallStep("Write BIOS boot code to $disk", ['gpart', 'bootcode', '-b', "$root/boot/pmbr", '-p', "$root/boot/$program", '-i', (string)$bootIndex, $disk]);
 			}
 		}
 		if ($uefi) {
@@ -79,21 +86,51 @@ final readonly class StoragePlan {
 				$finalize[] = new InstallStep("Unmount the EFI partition of $disk", ['umount', $mount]);
 			}
 		}
-		$recovery = self::recoverySettings($zfs, $request->swapMebibytes > 0);
-		$fstab = $request->swapMebibytes > 0 ? "/dev/gpt/swap0\tnone\tswap\tsw\t0\t0\n" : '';
+		$teardown = [];
+		$loader = [];
+		$fstab = '';
+		if ($request->swapMebibytes > 0) {
+			$suffix = $request->encryptSwap ? '.eli' : '';
+			if ($request->mirrorSwap) {
+				// As the 1.2 installer: every disk carries a swap partition and gmirror joins them under /dev/mirror/swap.
+				$prepare[] = new InstallStep('Mirror the swap partitions', ['gmirror', 'label', '-F', '-h', '-b', 'round-robin', 'swap', ...array_values($swapPart)]);
+				$teardown[] = new InstallStep('Stop the swap mirror', ['gmirror', 'stop', 'swap'], true);
+				$loader['geom_mirror_load'] = 'YES';
+				$fstab .= "/dev/mirror/swap$suffix\tnone\tswap\tsw\t0\t0\n";
+			} else {
+				$fstab .= "/dev/gpt/swap0$suffix\tnone\tswap\tsw\t0\t0\n";
+			}
+			if ($request->encryptSwap) {
+				$loader['geom_eli_load'] = 'YES';
+			}
+		}
 		if ($uefi) {
 			$fstab .= "/dev/gpt/efiboot0\t/boot/efi\tmsdosfs\trw\t2\t2\n";
 		}
+		// A crash dump cannot be written to swap under a one-time key.
+		$recovery = self::recoverySettings($zfs, $request->swapMebibytes > 0 && !$request->encryptSwap);
 		if ($zfs) {
-			[$more, $teardown, $loader] = self::zfs($request, $root, $rootPart);
-			$prepare = [...$prepare, ...$more];
-			return new self($root, $prepare, $finalize, $teardown, $fstab, $loader, ['zfs_enable' => 'YES'] + $recovery, 'zfs:' . $request->pool . '/ROOT/default');
+			[$more, $zfsTeardown, $zfsLoader] = self::zfs($request, $root, $rootPart);
+			return new self($root, [...$prepare, ...$more], $finalize, [...$zfsTeardown, ...$teardown], $fstab, $zfsLoader + $loader,
+				['zfs_enable' => 'YES'] + $recovery, 'zfs:' . $request->pool . '/ROOT/default');
 		}
-		$prepare[] = new InstallStep('Create the root file system', ['newfs', '-j', '-L', 'rootfs', $rootPart[0]]);
+		if ($ufsMirror) {
+			$prepare[] = new InstallStep('Mirror the root partitions', ['gmirror', 'label', '-v', '-h', '-b', 'round-robin', 'rootfs', ...array_values($rootPart)]);
+			$device = '/dev/mirror/rootfs';
+			$teardown = [new InstallStep('Unmount the root file system', ['umount', $root]), new InstallStep('Stop the root mirror', ['gmirror', 'stop', 'rootfs'], true), ...$teardown];
+			$loader['geom_mirror_load'] = 'YES';
+			$spec = "/dev/mirror/rootfs\t/\tufs\trw\t1\t1\n";
+			$rootSpec = 'ufs:/dev/mirror/rootfs';
+		} else {
+			$device = $rootPart[0];
+			$teardown = [new InstallStep('Unmount the root file system', ['umount', $root]), ...$teardown];
+			$spec = "/dev/gpt/rootfs\t/\tufs\trw\t1\t1\n";
+			$rootSpec = 'ufs:/dev/gpt/rootfs';
+		}
+		$prepare[] = new InstallStep('Create the root file system', ['newfs', '-j', '-L', 'rootfs', $device]);
 		$prepare[] = new InstallStep('Create the target directory', ['mkdir', '-p', $root]);
-		$prepare[] = new InstallStep('Mount the root file system', ['mount', $rootPart[0], $root]);
-		return new self($root, $prepare, $finalize, [new InstallStep('Unmount the root file system', ['umount', $root])],
-			"/dev/gpt/rootfs\t/\tufs\trw\t1\t1\n" . $fstab, [], $recovery, 'ufs:/dev/gpt/rootfs');
+		$prepare[] = new InstallStep('Mount the root file system', ['mount', $device, $root]);
+		return new self($root, $prepare, $finalize, $teardown, $spec . $fstab, $loader, $recovery, $rootSpec);
 	}
 
 	/** Installed roots use the stock FreeBSD dumpon, savecore and fsck services. */
@@ -153,12 +190,34 @@ final readonly class StoragePlan {
 	 */
 	private static function zfs(StorageRequest $request, string $root, array $rootPart): array {
 		$pool = $request->pool;
+		$steps = [];
+		$teardown = [];
 		$devices = array_values($rootPart);
-		$topology = $request->layout === 'stripe' ? [] : [$request->layout];
-		$steps = self::zfsLayout($pool, $topology, $devices, $root);
-		$teardown = [new InstallStep('Unmount the pool', ['zfs', 'umount', '-a'], true), new InstallStep('Export the pool', ['zpool', 'export', $pool])];
+		$loader = ['zfs_load' => 'YES'];
+		if ($request->encrypt) {
+			// GELI under every pool member, as the 1.2 installer did: the loader (-g) asks for the passphrase at each boot and
+			// -b attaches the provider for the kernel. The passphrase reaches geli on its standard input, never on a command line.
+			$passphrase = (string)$request->passphrase;
+			$encrypted = [];
+			foreach ($devices as $n => $device) {
+				$steps[] = new InstallStep("Encrypt the ZFS partition $device", ['geli', 'init', '-b', '-g', '-B', 'none', '-e', 'AES-XTS', '-l', '256', '-s', '4096', '-J', '-', $device], false, $passphrase);
+				$steps[] = new InstallStep("Unlock the ZFS partition $device", ['geli', 'attach', '-j', '-', $device], false, $passphrase);
+				$encrypted[$n] = "$device.eli";
+				$teardown[] = new InstallStep("Lock the ZFS partition $device", ['geli', 'detach', "$device.eli"], true);
+			}
+			$devices = $encrypted;
+			$loader['geom_eli_load'] = 'YES';
+		}
+		$members = match ($request->layout) {
+			'stripe' => $devices,
+			'raid10' => array_merge(...array_map(static fn(array $pair): array => ['mirror', ...$pair], array_chunk($devices, 2))),
+			default => [$request->layout, ...$devices],
+		};
+		$steps = [...$steps, ...self::zfsLayout($pool, [], $members, $root, $request->force4k ? ['ashift=12'] : [])];
+		// The pool is exported before its providers are detached.
+		array_unshift($teardown, new InstallStep('Unmount the pool', ['zfs', 'umount', '-a'], true), new InstallStep('Export the pool', ['zpool', 'export', $pool]));
 		// No vfs.root.mountfrom: the loader derives the root from the boot environment it boots (bootfs, or a one-time
 		// `bectl activate -t`). A fixed root in loader.conf mounted ROOT/default whatever environment was chosen.
-		return [$steps, $teardown, ['zfs_load' => 'YES']];
+		return [$steps, $teardown, $loader];
 	}
 }

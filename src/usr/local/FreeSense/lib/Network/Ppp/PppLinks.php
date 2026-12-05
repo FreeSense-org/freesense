@@ -5,6 +5,8 @@ namespace FreeSense\Network\Ppp;
 
 use FreeSense\Network\Interfaces\InterfaceAssignments;
 use FreeSense\Network\Interfaces\InterfaceBinding;
+use FreeSense\Network\VirtualIp\VirtualIp;
+use FreeSense\Network\VirtualIp\VirtualIps;
 use DOMDocument;
 use DOMElement;
 use DOMXPath;
@@ -107,6 +109,7 @@ final readonly class PppLinks {
 			throw new InvalidField('type', 'The link type cannot change while an interface uses this PPP.');
 		}
 		$links = self::links($type, $values['links'] ?? []);
+		self::requireCarpPorts($doc, $links);
 		$username = (string)($values['username'] ?? '');
 		$password = (string)($values['password'] ?? '');
 		$keepPassword = $password === '' && isset($stored['password']);
@@ -263,6 +266,16 @@ final readonly class PppLinks {
 		return $row;
 	}
 
+	/** A `_vip<id>` port names an existing CARP virtual IP. */
+	private static function requireCarpPorts(DOMDocument $doc, array $links): void {
+		foreach ($links as $link) {
+			$id = VirtualIp::parentId($link['port']);
+			if ($id !== null && (array_column(array_filter(VirtualIps::entries($doc), static fn(array $row): bool => ($row['mode'] ?? '') === 'carp'), null, 'id')[$id] ?? null) === null) {
+				throw new InvalidField('links', 'Link interface ' . $link['port'] . ' is not a CARP virtual IP.');
+			}
+		}
+	}
+
 	/** @return list<array<string,string>> */
 	private static function links(string $type, mixed $input): array {
 		if (!is_array($input) || !array_is_list($input) || $input === [] || count($input) > self::MAX_LINKS) {
@@ -275,7 +288,8 @@ final readonly class PppLinks {
 		foreach ($input as $index => $link) {
 			$n = $index + 1;
 			$port = trim((string)($link['port'] ?? ''));
-			$valid = $type === 'ppp' ? preg_match(self::MODEM_PORT, $port) === 1 : InterfaceBinding::validDevice($port);
+			// A PPPoE, PPTP or L2TP link may use a CARP virtual IP as its port (1.2 `_vip<id>`): it runs on the CARP master only.
+			$valid = $type === 'ppp' ? preg_match(self::MODEM_PORT, $port) === 1 : (InterfaceBinding::validDevice($port) || VirtualIp::parentId($port) !== null);
 			if (!$valid || isset($seen[$port])) {
 				throw new InvalidField('links', "Link $n: choose a " . ($type === 'ppp' ? 'modem port.' : 'network port once.'));
 			}

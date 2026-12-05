@@ -100,7 +100,8 @@ final readonly class PfTables {
 	}
 
 	private static function visible(string $table): bool {
-		return FsFilterFingerprint::nativeName($table) || in_array($table, self::RUNTIME_TABLES, true);
+		return FsFilterFingerprint::nativeName($table) || in_array($table, self::RUNTIME_TABLES, true)
+			|| in_array($table, ['bogons', 'bogonsv6'], true) || preg_match('/\Afsurl_[0-9a-f]{24}\z/', $table) === 1;
 	}
 
 	/** pfctl reports counts only on stderr, so each change is confirmed by reading the table back. */

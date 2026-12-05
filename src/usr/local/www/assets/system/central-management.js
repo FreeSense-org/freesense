@@ -398,6 +398,25 @@ export function renderPage({target, detail, api, signal, operations, settingsFor
 				backup.append(helpNote(t('A full administrator can change this permission in Diagnostics > Backup & Restore.')));
 				nodes.push(backup);
 			}
+			if (typeof values.replicaCopies === 'boolean') {
+				const copies = panel(t('Controller copies')), error = errorOutput();
+				row(copies, 'Status', t(values.replicaCopies ? 'Allowed' : 'Not allowed'));
+				copies.append(helpNote(t('The controller can store encrypted copies of its own backups here, so it can be rebuilt if it is lost. The copies are opaque to this firewall.')));
+				const key = values.replicaCopies ? 'replicasDisable' : 'replicasEnable';
+				if (allowed(key)) copies.append(error, navigation(action(values.replicaCopies ? 'Stop controller copies' : 'Allow controller copies', async () => {
+					await call(key, {}); await refresh();
+				}, {confirmation: values.replicaCopies ? '' : 'Allow the controller to store encrypted copies of its own backups on this firewall?', error})));
+				if (values.replicaCopies && detail.archive) {
+					const feedback = errorOutput(), download = button(t('Download recovery archive'), async () => {
+						download.disabled = true;
+						try { await api.download(detail.archive, detail.archive.filename, signal); }
+						catch (failure) { if (!signal.aborted) feedback.textContent = failure.message; }
+						finally { download.disabled = false; }
+					});
+					copies.append(helpNote(t('Use the archive and the recovery key to rebuild a lost controller on Fleet > Recovery.')), feedback, navigation(download));
+				}
+				nodes.push(copies);
+			}
 			if (values.dnsOwner) {
 				const dns = panel(t('Managed DNS')), error = errorOutput();
 				row(dns, 'Template', values.dnsOwner);

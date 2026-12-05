@@ -339,6 +339,26 @@
         "local": "192.0.2.10/32",
         "gateway": "192.0.2.11"
       },
+      "errors": []
+    },
+    {
+      "values": {
+        "mode": "static",
+        "label": "lab",
+        "local": "192.0.2.10/32",
+        "gateway": "192.0.2.10"
+      },
+      "errors": [
+        "gateway"
+      ]
+    },
+    {
+      "values": {
+        "mode": "static",
+        "label": "lab",
+        "local": "192.0.2.10/32",
+        "gateway": "224.0.0.1"
+      },
       "errors": [
         "gateway"
       ]

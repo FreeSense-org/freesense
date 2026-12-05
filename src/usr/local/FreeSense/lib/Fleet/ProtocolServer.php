@@ -25,12 +25,12 @@ final class ProtocolServer {
 			$parts=explode("\r\n\r\n",$request,2);
 			if (count($parts)!==2 || strlen($parts[0])>4096) throw new RuntimeException('Invalid enrollment header.');
 			[$head,$body]=$parts;$lines=explode("\r\n",$head);
-			$callbackRoute = $managed ? '~\A(GET|POST) (/api/v1/packages/fleet-(?:dns|time|heartbeat|backup|users/(?:preview|apply))) HTTP/1\.[01]\z~'
+			$callbackRoute = $managed ? '~\A(GET|POST) (/api/v1/packages/fleet-(?:dns|time|snmp|syslog|vault|heartbeat|backup|users/(?:preview|apply))) HTTP/1\.[01]\z~'
 				: '~\A(GET) (/api/v1/packages/fleet-heartbeat) HTTP/1\.[01]\z~';
 			$route = $callback ? $callbackRoute : '~\A(GET|POST) (/fleet/join/(?:begin|enroll|complete|abort|status/e-[a-f0-9]{20})) HTTP/1\.[01]\z~';
 			if (!preg_match($route,array_shift($lines),
 				$match)) throw new RuntimeException('Unknown enrollment route.');
-			if ($callback && (($match[1] === 'POST' && !in_array($match[2],[NodeCallback::DNS_PATH,NodeCallback::TIME_PATH,NodeCallback::USERS_PREVIEW,NodeCallback::USERS_APPLY],true))
+			if ($callback && (($match[1] === 'POST' && !in_array($match[2],[NodeCallback::DNS_PATH,NodeCallback::TIME_PATH,NodeCallback::SNMP_PATH,NodeCallback::SYSLOG_PATH,NodeCallback::VAULT_PATH,NodeCallback::USERS_PREVIEW,NodeCallback::USERS_APPLY],true))
 				|| ($match[1] === 'GET' && in_array($match[2],[NodeCallback::USERS_PREVIEW,NodeCallback::USERS_APPLY],true)))) throw new RuntimeException('Unexpected Fleet callback method.');
 			$headers=[];
 			foreach ($lines as $line) {
@@ -81,7 +81,7 @@ final class ProtocolServer {
 			$host = '[' . $originOverlay . ']:' . NodeCallback::PORT;
 		}
 		$allow = implode("\n        ", array_map(static fn(string $ip): string => 'allow ' . $ip . ';', $peers));
-		$callbackLocation = $managed ? '~ "^/api/v1/packages/fleet-(heartbeat|dns|time|backup|users/(preview|apply))$"' : '= ' . NodeCallback::PATH;
+		$callbackLocation = $managed ? '~ "^/api/v1/packages/fleet-(heartbeat|dns|time|vault|backup|users/(preview|apply))$"' : '= ' . NodeCallback::PATH;
 		$location = $callback ? $callbackLocation : '~ "^/fleet/join/(begin|enroll|complete|abort|status/e-[a-f0-9]{20})$"';
 		$methods = $callback && !$managed ? 'GET' : 'GET|POST';
 		$socket = $callback ? 'callback.sock' : 'enroll.sock';

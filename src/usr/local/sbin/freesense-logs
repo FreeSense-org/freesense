@@ -1,0 +1,31 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\System\LocalAdministrator;
+use FreeSense\System\Logs\LocalLogFiles;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+$command = $argv[1] ?? '';
+if ($argc !== 2 || !in_array($command, ['boot', 'reconcile', 'rc-flags'], true)) {
+	fwrite(STDERR, "Usage: freesense-logs boot | reconcile | rc-flags\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	$files = new LocalLogFiles();
+	if ($command === 'rc-flags') {
+		echo implode(' ', $files->rcFlags()), "\n";
+		exit(0);
+	}
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	// `boot` regenerates the syslogd and newsyslog includes from the saved configuration before syslogd starts (after an import or
+	// restore they may be stale); `reconcile` does the same on a running system and tells syslogd.
+	$changed = $store->withLockedDocument(static fn(DOMDocument $doc): bool => $command === 'boot' ? $files->write($doc) !== null : $files->apply($doc));
+	echo $changed ? "System log files updated.\n" : "System log files are current.\n";
+} catch (Throwable $failure) {
+	fwrite(STDERR, 'System log reconciliation failed: ' . ($failure instanceof RuntimeException || $failure instanceof DomainException
+		? $failure->getMessage() : 'Check the log settings.') . "\n");
+	exit(1);
+}

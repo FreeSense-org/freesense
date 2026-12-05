@@ -59,6 +59,11 @@ export class ApplianceClient {
 		setTimeout(() => URL.revokeObjectURL(url), 0);
 	}
 
+	async openApi(signal) {
+		const response = await this.#fetch('/api/v1/openapi.json', {signal});
+		return response.blob();
+	}
+
 	async request(path, options) {
 		const response = await this.#fetch(path, options);
 		const json = await response.json().catch(() => null);
@@ -110,7 +115,7 @@ const encoder = new TextEncoder();
 function reject(name, message) { throw new RequestError(422, {message, fields: {[name]: message}}); }
 
 export function protocolHasPorts(protocol) {
-	return ['tcp', 'udp', 'tcp/udp'].includes(protocol);
+	return ['tcp', 'udp', 'tcp/udp', 'sctp'].includes(protocol);
 }
 
 export function disjointBroadcastLinks(links, receive, send) {
@@ -162,7 +167,7 @@ function validateRules(rows, spec, field) {
 				if (name === 'destination' && !validFormat(value, row.family === 'inet6' ? 'ipv6LinkMulticast' : 'ipv4LinkMulticast')) {
 					fail('Enter one link-local multicast group in the selected address family.');
 				}
-			} else if (descriptor.type === 'ipMatch' && value !== 'any' && !/^(self|(network|address):(wan|lan|opt[1-9][0-9]{0,28}))$/.test(value)) {
+			} else if (descriptor.type === 'ipMatch' && value !== 'any' && !/^(self|clients:(pppoe|l2tp)|network:group:[a-f0-9]{32}|(network|address):(wan|lan|opt[1-9][0-9]{0,28}))$/.test(value)) {
 				const family = row.family === 'inet6' ? 'ipv6' : 'ipv4';
 				if (typeof value === 'string' && value.startsWith('@')) {
 					if (!validFormat(value.slice(1), 'aliasName') || !spec.aliasNames?.includes(value.slice(1))) {

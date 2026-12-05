@@ -128,7 +128,7 @@ try {
 	checkAction(str_contains($output, '203.0.113.2:443') && !str_contains($output, '51234'), 'refresh reopens the current log');
 } finally {
 	unlink($log);
-	foreach (['config.xml', 'config.lock', 'config-history.json'] as $name) {
+	foreach (['config.xml', 'config.lock', 'config-history.json', 'config-revision.json'] as $name) {
 		if (file_exists("$dir/$name")) {
 			unlink("$dir/$name");
 		}

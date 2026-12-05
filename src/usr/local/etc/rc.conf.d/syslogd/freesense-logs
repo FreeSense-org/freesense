@@ -1,0 +1,8 @@
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# The log message format of System > Logs > Settings is a syslogd command line option.
+if _fs_log_flags=$(/usr/local/sbin/freesense-logs rc-flags 2>/dev/null); then
+	if [ -n "$_fs_log_flags" ]; then
+		syslogd_flags="${syslogd_flags} ${_fs_log_flags}"
+	fi
+fi
+unset _fs_log_flags

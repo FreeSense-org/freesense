@@ -37,6 +37,8 @@ const ICONS = Object.freeze({
 	copy: 'fa-regular fa-copy',
 	close: 'fa-solid fa-xmark',
 	check: 'fa-solid fa-check',
+	block: 'fa-solid fa-ban',
+	pass: 'fa-solid fa-circle-check',
 	warning: 'fa-solid fa-triangle-exclamation',
 	info: 'fa-solid fa-circle-info',
 	error: 'fa-solid fa-circle-xmark',

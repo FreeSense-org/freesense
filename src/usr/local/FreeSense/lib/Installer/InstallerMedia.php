@@ -73,7 +73,8 @@ final class InstallerMedia {
 			'freesense_snmp_enable' => 'NO', 'freesense_upnp_enable' => 'NO', 'freesense_captiveportal_enable' => 'NO',
 			'freesense_openvpn_enable' => 'NO', 'freesense_ra_enable' => 'NO', 'freesense_resolver_enable' => 'NO',
 			'freesense_dns_forwarder_enable' => 'NO', 'freesense_fleet_prepare_enable' => 'NO',
-			'freesense_sshguard_enable' => 'NO', 'pf_enable' => 'NO', 'scponlyc_enable' => 'NO'];
+			'freesense_sshguard_enable' => 'NO', 'freesense_bootup_notice_enable' => 'NO', 'freesense_logs_enable' => 'NO',
+			'freesense_ramdisk_enable' => 'NO', 'pf_enable' => 'NO', 'scponlyc_enable' => 'NO'];
 		$assign = static fn(array $values): string => implode('', array_map(static fn(string $k, string $v): string => "$k=\"$v\"
 ",
 			array_keys($values), $values));

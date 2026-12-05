@@ -77,6 +77,7 @@ enum StaticRoutingForm: string implements SystemCommand {
 				'address' => ['type'=>'string', 'required'=>true, 'format'=>'routingGatewayHost', 'maxBytes'=>45, 'label'=>'Gateway'],
 				'ipprotocol' => ['type'=>'enum','required'=>false,'choices'=>['inet','inet6'],'label'=>'Address family'],
 				'weight' => ['type'=>'integer','required'=>false,'min'=>1,'max'=>\FreeSense\Network\Routing\RouteGateway::MAX_WEIGHT,'label'=>'Weight'],
+				'nonlocal' => ['type'=>'boolean','required'=>false,'label'=>'Use non-local gateway'],
 				'description' => $description,
 			] + GatewayMonitorSettings::schema();
 		} elseif ($this === self::SaveDefaultGateways) {
@@ -158,19 +159,21 @@ enum StaticRoutingForm: string implements SystemCommand {
 				});
 			}
 			if ($this === self::SaveDefaultGateways) {
-				$saved = $store->editDocument(function (DOMDocument $doc) use ($values, $authorize): array {
+				return $store->editDocument(function (DOMDocument $doc) use ($values, $authorize): array {
 					$authorize($doc);
 					$revision = $values['revision'];
 					unset($values['id'], $values['revision']);
-					return StaticRouting::saveDefaults($doc, $revision, $values);
+					$automatic = DefaultGatewaySelection::read($doc)['defaultgw4'] === '';
+					$saved = StaticRouting::saveDefaults($doc, $revision, $values);
+					return [$saved, $automatic !== (DefaultGatewaySelection::read($doc)['defaultgw4'] === '')];
+				}, static function (DOMDocument $doc, array $result) use ($store): array {
+					[$saved, $changedOwner] = $result;
+					if (PHP_OS !== 'FreeBSD') return $saved;
+					// Change the DHCP client's script under the same lock, before handing the route to the selected gateway.
+					if ($changedOwner) (new \FreeSense\Network\Interfaces\Dhcp4ClientControl())->followDefaultGateway($doc);
+					\FreeSense\Network\Dhcp6\Dhcp6Service::followDefaultGateway($doc);
+					return $saved + ['defaultRoute' => (new DefaultGatewayRoute($store))->reconcile($doc, time())];
 				});
-				// The selection names confirmed gateways and approved groups only, so the default route follows it at once. The DHCPv6
-				// client and the 6rd/6to4 tunnels learn first whether they still own the IPv6 default (1.2: only the default gateway routes).
-				return PHP_OS !== 'FreeBSD' ? $saved
-					: $saved + ['defaultRoute'=>$store->withLockedDocument(function (DOMDocument $doc) use ($store): array {
-						\FreeSense\Network\Dhcp6\Dhcp6Service::followDefaultGateway($doc);
-						return (new DefaultGatewayRoute($store))->reconcile($doc, time());
-					})];
 			}
 			return $store->editDocument(function (DOMDocument $doc) use ($values, $authorize): array {
 				$authorize($doc);

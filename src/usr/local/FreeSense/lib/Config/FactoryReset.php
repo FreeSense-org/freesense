@@ -95,8 +95,11 @@ final readonly class FactoryReset {
 	}
 
 	/** Replace the configuration; the next start builds the firewall from it, never from the earlier policy. @return list<string> warnings */
-	public function apply(string $xml): array {
-		return ($this->replacement ?? ConfigurationReplacement::standard($this->store))->replace(static fn(): string => $xml,
+	public function apply(string $xml, ?callable $authorize = null): array {
+		return ($this->replacement ?? ConfigurationReplacement::standard($this->store))->replace(static function (string $current) use ($xml, $authorize): string {
+			if ($authorize !== null) $authorize(ConfigurationDocument::parse($current));
+			return $xml;
+		},
 			function (): void {
 				ImportedConfiguration::requestRebuild($this->store->directory);
 				// A reset appliance is unconfigured again, and nothing of an earlier address change is left to undo.

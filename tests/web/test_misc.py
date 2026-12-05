@@ -12,9 +12,7 @@ PAGE = "/system/advanced/miscellaneous"
 API = "/api/v1" + PAGE
 SECRET = "fixture-proxy-secret-7Hq"
 DEFERRED = {
-    "proxyurl": "Saved. Updates, packages and alias URL tables use the proxy once those services read this setting.",
     "keep_failover_states": "Saved. Gateway monitoring reads it when the gateway monitor service is added.",
-    "use_mfs_tmpvar": "Saved. The boot scripts do not create the RAM disks from this setting yet.",
 }
 
 
@@ -85,7 +83,6 @@ class MiscBrowserTests(AdvancedBrowserCase):
         for label in ["Hard disk standby time", "PHP memory limit", "Cryptographic Hardware"]:
             self.assertEqual(self.page.get_by_label(label).count(), 0)
         expect(self.page.get_by_text("No proxy password is saved.")).to_be_visible()
-        expect(self.page.get_by_text(DEFERRED["proxyurl"])).to_be_visible()
         expect(self.page.get_by_text(DEFERRED["keep_failover_states"])).to_be_visible()
         expect(self.page.get_by_text("Free memory: 1024 MiB; with swap: 2048 MiB.")).to_be_visible()
         self.shot("form")

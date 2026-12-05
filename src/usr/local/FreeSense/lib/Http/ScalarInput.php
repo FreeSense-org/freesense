@@ -36,8 +36,8 @@ final class ScalarInput {
 			case 'record':
 				$members = $field['fields'] ?? [];
 				$members = $members instanceof stdClass ? get_object_vars($members) : $members;
-				if (!is_array($members) || !$members || count($members) > 16) {
-					throw new InvalidArgumentException('A record requires 1 to 16 named scalar fields.');
+				if (!is_array($members) || !$members || count($members) > 32) {
+					throw new InvalidArgumentException('A record requires 1 to 32 named scalar fields.');
 				}
 				foreach ($members as $key => $member) {
 					$member = $member instanceof stdClass ? get_object_vars($member) : $member;

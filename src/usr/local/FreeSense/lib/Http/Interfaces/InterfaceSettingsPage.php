@@ -11,10 +11,12 @@ use FreeSense\Config\ConfigurationStore;
 use FreeSense\Network\Interfaces\InterfaceAssignments;
 use FreeSense\Network\Interfaces\InterfaceSettings;
 use FreeSense\Network\Diagnostics\SnapshotCollector;
+use FreeSense\Network\Wireless\WirelessInterfaceView;
+use FreeSense\Network\Wireless\WirelessSettings;
 
 /* Read operations of the interface pages: the list of interfaces at the page path, one interface with ?if=<role>. */
 final readonly class InterfaceSettingsPage implements PageReader {
-	public function __construct(private SnapshotCollector $collector = new SnapshotCollector()) {}
+	public function __construct(private SnapshotCollector $collector = new SnapshotCollector(), private ?WirelessInterfaceView $wireless = null) {}
 
 	public function read(ConfigurationStore $store, DOMDocument $document, string $path, array $query = []): ManagementResponse {
 		$devices = $this->collector->collect()->devices;
@@ -24,7 +26,10 @@ final readonly class InterfaceSettingsPage implements PageReader {
 		}
 		if ($path === InterfaceSettingsForm::PATH && preg_match('~\A' . InterfaceSettingsForm::ID_PATTERN . '\z~', $query['if']) === 1) {
 			try {
-				return new ManagementResponse(200, ['data' => (new InterfaceSettings())->read($document, $query['if'], $devices)]);
+				$state = (new InterfaceSettings())->read($document, $query['if'], $devices);
+				$interface = $document->getElementsByTagName('interfaces')->item(0)?->getElementsByTagName($query['if'])->item(0);
+				$wireless = $interface instanceof \DOMElement ? ($this->wireless ?? new WirelessInterfaceView())->read($document, $interface, WirelessSettings::deviceOf($interface)) : null;
+				return new ManagementResponse(200, ['data' => $state + ($wireless === null ? [] : ['wireless' => $wireless])]);
 			} catch (DomainException) {
 				return ManagementResponse::error(404, 'not_found', 'No such interface.');
 			}

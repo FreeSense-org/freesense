@@ -40,6 +40,28 @@ final readonly class IpDefaultRoute {
 	}
 
 	/**
+	 * A gateway outside the interface subnet (1.2 "Use non-local gateway", /32 and /31 hosting WANs): add the direct host route
+	 * that makes it reachable on the device, unless the kernel already reaches it there. The caller then routes through it.
+	 */
+	public function addHostRoute(string $gateway, string $device, ?int $fib = null): void {
+		try {
+			$this->requireOnLink($gateway, $device, $fib);
+			return;
+		} catch (RuntimeException) {
+			// Not reachable yet: add the route below.
+		}
+		$host = explode('%', $gateway, 2)[0];
+		$arguments = ['/sbin/route', '-n', 'add', $this->family === 4 ? '-inet' : '-inet6', '-host', $host, '-iface', $device];
+		if ($fib !== null) {
+			array_push($arguments, '-fib', (string)$fib);
+		}
+		if (($this->command)($arguments)->exitCode !== 0) {
+			throw new RuntimeException('The route to the non-local gateway could not be added.');
+		}
+		$this->requireOnLink($gateway, $device, $fib);
+	}
+
+	/**
 	 * Point the default route at a directly connected gateway (a link-local one carries its %zone): `route add` when there is
 	 * no default route, `route change` otherwise. Returns whether FreeBSD accepted the command; the caller reads the table back.
 	 */

@@ -21,7 +21,7 @@ use InvalidArgumentException;
 
 /** Own the ordered port_forwards section and resolve its saved LAN and WAN independently of live PF. */
 final class PortForwards {
-	public const int MAX_FORWARDS = 1024;
+	public const int MAX_FORWARDS = 4096;
 	private const array DYNAMIC4 = ['dhcp', 'pppoe', 'pptp', 'l2tp', 'ppp'];
 
 	private static function section(DOMDocument $doc): ?DOMElement {

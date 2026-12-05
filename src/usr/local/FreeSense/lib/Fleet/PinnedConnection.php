@@ -100,7 +100,7 @@ final readonly class PinnedConnection {
 		#[\SensitiveParameter] ?array $body,bool $overlay = true,?Closure $exchange = null): array {
 		$routes = $this->fallback !== null && $overlay ? [$this,$this->fallback] : [$this];
 		if ($this->method === 'wireguard' && !$overlay) throw new RuntimeException('The Fleet overlay is unavailable.');
-		$read = ($method === 'GET' && $body === null && in_array($path,[NodeCallback::PATH,NodeCallback::DNS_PATH,NodeCallback::TIME_PATH,NodeCallback::BACKUP_PATH],true))
+		$read = ($method === 'GET' && $body === null && in_array($path,[NodeCallback::PATH,NodeCallback::DNS_PATH,NodeCallback::TIME_PATH,NodeCallback::SNMP_PATH,NodeCallback::SYSLOG_PATH,NodeCallback::BACKUP_PATH,NodeCallback::VAULT_PATH],true))
 			|| ($method === 'POST' && $path === NodeCallback::USERS_PREVIEW);
 		$send = $exchange ?? static fn(self $route,string $verb,string $endpoint,#[\SensitiveParameter] ?array $payload): array => $route->request($verb,$endpoint,$bearer,$payload);
 		foreach ($routes as $index=>$route) {

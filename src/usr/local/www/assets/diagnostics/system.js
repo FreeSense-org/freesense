@@ -347,7 +347,7 @@ export async function tablesPage(content, api, signal, facts) {
 	if (signal.aborted) return;
 	const descriptor = registry.reads?.tables;
 	if (!descriptor) throw new Error('The firewall tables are unavailable.');
-	const changes = {remove: registry.operations?.removeTableEntry, empty: registry.operations?.emptyTable};
+	const changes = {remove: registry.operations?.removeTableEntry, empty: registry.operations?.emptyTable, refresh: registry.operations?.refreshTable};
 	const initial = new URLSearchParams(location.search);
 	const summary = node('div'), status = node('p'), results = node('section');
 	status.setAttribute('role', 'status');
@@ -421,6 +421,23 @@ export async function tablesPage(content, api, signal, facts) {
 		}
 		const changeable = !table.constant;
 		if (!changeable) results.append(node('p', 'This table belongs to the confirmed firewall policy, so it is read-only.', 'quiet'));
+		// The pinned "Update now" of the bogon and URL tables: download the list again and load it.
+		if (table.refresh && changes.refresh) {
+			const update = node('form', undefined, 'system-actions');
+			update.setAttribute('aria-label', translated('Update table'));
+			const name = node('input');
+			name.type = 'hidden'; name.name = 'table'; name.value = table.name;
+			const button = node('button', 'Update now', 'secondary');
+			button.type = 'submit'; button.disabled = true;
+			const failure = errorOutput();
+			style(failure, 'error');
+			update.append(name, button, failure);
+			registerForm(update, {descriptor: changes.refresh, signal, async execute(values) {
+				const receipt = await api.request(changes.refresh.path, {method: changes.refresh.method, command: 'refreshTable', body: values, signal});
+				if (!signal.aborted) { await load(query, false); status.textContent = translated(receipt.message); }
+			}});
+			results.append(update);
+		}
 		if (changeable && changes.empty && table.total > 0) {
 			const wipe = node('form', undefined, 'system-actions');
 			wipe.setAttribute('aria-label', translated('Empty table'));

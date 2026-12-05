@@ -10,6 +10,8 @@ use FreeSense\Http\OpenVpn\OpenVpnPage;
 use FreeSense\Http\OpenVpn\OpenVpnServerForm;
 use FreeSense\Http\OpenVpn\OpenVpnStatusForm;
 use FreeSense\Http\OpenVpn\OpenVpnStatusPage;
+use FreeSense\Http\OpenVpn\OpenVpnWizardForm;
+use FreeSense\Http\OpenVpn\OpenVpnWizardPage;
 use FreeSense\Http\PageDefinition;
 
 /* The pages of capability D5 (OpenVPN): the three VPN > OpenVPN tabs and Status > OpenVPN, kept in one registry. */
@@ -23,6 +25,8 @@ final class OpenVpnPages {
 				'/assets/vpn/openvpn-clients.js', OpenVpnClientForm::class, OpenVpnPage::class, tabGroup: 'vpn-openvpn'),
 			new PageDefinition('vpn-openvpn-csc', OpenVpnOverrideForm::PAGE, 'Client Specific Overrides', 'VPN', 'OpenVPN', ApiPermission::OpenVpnOverrides, null,
 				'/assets/vpn/openvpn-csc.js', OpenVpnOverrideForm::class, OpenVpnPage::class, tabGroup: 'vpn-openvpn'),
+			new PageDefinition('vpn-openvpn-wizard', OpenVpnWizardForm::PAGE, 'Wizards', 'VPN', 'OpenVPN', ApiPermission::OpenVpnWizard, null,
+				'/assets/vpn/openvpn-wizard.js', OpenVpnWizardForm::class, OpenVpnWizardPage::class, tabGroup: 'vpn-openvpn'),
 			new PageDefinition('status-openvpn', OpenVpnStatusForm::PAGE, 'OpenVPN', 'Status', null, ApiPermission::OpenVpnStatus, null,
 				'/assets/status/openvpn.js', OpenVpnStatusForm::class, OpenVpnStatusPage::class),
 		];

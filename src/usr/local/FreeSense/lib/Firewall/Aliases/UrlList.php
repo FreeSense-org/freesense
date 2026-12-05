@@ -34,7 +34,7 @@ final class UrlList {
 			} else {
 				$literal = AddressAliases::canonicalLiteral($word);
 				$values = $literal === null ? [] : [$literal];
-				if ($values === [] && $resolve !== null && $names < self::MAX_HOSTNAMES && ($host = AddressAliases::hostname($word)) !== null) {
+				if ($values === [] && $resolve !== null && $names < self::MAX_HOSTNAMES && ($host = AddressAliases::hostname($word, false)) !== null) {
 					++$names;
 					$values = array_map(AddressAliases::canonicalLiteral(...), $resolve($host));
 				}

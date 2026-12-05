@@ -12,7 +12,7 @@ final class UnsupportedSettings {
 		'sshdata' => 'The Secure Shell host keys (clients will see a new host key)', 'rrddata' => 'Graph history', 'ezshaper' => 'Shaper wizard answers'];
 
 	private const array NAMES = ['vlans' => 'VLAN', 'qinqs' => 'QinQ VLAN', 'bridges' => 'Bridge', 'laggs' => 'Link aggregation',
-		'gifs' => 'GIF tunnel', 'gres' => 'GRE tunnel', 'vxlans' => 'VXLAN tunnel', 'wireless' => 'Wireless interface',
+		'gifs' => 'GIF tunnel', 'gres' => 'GRE tunnel', 'vxlans' => 'VXLAN tunnel',
 		'virtualip' => 'Virtual IP',
 		'proxyarp' => 'Proxy ARP', 'load_balancer' => 'Load balancer', 'pptpd' => 'PPTP server',
 		'wireguard' => 'WireGuard', 'diag' => 'IPv6 NAT diagnostics option'];

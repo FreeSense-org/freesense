@@ -14,6 +14,13 @@ final class LocalAddressLookup {
 			throw new \InvalidArgumentException('Invalid local resolver request.');
 		}
 		if ($names === []) return [];
+		// A name with one label is asked for with the search domain, as the 1.2 resolver library did; the answer keeps the typed name.
+		$domain = SearchDomain::system();
+		$asked = array_combine($names, array_map(static fn(string $name): string => SearchDomain::qualify($name, $domain), $names));
+		if ($asked !== array_combine($names, $names)) {
+			$found = self::query(array_values(array_unique($asked)));
+			return array_map(static fn(string $name): array => $found[$asked[$name]], array_combine($names, $names));
+		}
 		$result = array_fill_keys($names, [4=>null, 6=>null]);
 		$directory = getenv('FREESENSE_RESOLVER_DIR') ?: '/var/run/freesense-resolver';
 		if (!is_dir($directory)) return $result;

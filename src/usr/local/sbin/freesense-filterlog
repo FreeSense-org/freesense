@@ -7,6 +7,7 @@ use FreeSense\Firewall\FilterLog\FilterLogRotation;
 use FreeSense\Firewall\FilterLog\FilterLogService;
 use FreeSense\System\CommandOutput;
 use FreeSense\System\LocalAdministrator;
+use FreeSense\System\Logs\LogPolicy;
 
 require dirname(__DIR__) . '/FreeSense/autoload.php';
 if ($argc !== 2 || !in_array($argv[1], ['start', 'stop', 'status', 'rotate'], true)) {
@@ -17,7 +18,11 @@ try {
 	LocalAdministrator::requireFreeBsd();
 	if ($argv[1] === 'start' || $argv[1] === 'rotate') {
 		$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
-		$store->withLockedDocument(FilterLogRotation::synchronize(...));
+		$ignoreIpOptions = false;
+		$store->withLockedDocument(static function (DOMDocument $doc) use (&$ignoreIpOptions): void {
+			FilterLogRotation::synchronize($doc);
+			$ignoreIpOptions = !LogPolicy::draft($doc)['logipoptions'];
+		});
 	}
 	if ($argv[1] === 'rotate') {
 		$result = CommandOutput::read(['/usr/sbin/newsyslog','/var/log/filter.log'],4096);
@@ -31,7 +36,7 @@ try {
 			exit(1);
 		}
 	}
-	$service = new FilterLogService();
+	$service = new FilterLogService(ignoreIpOptions: $ignoreIpOptions ?? false);
 	if ($argv[1] === 'start') {
 		$service->start();
 		echo "Firewall log collector ready.\n";

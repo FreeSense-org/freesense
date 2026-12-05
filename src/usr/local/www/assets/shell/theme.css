@@ -731,3 +731,20 @@ form > [data-form-panel] ~ [data-form-panel] { margin-top: 0; }
 /* Help or a note after a switch row sits under its label (the column after the switch), not in the control column. */
 [data-form-panel] > :is([data-switch] + :is(.form-text, [data-note]), [data-switch] + :is(.form-text, [data-note]) + :is(.form-text, [data-note]),
 	[data-switch] + :is(.form-text, [data-note]) + :is(.form-text, [data-note]) + :is(.form-text, [data-note])) { padding-inline-start: calc(var(--fs-panel-inset) + var(--fs-switch-col) + var(--fs-space-3)); }
+
+/* Utilisation meter of a DHCP pool (status/dhcp-leases.js): amber above 75%, red above 90%. */
+[data-level] > progress { width: 8rem; height: .5rem; vertical-align: middle; accent-color: var(--fs-pass); }
+[data-level="warn"] > progress { accent-color: var(--fs-warn); }
+[data-level="full"] > progress { accent-color: var(--fs-block); }
+
+/* Live host traffic graph (status/traffic-graph.js): download and upload in the first two chart series colours. */
+[data-traffic-graph] { width: 100%; max-width: 40rem; height: auto; margin-block: var(--fs-space-3); }
+[data-traffic-graph] [data-series="in"] { stroke: var(--fs-series-1); }
+[data-traffic-graph] [data-series="out"] { stroke: var(--fs-series-2); }
+
+/* Live CPU load graph (status/cpu-load.js): usage of the last two minutes in the first chart series colour. */
+[data-cpu-graph] { width: 100%; max-width: 48rem; height: auto; margin-block: var(--fs-space-3); overflow: visible; }
+[data-cpu-graph] [data-grid] { stroke: var(--line); stroke-width: 1; shape-rendering: crispEdges; }
+[data-cpu-graph] [data-tick] { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+[data-cpu-graph] [data-line] { stroke: var(--fs-series-1); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+[data-cpu-graph] [data-area] { fill: var(--fs-series-1); fill-opacity: .14; stroke: none; }

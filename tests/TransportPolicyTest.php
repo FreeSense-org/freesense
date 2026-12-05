@@ -74,12 +74,12 @@ try {
 	checkTransport(transportCli($dir, ['preview'], [$base + ['protocol' => 'any']]) === (new PolicyPreview())->render([$base], 'em0'),
 		'Explicit unrestricted protocol changed the candidate.');
 	foreach ([
-		[['protocol' => 'sctp'], 'protocol'], [['protocol' => null], 'protocol'], [['source_port' => 80], 'requires TCP or UDP'],
+		[['protocol' => 'dccp'], 'protocol'], [['protocol' => null], 'protocol'], [['source_port' => 80], 'requires TCP, UDP or SCTP'],
 		[['protocol' => 'udp', 'source_port_end' => 1], 'source_port'], [['protocol' => 'tcp', 'destination_port' => 0], 'destination_port'],
 		[['protocol' => 'tcp', 'destination_port' => 65536], 'destination_port'], [['protocol' => 'tcp', 'source_port' => '53'], 'source_port'],
 		[['protocol' => 'tcp', 'source_port' => true], 'source_port'], [['protocol' => 'tcp', 'source_port' => 7, 'source_port_end' => 4], 'source_port_end'],
 		[['protocol' => 'udp', 'destination_port' => 10, 'destination_port_end' => null], 'destination_port_end'],
-		[['protocol' => 'icmp', 'source_port' => 1], 'requires TCP or UDP'],
+		[['protocol' => 'icmp', 'source_port' => 1], 'requires TCP, UDP or SCTP'],
 		[['protocol' => 'tcp', 'icmp_types' => [8]], 'icmp_types'], [['protocol' => 'icmp', 'icmp_types' => []], 'icmp_types'],
 		[['protocol' => 'icmp', 'icmp_types' => [8, 8]], 'icmp_types'], [['protocol' => 'icmp', 'icmp_types' => [256]], 'icmp_types'],
 		[['protocol' => 'icmp', 'icmp_types' => [-1]], 'icmp_types'], [['protocol' => 'icmp', 'icmp_types' => ['8']], 'icmp_types'],

@@ -7,8 +7,10 @@ use Closure;
 use DOMDocument;
 use DOMXPath;
 use FreeSense\Auth\Accounts\PasswordHasher;
+use FreeSense\Auth\Servers\AuthServer;
 use FreeSense\Auth\Servers\AuthServers;
 use FreeSense\Auth\Servers\ExternalAuthenticator;
+use FreeSense\Auth\Servers\RadiusChallenges;
 use FreeSense\Auth\Servers\WebGuiAuthSettings;
 use FreeSense\Auth\TwoFactor\TwoFactor;
 use FreeSense\Auth\TwoFactor\TwoFactorAccounts;
@@ -22,9 +24,10 @@ use InvalidArgumentException;
  * a fixed dummy hash. The password is never logged, stored or returned. Failures are throttled per client address.
  *
  * When User Manager > Settings selects an LDAP or RADIUS server, that server is asked first and the Local Database is the fallback,
- * as in the pinned sign-in. A server's answer only counts for a name that has an enabled local account (a session belongs to a local
- * user), and never for a privileged local account: those sign in with their local password. The groups the server reports are
- * kept on the session so the matching remote groups grant their privileges.
+ * as in the pinned sign-in. For a name with a local account the server's answer counts only for an enabled, unprivileged account
+ * (privileged local accounts sign in with their local password). A name without any local account signs in as a directory-only
+ * user when the server accepts it and at least one reported group is a remote group with privileges; its session carries those
+ * groups and no local grant. The groups the server reports are kept on the session so the matching remote groups grant their privileges.
  *
  * Two-factor authentication applies to the local account whichever side verified the password: an enrolled user also sends
  * the code, and a user who must enrol does it here, before any session exists (the first answer carries the secret, the
@@ -42,7 +45,7 @@ final readonly class PasswordSignIn {
 	/** @param ?Closure(string):void $log receives one log line that never names a user or a password */
 	public function __construct(private ConfigurationStore $store, private PasswordHasher $hasher, private LoginThrottle $throttle,
 		private SessionKeys $sessions, private ?Closure $log = null, private ?ExternalAuthenticator $external = null,
-		private ?AuthServers $servers = null, ?TwoFactor $factors = null, private ?Closure $shell = null) {
+		private ?AuthServers $servers = null, ?TwoFactor $factors = null, private ?Closure $shell = null, private ?RadiusChallenges $challenges = null) {
 		$this->factors = $factors ?? new TwoFactor($store->directory);
 	}
 
@@ -54,30 +57,38 @@ final readonly class PasswordSignIn {
 	public function login(string $username, string $password, string $client, int $now, string $code = ''): array {
 		if ($this->throttle->blockedFor($client, $now) > 0) throw SignInRefused::blocked();
 		$document = $this->store->document();
-		[$verified, $hash, $groups] = $this->password($document, $username, $password, $now);
+		// A code that answers a RADIUS Access-Challenge for this client and user is that answer, not a two-factor code.
+		$server = $this->selectedServer($document);
+		$state = $code !== '' && $server?->type() === 'radius' ? $this->challenges?->take($client, $username, $server, $now) : null;
+		[$verified, $hash, $groups, $external] = $this->password($document, $username, $state === null ? $password : $code, $now, $client, $state);
+		if ($state !== null) $code = '';
 		$viaServer = $groups !== null;
 		$refusal = $code === '' ? SignInRefused::invalid() : SignInRefused::invalidWithCode();
 		if (!$verified) {
 			$this->refused($client, $now);
 			throw $refusal;
 		}
+		// LocalPrivileges refuses directory-only users whose groups require a local enrollment.
 		$accounts = new TwoFactorAccounts($document);
-		$enrolled = $accounts->enrolled($username);
-		$enrol = !$enrolled && $accounts->required($username, $groups ?? []);
+		$enrolled = !$external && $accounts->enrolled($username);
+		$enrol = !$external && !$enrolled && $accounts->required($username, $groups ?? []);
 		// Neither answer counts as a success: the failure counter is only cleared after both factors.
 		if ($enrolled && $code === '') throw SignInRefused::secondFactor();
 		if ($enrol && $code === '') return ['enrolment' => $this->factors->begin($document, $username, $now, true)];
 		try {
-			$session = $this->store->editDocument(function (DOMDocument $doc) use ($username, $hash, $now, $viaServer, $groups, $code, $enrol, $enrolled, $refusal): array {
+			$session = $this->store->editDocument(function (DOMDocument $doc) use ($username, $hash, $now, $viaServer, $groups, $code, $enrol, $enrolled, $refusal, $external, $server): array {
 				// The account may have changed since the password was checked.
 				[$current, $present] = $this->storedHash($doc, $username);
-				if (!$present || (!$viaServer && !hash_equals($hash, $current)) || LocalPrivileges::resolve(new DOMXPath($doc), $username, $now) === null) {
+				if ($viaServer && $this->selectedServer($doc)?->values !== $server?->values) throw $refusal;
+				if ($external) {
+					if ($present || LocalPrivileges::external(new DOMXPath($doc), $username, $groups ?? []) === null) throw $refusal;
+				} elseif (($viaServer && !$this->allowsDirectoryPassword($doc, $username, $now)) || !$present || (!$viaServer && !hash_equals($hash, $current)) || LocalPrivileges::resolve(new DOMXPath($doc), $username, $now) === null) {
 					throw $refusal;
 				}
 				$accounts = new TwoFactorAccounts($doc);
-				if ($accounts->enrolled($username) !== $enrolled) throw $refusal;
+				if (!$external && $accounts->enrolled($username) !== $enrolled) throw $refusal;
 				// A requirement set while the password was being checked: the next attempt enrols.
-				if (!$enrolled && $accounts->required($username, $groups ?? []) !== $enrol) throw $refusal;
+				if (!$external && !$enrolled && $accounts->required($username, $groups ?? []) !== $enrol) throw $refusal;
 				$extra = [];
 				if ($enrolled) {
 					$method = $this->factors->verify($doc, $username, $code, $now);
@@ -88,7 +99,7 @@ final readonly class PasswordSignIn {
 					if ($codes === null) throw $refusal;
 					$extra['recoveryCodes'] = $codes;
 				}
-				$session = $this->sessions->mint($doc, $username, $now, $groups ?? []);
+				$session = $this->sessions->mint($doc, $username, $now, $groups ?? [], $external, $viaServer);
 				// No "REST API access" is needed to sign in; the session reaches what the account's page privileges give.
 				if (ApiIdentity::authenticate($doc, 'Bearer ' . $session['token'], $now) === null) throw $refusal;
 				return $session + $extra;
@@ -127,13 +138,37 @@ final readonly class PasswordSignIn {
 		return "/index.php: webConfigurator authentication error for user 'unknown' from: " . $address;
 	}
 
-	/** @return array{bool,string,?list<string>} verified, the stored hash, and the groups when a server accepted the password */
-	private function password(DOMDocument $document, string $username, string $password, int $now): array {
+	/**
+	 * @return array{bool,string,?list<string>,bool} verified, the stored hash, the groups when a server accepted the password, and
+	 *         whether the user is directory-only (no local account)
+	 */
+	private function password(DOMDocument $document, string $username, string $password, int $now, string $client = '', ?string $state = null): array {
 		[$hash, $known] = $this->storedHash($document, $username);
-		$groups = $known ? $this->serverGroups($document, $username, $password, $now) : null;
-		// An unknown user costs one verification against the dummy hash too.
-		$verified = $groups !== null || ($this->hasher->verify($password, $hash) && $known);
-		return [$verified && $known && LocalPrivileges::resolve(new DOMXPath($document), $username, $now) !== null, $hash, $groups];
+		if (!$known && !$this->localName($document, $username)) {
+			// No local account of this name at all: a directory-only user, if the selected server accepts the name.
+			$groups = $this->directoryGroups($document, $username, $password, $now, $client, $state);
+			if ($groups !== null) return [true, $hash, $groups, true];
+		}
+		$groups = $known ? $this->serverGroups($document, $username, $password, $now, $client, $state) : null;
+		// An answer to a challenge is not a password for the Local Database.
+		$verified = $groups !== null || ($state === null && $this->hasher->verify($password, $hash) && $known);
+		return [$verified && $known && LocalPrivileges::resolve(new DOMXPath($document), $username, $now) !== null, $hash, $groups, false];
+	}
+
+	/** Whether any local user (even one without a password, disabled or expired) carries this name. */
+	private function localName(DOMDocument $document, string $username): bool {
+		return $username === '' || (new DOMXPath($document))->evaluate('count(/freesense/system/user[name=' . DOMXPath::quote($username) . '])') !== 0.0;
+	}
+
+	/**
+	 * The remote groups of a user that has no local account, when the selected server accepts the password and those groups give
+	 * at least one privilege. Null otherwise.
+	 * @return list<string>|null
+	 */
+	private function directoryGroups(DOMDocument $document, string $username, string $password, int $now, string $client, ?string $state): ?array {
+		$groups = $this->queryServer($document, $username, $password, $now, $client, $state);
+		if ($groups === null) return null;
+		return LocalPrivileges::external(new DOMXPath($document), $username, $groups) === null ? null : $groups;
 	}
 
 	/**
@@ -141,21 +176,38 @@ final readonly class PasswordSignIn {
 	 * name belongs to a privileged local account.
 	 * @return list<string>|null
 	 */
-	private function serverGroups(DOMDocument $document, string $username, string $password, int $now): ?array {
-		if ($this->external === null || $this->servers === null || $password === '' || strlen($username) > self::MAX_USER || strlen($password) > self::MAX_PASSWORD) {
-			return null;
-		}
-		$mode = WebGuiAuthSettings::read($document)->authmode;
-		$server = $mode === AuthServers::LOCAL ? null : $this->servers->find($document, $mode);
-		if ($server === null) return null;
-		$groups = $this->external->authenticate($document, $server, $username, $password, WebGuiAuthSettings::read($document)->refreshSeconds, $now);
-		if ($groups === null) return null;
-		$owner = LocalPrivileges::resolve(new DOMXPath($document), $username, $now);
-		if ($owner === null || in_array(LocalPrivileges::ADMINISTRATOR, $owner->grants, true) || in_array('page-all', $owner->grants, true)) {
+	private function serverGroups(DOMDocument $document, string $username, string $password, int $now, string $client, ?string $state): ?array {
+		if ($this->selectedServer($document) === null) return null;
+		if (!$this->allowsDirectoryPassword($document, $username, $now)) {
 			$this->note('webConfigurator: A directory login may not use the name of a privileged local account');
 			return null;
 		}
-		return $groups;
+		return $this->queryServer($document, $username, $password, $now, $client, $state);
+	}
+
+	private function allowsDirectoryPassword(DOMDocument $document, string $username, int $now): bool {
+		$owner = LocalPrivileges::resolve(new DOMXPath($document), $username, $now);
+		return $owner?->allowsDirectoryPassword() ?? false;
+	}
+
+	private function selectedServer(DOMDocument $document): ?AuthServer {
+		$mode = WebGuiAuthSettings::read($document)->authmode;
+		return $mode === AuthServers::LOCAL ? null : $this->servers?->find($document, $mode);
+	}
+
+	/** @return list<string>|null the groups the selected server reports for an accepted password; null when none is selected or it refuses */
+	private function queryServer(DOMDocument $document, string $username, string $password, int $now, string $client = '', ?string $state = null): ?array {
+		if ($this->external === null || $this->servers === null || $password === '' || strlen($username) > self::MAX_USER || strlen($password) > self::MAX_PASSWORD) {
+			return null;
+		}
+		$server = $this->selectedServer($document);
+		if ($server === null) return null;
+		// Only a sign-in from a browser can answer a challenge (it has a client address); other callers treat a challenge as a refusal.
+		$challenged = $client === '' || $this->challenges === null ? null : function (string $newState, string $prompt) use ($client, $username, $server, $now): never {
+			$this->challenges->put($client, $username, $server, $newState, $now);
+			throw SignInRefused::challenge($prompt);
+		};
+		return $this->external->authenticate($document, $server, $username, $password, WebGuiAuthSettings::read($document)->refreshSeconds, $now, $challenged, $state);
 	}
 
 	/** Revoke the session key of the request. A key of another kind is not touched. */

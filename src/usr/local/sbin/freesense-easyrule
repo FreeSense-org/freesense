@@ -1,0 +1,42 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Firewall\EasyRule;
+
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+\FreeSense\Config\ChangeAttribution::beginLocal('cli', trim('freesense-easyrule ' . ($argv[1] ?? '')));
+
+/*
+ * The console form of EasyRule (1.2 `easyrule block|pass`): save a block or a pass as a draft; Apply Changes puts it into effect.
+ *   freesense-easyrule block INTERFACE ADDRESS
+ *   freesense-easyrule pass INTERFACE PROTOCOL SOURCE [DESTINATION [PORT]]
+ */
+$command = $argv[1] ?? '';
+$usage = "Usage: freesense-easyrule block INTERFACE ADDRESS | pass INTERFACE PROTOCOL SOURCE [DESTINATION [PORT]]\n";
+if (($command === 'block' && $argc !== 4) || ($command === 'pass' && ($argc < 5 || $argc > 7)) || !in_array($command, ['block', 'pass'], true)) {
+	fwrite(STDERR, $usage);
+	exit(64);
+}
+if ($command === 'pass' && isset($argv[6]) && preg_match('/\A[0-9]{1,5}\z/', $argv[6]) !== 1) {
+	fwrite(STDERR, "The port is a number from 1 to 65535.\n");
+	exit(64);
+}
+set_error_handler(static function (): never {
+	throw new RuntimeException('Cannot access the firewall configuration.');
+}, E_WARNING);
+try {
+	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+	$result = $store->editDocument(static fn(DOMDocument $document): array => $command === 'block'
+		? EasyRule::block($store, $document, $argv[3], $argv[2], time())
+		: EasyRule::pass($store, $document, $argv[2], $argv[3], $argv[4], $argv[5] ?? 'any', isset($argv[6]) ? (int)$argv[6] : null));
+	$output = json_encode($result, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+	if (fwrite(STDOUT, $output) !== strlen($output)) {
+		throw new RuntimeException('Cannot write the EasyRule result.');
+	}
+} catch (Throwable $error) {
+	fwrite(STDERR, ($error instanceof InvalidArgumentException ? $error->getMessage() : 'Cannot complete the EasyRule command.') . "\n");
+	exit(1);
+}

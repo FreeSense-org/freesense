@@ -132,6 +132,12 @@ final readonly class HostDefaults {
 		if ($vxlan !== []) {
 			$input['vxlan'] = $vxlan;
 		}
+		// The pinned System Logs switches `nologbogons` and `nologlinklocal4`; only present when a log is turned off.
+		$quiet = array_keys(array_filter(['bogons' => $path->query('/*/syslog/nologbogons')->length > 0,
+			'linklocal4' => $path->query('/*/syslog/nologlinklocal4')->length > 0]));
+		if ($quiet !== []) {
+			$input['quiet'] = $quiet;
+		}
 		return self::fromInput($input);
 	}
 
@@ -170,7 +176,7 @@ final readonly class HostDefaults {
 
 	public static function fromInput(mixed $input): self {
 		$keys = ['apipa', 'ipv6', 'routes', 'antispoof', 'bypass', 'bogons'];
-		$optional = ['dhcp4', 'dhcp6', 'icmp6', 'carp', 'vxlan'];
+		$optional = ['dhcp4', 'dhcp6', 'icmp6', 'carp', 'vxlan', 'quiet'];
 		foreach (is_array($input) && array_key_exists('dhcp4', $input) ? (array)$input['dhcp4'] : [] as $server) {
 			if (!is_array($server) || array_keys($server) !== ['device', 'address'] || !is_string($server['device'])
 				|| !InterfaceBinding::validDevice($server['device']) || preg_match(self::NAME, $server['device']) !== 1
@@ -186,6 +192,10 @@ final readonly class HostDefaults {
 				|| ($permit['to'] !== "({$permit['device']})" && filter_var($permit['to'], FILTER_VALIDATE_IP) === false)) {
 				throw new InvalidArgumentException('Invalid VXLAN permit.');
 			}
+		}
+		if (is_array($input) && array_key_exists('quiet', $input) && (!is_array($input['quiet']) || !array_is_list($input['quiet'])
+			|| !in_array($input['quiet'], [['bogons'], ['linklocal4'], ['bogons', 'linklocal4']], true))) {
+			throw new InvalidArgumentException('Invalid quiet default rules.');
 		}
 		if (!is_array($input) || array_slice(array_keys($input), 0, count($keys)) !== $keys
 			|| array_slice(array_keys($input), count($keys)) !== array_values(array_intersect($optional, array_keys($input)))
@@ -239,10 +249,14 @@ final readonly class HostDefaults {
 	/** The quick blocks that follow the loopback pass. */
 	public function blocks(DefaultRuleLogging $logging): string {
 		$log = $logging->block ? ' log' : '';
+		// The pinned log switches decide these two groups alone: logged unless System Logs > Settings turned them off.
+		$quiet = $this->input['quiet'] ?? [];
+		$linkLog = in_array('linklocal4', $quiet, true) ? '' : ' log';
+		$bogonLog = in_array('bogons', $quiet, true) ? '' : ' log';
 		$lines = [];
 		if ($this->input['apipa']) {
-			$lines[] = "block drop in$log quick inet from 169.254.0.0/16 to any label \"fs:linklocal4\"";
-			$lines[] = "block drop in$log quick inet from any to 169.254.0.0/16 label \"fs:linklocal4\"";
+			$lines[] = "block drop in$linkLog quick inet from 169.254.0.0/16 to any label \"fs:linklocal4\"";
+			$lines[] = "block drop in$linkLog quick inet from any to 169.254.0.0/16 label \"fs:linklocal4\"";
 		}
 		foreach ($this->input['ipv6'] ? ['inet', 'inet6'] : ['inet'] as $family) {
 			foreach (['tcp', 'udp'] as $protocol) {
@@ -251,9 +265,9 @@ final readonly class HostDefaults {
 			}
 		}
 		foreach ($this->input['bogons'] as $device) {
-			$lines[] = "block drop in$log quick on $device inet from <" . BogonTables::TABLE4 . "> to any label \"fs:bogons\"";
+			$lines[] = "block drop in$bogonLog quick on $device inet from <" . BogonTables::TABLE4 . "> to any label \"fs:bogons\"";
 			if ($this->input['ipv6']) {
-				$lines[] = "block drop in$log quick on $device inet6 from <" . BogonTables::TABLE6 . "> to any label \"fs:bogons\"";
+				$lines[] = "block drop in$bogonLog quick on $device inet6 from <" . BogonTables::TABLE6 . "> to any label \"fs:bogons\"";
 			}
 		}
 		foreach ($this->input['antispoof'] as $device) {

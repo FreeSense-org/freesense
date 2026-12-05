@@ -195,29 +195,11 @@ final class ResolverConverter implements SectionConverter {
 		return [$kept, $dropped];
 	}
 
-	/** 1.2 forwarding mode uses the System DNS servers; 2.0 keeps its forwarders in the resolver section. */
+	/** 1.2 forwarding mode forwards to the System DNS servers, as 2.0 does with the same `forwarding` flag (ResolverConfig). */
 	private function forwarding(ImportContext $context, DOMElement $source, DOMElement $target): void {
-		$tls = ImportContext::has($source, 'forward_tls_upstream');
-		$added = 0;
-		foreach ($context->entries('system/dnsserver') as $index => $server) {
-			$address = trim($server->textContent);
-			if ($address === '') {
-				continue;
-			}
-			$host = ImportContext::text($context->section('system'), 'dns' . ($index + 1) . 'host');
-			$node = $context->target->createElement('forwarder');
-			$node->appendChild($context->target->createTextNode($tls && $host !== '' ? "$address#$host" : $address));
-			$added += $this->add($context, $target, $node, "forwarder \"$address\"") ? 1 : 0;
-		}
-		if ($added === 0) {
-			$context->unsupported('DNS Resolver: forwarding mode has no fixed DNS server (servers learned from the ISP cannot be used); the resolver resolves by itself.');
-			return;
-		}
-		if ($tls) {
+		$this->add($context, $target, $context->target->createElement('forwarding'), 'forwarding mode');
+		if (ImportContext::has($source, 'forward_tls_upstream')) {
 			$this->add($context, $target, $context->target->createElement('forward_tls_upstream'), 'DNS over TLS forwarding');
-		}
-		if (ImportContext::has($context->section('system'), 'dnsallowoverride')) {
-			$context->note('The resolver forwards to the configured DNS servers only, not to servers learned from the ISP.');
 		}
 	}
 

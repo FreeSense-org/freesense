@@ -30,7 +30,9 @@ final class RouteGateway {
 		$monitoring = array_intersect_key($input, array_flip(GatewayMonitorSettings::KEYS));
 		$protocol = $input['ipprotocol'] ?? null;
 		$weight = self::weight(array_key_exists('weight',$input) ? $input['weight'] : 1);
-		unset($input['weight'],$input['ipprotocol']);
+		$nonlocal = $input['nonlocal'] ?? false;
+		if (!is_bool($nonlocal)) throw new InvalidField('nonlocal','Choose whether the next hop may be outside the interface subnet.');
+		unset($input['weight'],$input['ipprotocol'],$input['nonlocal']);
 		$input = array_diff_key($input, $monitoring);
 		$required = ['id','enabled','name','role','address'];
 		$common = StaticRouting::rowFields($input, $required);
@@ -50,6 +52,6 @@ final class RouteGateway {
 			throw new InvalidField('ipprotocol', 'The address family must match the gateway address.');
 		}
 		return ['id'=>$input['id'],'name'=>$input['name'],'role'=>$input['role'],'address'=>$address]
-			+ $common + GatewayMonitorSettings::row($monitoring, $address) + ($weight === 1 ? [] : ['weight'=>$weight]);
+			+ $common + GatewayMonitorSettings::row($monitoring, $address) + ($weight === 1 ? [] : ['weight'=>$weight]) + ($nonlocal ? ['nonlocal'=>true] : []);
 	}
 }

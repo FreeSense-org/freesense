@@ -20,10 +20,14 @@ final readonly class FilterLogService {
 	private SupervisedDaemon $decoder;
 	private SupervisedDaemon $capture;
 
-	public function __construct(private ProcessFacts $facts = new SystemInfo()) {
-		$this->state = new PrivateServiceState(FilterLogHeartbeat::DIRECTORY);
+	public function __construct(private ProcessFacts $facts = new SystemInfo(), bool $ignoreIpOptions = false, string $directory = FilterLogHeartbeat::DIRECTORY) {
+		$this->state = new PrivateServiceState($directory);
+		$script = '/usr/local/libexec/freesense-filterlog-decode';
+		$normal = [$script];
+		$quiet = [$script, '--ignore-ip-options'];
 		$this->decoder = new SupervisedDaemon(new PrivateServiceState($this->state->directory . '/decoder'),
-			realpath(PHP_BINARY) ?: PHP_BINARY, ['/usr/local/libexec/freesense-filterlog-decode'], '_pflogd', facts: $facts);
+			realpath(PHP_BINARY) ?: PHP_BINARY, $ignoreIpOptions ? $quiet : $normal, '_pflogd', facts: $facts,
+			alternateArguments: [$ignoreIpOptions ? $normal : $quiet]);
 		$this->capture = new SupervisedDaemon(new PrivateServiceState($this->state->directory . '/capture'),
 			'/usr/sbin/tcpdump', ['-n', '-p', '-U', '--immediate-mode', '-s', '384', '-i', 'pflog0', '-Z', '_pflogd', '-w', '-'], facts: $facts);
 	}
@@ -46,7 +50,7 @@ final readonly class FilterLogService {
 
 	public function start(): void {
 		$this->state->exclusive(function (): void {
-			if ($this->running()) {
+			if ($this->running(configuredOnly: true)) {
 				return;
 			}
 			$this->halt();
@@ -125,8 +129,8 @@ final readonly class FilterLogService {
 		}
 	}
 
-	public function running(): bool {
-		$pid = $this->decoder->pid();
+	public function running(bool $configuredOnly = false): bool {
+		$pid = $this->decoder->pid($configuredOnly);
 		return $pid !== null && $this->capture->pid() !== null
 			&& FilterLogHeartbeat::read($this->state->directory, $pid)['state'] === 'running';
 	}

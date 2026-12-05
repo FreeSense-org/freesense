@@ -77,6 +77,9 @@ screen(str_contains(implode("\n", $seen2->hidden), 'identical to the username') 
 screen(str_contains($out, 'is set') && !$env['screen']->needsPassword() && $env['screen']->state() === 'set', 'third attempt sets it');
 screen(!leak($seen, $out, SECRET) && !str_contains($env['config']() . json_encode($env['system']->log) . json_encode($env['system']->stdin), SECRET),
 	'the password appears in no prompt, message, config or command');
+$note = json_decode((string)file_get_contents($env['root'] . '/cfg/config-revision.json'), true);
+screen(is_array($note) && preg_match('/\A[A-Za-z0-9._-]+@console\z/', (string)$note['user']) === 1 && $note['description'] === 'Set the administrator password'
+	&& FreeSense\Config\ChangeAttribution::current() === null, 'the first password is attributed to the console and the attribution ends');
 $hash = (new FreeSense\Auth\Accounts\AccountDocument($env['store']->document()))->user('admin')['hash'];
 screen(password_verify(SECRET, $hash) && $env['system']->users['root']['hash'] === $hash, 'hash verifies and the OS agrees');
 

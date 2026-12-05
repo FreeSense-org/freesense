@@ -5,7 +5,6 @@ namespace FreeSense\Network\Gateways;
 
 use FreeSense\Network\Dhcp6\Dhcp6ClientSettings;
 use FreeSense\Network\Dhcp6\Dhcp6Lease;
-use FreeSense\Network\Interfaces\DhcpDefaultRoute;
 use FreeSense\Network\Interfaces\StfTunnel;
 use FreeSense\Network\Routing\RoutingLinks;
 use DOMDocument;
@@ -76,9 +75,6 @@ final class DefaultGatewaySelection {
 			if ($value !== '' && !in_array($value, self::choices($doc,$definitions,$family), true)) {
 				throw new InvalidField($key,'Choose an enabled gateway or a gateway group of this address family.');
 			}
-			if ($value !== '' && $family === 4 && self::dhcpOwnsIpv4($doc)) {
-				throw new InvalidField($key,'A DHCP client owns the IPv4 default route. Keep Automatic, or give the interface a static address first.');
-			}
 			$selection[$key] = $value;
 		}
 		return $selection;
@@ -96,11 +92,6 @@ final class DefaultGatewaySelection {
 		if (in_array($name, self::read($doc), true)) {
 			throw new InvalidField($field,'This gateway group is the selected default gateway. Choose another default first.');
 		}
-	}
-
-	/** A DHCP client installs the IPv4 default route (the WAN lease, or a DHCP interface without a WAN gateway). */
-	public static function dhcpOwnsIpv4(DOMDocument $doc): bool {
-		return DhcpDefaultRoute::dhcpOwns($doc);
 	}
 
 	/**

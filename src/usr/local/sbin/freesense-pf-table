@@ -1,0 +1,49 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Firewall\Packages\PackageTables;
+use FreeSense\System\LocalAdministrator;
+
+/*
+ * The members of an Optional Package's pf tables (planning/package-pf-hook.md). Root only, no shell, no pf syntax.
+ *
+ *   freesense-pf-table <package> <table> add|delete|replace [--kill-states]   addresses on standard input, one per line
+ *   freesense-pf-table <package> <table> flush|count
+ *   freesense-pf-table <package> <table> show
+ *
+ * The table must be declared in the package's registration (pfHook). Addresses are literal IP hosts or networks; a refused
+ * line refuses the whole call. Exit status 0 on success, 64 for a usage error, 1 when the change was not made.
+ */
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+$flags = array_values(array_filter(array_slice($argv, 1), static fn(string $a): bool => str_starts_with($a, '--')));
+$args = array_values(array_filter(array_slice($argv, 1), static fn(string $a): bool => !str_starts_with($a, '--')));
+if (count($args) !== 3 || array_diff($flags, ['--kill-states']) !== [] || count($flags) > 1 || (!in_array($args[2], [...PackageTables::VERBS, 'show'], true))) {
+	fwrite(STDERR, "Usage: freesense-pf-table <package> <table> add|delete|replace|flush|count|show [--kill-states]\n");
+	exit(64);
+}
+[$package, $table, $verb] = $args;
+try {
+	LocalAdministrator::requireFreeBsd();
+	$tables = new PackageTables();
+	if ($verb === 'show') {
+		echo json_encode(['members' => $tables->show($package, $table)], JSON_THROW_ON_ERROR), "\n";
+		exit(0);
+	}
+	$lines = [];
+	if (in_array($verb, ['add', 'delete', 'replace'], true)) {
+		$input = stream_get_contents(STDIN, PackageTables::MAX_BYTES + 1);
+		if ($input === false || strlen($input) > PackageTables::MAX_BYTES) throw new InvalidArgumentException('The address list is too large.');
+		$lines = array_values(array_filter(explode("\n", $input), static fn(string $line): bool => $line !== ''));
+	}
+	$result = $tables->run($package, $table, $verb, $lines, $flags === ['--kill-states']);
+	syslog(LOG_INFO, "freesense-pf-table: $package/$table $verb {$result['count']} members");
+	echo json_encode($result, JSON_THROW_ON_ERROR), "\n";
+} catch (InvalidArgumentException $refused) {
+	fwrite(STDERR, $refused->getMessage() . "\n");
+	exit(1);
+} catch (Throwable $failure) {
+	fwrite(STDERR, "The package table could not be changed.\n");
+	syslog(LOG_ERR, "freesense-pf-table $package/$table $verb: " . $failure->getMessage());
+	exit(1);
+}

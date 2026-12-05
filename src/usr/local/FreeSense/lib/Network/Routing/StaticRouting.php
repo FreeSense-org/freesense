@@ -97,7 +97,7 @@ final class StaticRouting {
 					$row[$key] = (int)$text;
 					continue;
 				}
-				$row[$key] = in_array($key, ['enabled',...GatewayMonitorSettings::FLAGS], true) ? match ($text) {
+				$row[$key] = in_array($key, ['enabled','nonlocal',...GatewayMonitorSettings::FLAGS], true) ? match ($text) {
 					'1'=>true, '0'=>false, default=>throw new InvalidArgumentException('Invalid routing enable flag.'),
 				} : $text;
 			}

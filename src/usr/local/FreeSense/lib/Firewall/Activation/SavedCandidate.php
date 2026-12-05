@@ -45,6 +45,7 @@ use DomainException;
 use FreeSense\Firewall\PfOptions\PfOptions;
 use FreeSense\Firewall\Automatic\ApiListenerPermits;
 use FreeSense\Firewall\Automatic\CaptivePortalPolicy;
+use FreeSense\Firewall\Automatic\PackageHook;
 use FreeSense\Firewall\Aliases\UrlTables;
 use FreeSense\Firewall\PfOptions\PfOptionsConfig;
 use FreeSense\Network\Gateways\GatewayLoadBalancing;
@@ -79,7 +80,7 @@ final readonly class SavedCandidate {
 		public ?IpsecPolicy $ipsec = null, public ?OpenVpnPolicy $openvpn = null, public ?LoginProtection $loginProtection = null, public ?PppServerPolicy $pppServers = null,
 		public ?HostDefaults $host = null, public ?ApiListenerPermits $apiListeners = null, public ?RuleSchedules $schedules = null,
 		public ?ServicePermits $services = null, public ?NptPolicy $npt = null,
-		public ?CaptivePortalPolicy $portal = null, public ?ShaperPolicy $shaper = null) {
+		public ?CaptivePortalPolicy $portal = null, public ?ShaperPolicy $shaper = null, public ?PackageHook $packageHook = null) {
 		// A null LAN device is a single-interface appliance (or no LAN yet); a rule that means the LAN then fails to render.
 		if ($translation !== null && $translation->device === $lanDevice) {
 			throw new InvalidArgumentException('NAT requires a distinct WAN device.');
@@ -111,7 +112,7 @@ final readonly class SavedCandidate {
 		if ($validated === null) {
 			// Journal input crosses a validation boundary independently of the current configuration.
 			$validated = PolicyPreview::parseRules($rules);
-			$rules = array_map(static fn(PolicyRule $rule): array => $rule->compiledRecord(), $validated);
+			$rules = self::logicalRecords($validated);
 			RuleDescription::trackers($rules);
 		}
 		if (GatewayRuleRoutes::references($validated) !== ($gatewayRoutes?->keys() ?? [])) {
@@ -144,14 +145,16 @@ final readonly class SavedCandidate {
 		$tags = PacketTagPolicy::forRules($validated, $forwards?->proofs() ?? []);
 		// The automatic non-quick passes come before the user rules (1.2 order), so a floating block decides after them.
 		$withFloating = array_any($validated, static fn(PolicyRule $rule): bool => $rule->floating !== null);
+		// The passes of the packages' transparent redirects (PackageHook) are also non-quick: a user rule decides after them.
 		$automatic = ($withFloating ? $forwards?->egressPasses($tags) ?? '' : '') . ($ipsec?->internalPass($logging) ?? '')
-			. ($host?->passes($logging) ?? '');
+			. ($host?->passes($logging) ?? '') . ($packageHook?->passes($logging) ?? '');
+		$packageBlocks = $packageHook?->blocks($logging) ?? '';
 		$portalRules = $portal?->filter($logging) ?? '';
 		$filter = $lanDevice === null && $rules === [] && $management === null && $discovery === null
-			? $logging->base() . ($ipv6 === null ? '' : $ipv6->render($logging) . "\n") . $portalRules . $automatic
+			? $logging->base() . ($ipv6 === null ? '' : $ipv6->render($logging) . "\n") . $packageBlocks . $portalRules . $automatic
 			: (new PolicyPreview())->renderRules($validated, $lanDevice, $tables, $discovery, $multicast, $management,
 				$broadcast, $ingress, $lease, $leaseClosed, $advertisement, $groups, $tags, $gatewayRoutes, $logging, $reserved, $ipv6, $openvpn,
-				$automatic, $schedules?->closed() ?? [], $portalRules, $shaper, floatingIpsec: $ipsec?->floatingStates() ?? false);
+				$automatic, $schedules?->closed() ?? [], $portalRules, $shaper, floatingIpsec: $ipsec?->floatingStates() ?? false, packageBlocks: $packageBlocks);
 		// REST API listener permits; the blocks inserted next come before them.
 		if ($apiListeners !== null) $filter = $apiListeners->insertInto($filter, $logging);
 		// Login protection blocks sshguard's addresses before every permit (externally owned <sshguard> table).
@@ -162,11 +165,7 @@ final readonly class SavedCandidate {
 		$this->oneToOneLines = substr_count($bidirectional, "\n");
 		$this->tagGuards = $tags?->guardCount() ?? 0;
 		if ($leaseClosed) {
-			foreach ($validated as $index => $rule) {
-				if (LeaseReturn::applies($rule)) {
-					$rules[$index]['action'] = 'block';
-				}
-			}
+			$rules = self::logicalRecords($validated, closeLease: true);
 		}
 		$this->rules = $rules;
 		// A bound dhclient renews from its current address before falling back to broadcast.
@@ -182,13 +181,33 @@ final readonly class SavedCandidate {
 		$this->text = $options . $logReview . $review . ($hostnames?->comment() ?? '') . AliasTables::renderNative($this->tables) . ($portal?->ether() ?? '')
 			. $pfOptions->renderScrub() . ($shaper?->altq() ?? '') . ($services?->natAnchor() ?? '') . ($translation?->render() ?? '') . ($ipsec?->translation() ?? '') . ($openvpn?->translation() ?? '')
 			. ($pppServers?->translation() ?? '') . ($portal?->translation() ?? '') . ($forwards?->redirects ?? '') . ($forwards?->reflect($pfOptions->reflection) ?? '')
-			. ($services?->redirectAnchor() ?? '') . $bidirectional . ($oneToOne?->reflect($pfOptions->reflection) ?? '')
+			. ($packageHook?->redirects() ?? '') . ($services?->redirectAnchor() ?? '') . $bidirectional . ($oneToOne?->reflect($pfOptions->reflection) ?? '')
 				. $pfOptions->filterText(($openvpn?->filter() ?? '') . $filter . ($forwards?->filterPasses($tags, !$withFloating) ?? '')
 		. ($forwards?->reflectionPasses($pfOptions->reflection) ?? '')
 				. ($ipsec?->filter($logging) ?? '') . $renew . ($services?->filter($logging) ?? ''));
 		if (strlen($this->text) > FsFilterSyntax::MAX_RULE_BYTES) {
 			throw new InvalidArgumentException('The combined native ruleset exceeds the policy size limit.');
 		}
+	}
+
+	/** Reassemble stored rules from compiler halves. A withdrawn dual WAN pass has a different action in each family. */
+	private static function logicalRecords(array $validated, bool $closeLease = false): array {
+		$records = [];
+		for ($index = 0; $index < count($validated); $index++) {
+			$rule = $validated[$index];
+			$record = $rule->compiledRecord();
+			if ($closeLease && LeaseReturn::applies($rule)) {
+				$record['action'] = 'block';
+				if ($rule->mate !== null) {
+					unset($record['family']);
+					$records[] = $record;
+					$record = $rule->mate->compiledRecord();
+				}
+			}
+			$records[] = $record;
+			if ($rule->mate !== null) $index++;
+		}
+		return $records;
 	}
 
 	public static function fromDocument(DOMDocument $doc, bool $includeManagement = true, ?WanLease $lease = null,
@@ -242,7 +261,7 @@ final readonly class SavedCandidate {
 				pfOptions: $pfOptions, reserved: ReservedNetworks::fromDocument($doc), ipv6: Ipv6Blocking::fromDocument($doc),
 			ipsec: IpsecPolicy::fromDocument($doc), openvpn: OpenVpnPolicy::fromDocument($doc), pppServers: PppServerPolicy::fromDocument($doc),
 			loginProtection: LoginProtection::fromDocument($doc), host: HostDefaults::fromDocument($doc, $vhidLive), apiListeners: ApiListenerPermits::fromDocument($doc),
-			schedules: $schedules, services: ServicePermits::fromDocument($doc), portal: CaptivePortalPolicy::fromDocument($doc),
+			schedules: $schedules, services: ServicePermits::fromDocument($doc), portal: CaptivePortalPolicy::fromDocument($doc), packageHook: PackageHook::fromDocument($doc),
 			npt: NptMappings::active($doc, $compare === null ? null : $compare->delegatedPrefix(...)), shaper: $shaper);
 	}
 
@@ -314,7 +333,7 @@ final readonly class SavedCandidate {
 		$tables = new AliasTables($dns?->bind($expanded) ?? $expanded, $records, self::portSets($doc, $records));
 		$lease = null;
 		if ($tuple !== null) {
-			$normalized = array_map(static fn(PolicyRule $rule): array => $rule->compiledRecord(), $rules);
+			$normalized = self::logicalRecords($rules);
 			$saved = StoredPolicy::fromDocument($doc);
 			$revision = StoredPolicy::enabledRules($saved['rules']) === $normalized ? $saved['revision']
 				: hash('sha256', "freesense-lease-preview-v1\n" . json_encode($normalized, JSON_THROW_ON_ERROR));
@@ -345,7 +364,7 @@ final readonly class SavedCandidate {
 				groups: $this->groups, portSets: $this->portSets, oneToOne: $this->oneToOne, npt: $this->npt, gatewayRoutes: $this->gatewayRoutes,
 				hostnames: $this->hostnames, sourceTrackingTimeout: $this->sourceTrackingTimeout, logging: $this->logging,
 				pfOptions: $this->pfOptions, reserved: $this->reserved, ipv6: $this->ipv6, ipsec: $this->ipsec, openvpn: $this->openvpn,
-				loginProtection: $this->loginProtection, pppServers: $this->pppServers, host: $this->host, apiListeners: $this->apiListeners, services: $this->services, schedules: $this->schedules, portal: $this->portal, shaper: $this->shaper);
+				loginProtection: $this->loginProtection, pppServers: $this->pppServers, host: $this->host, apiListeners: $this->apiListeners, services: $this->services, schedules: $this->schedules, portal: $this->portal, shaper: $this->shaper, packageHook: $this->packageHook);
 	}
 
 	/** Recompile the approved input with a new selection from the same gateway group owners. */
@@ -361,7 +380,7 @@ final readonly class SavedCandidate {
 			$this->broadcast,$this->ingress,$this->validated,$this->leaseTuple,$this->leaseClosed,$this->advertisement,
 			$this->groups,$this->portSets,$this->oneToOne,$routes,$this->hostnames, npt: $this->npt, sourceTrackingTimeout: $this->sourceTrackingTimeout,
 				logging: $this->logging, pfOptions: $this->pfOptions, reserved: $this->reserved, ipv6: $this->ipv6, ipsec: $this->ipsec,
-				openvpn: $this->openvpn, loginProtection: $this->loginProtection, pppServers: $this->pppServers, host: $this->host, apiListeners: $this->apiListeners, services: $this->services, schedules: $this->schedules, portal: $this->portal, shaper: $this->shaper);
+				openvpn: $this->openvpn, loginProtection: $this->loginProtection, pppServers: $this->pppServers, host: $this->host, apiListeners: $this->apiListeners, services: $this->services, schedules: $this->schedules, portal: $this->portal, shaper: $this->shaper, packageHook: $this->packageHook);
 	}
 
 	/** @return list<\FreeSense\Firewall\Nat\ReflectionProxyListener> the NAT + Proxy relays this generation needs */
@@ -400,7 +419,7 @@ final readonly class SavedCandidate {
 			$this->groups,$this->portSets,$this->oneToOne,$this->gatewayRoutes,$this->hostnames, npt: $this->npt, sourceTrackingTimeout: $this->sourceTrackingTimeout,
 				logging: $this->logging, pfOptions: $this->pfOptions, reserved: $this->reserved, ipv6: $this->ipv6, ipsec: $this->ipsec,
 				openvpn: $this->openvpn, loginProtection: $this->loginProtection, pppServers: $this->pppServers, host: $host, apiListeners: $this->apiListeners, services: $this->services,
-				schedules: $this->schedules, portal: $this->portal, shaper: $this->shaper);
+				schedules: $this->schedules, portal: $this->portal, shaper: $this->shaper, packageHook: $this->packageHook);
 	}
 
 	/** The same approved input with the same schedules in another phase: the time switch reads nothing from the saved draft. */
@@ -413,7 +432,7 @@ final readonly class SavedCandidate {
 			$this->groups,$this->portSets,$this->oneToOne,$this->gatewayRoutes,$this->hostnames, npt: $this->npt, sourceTrackingTimeout: $this->sourceTrackingTimeout,
 				logging: $this->logging, pfOptions: $this->pfOptions, reserved: $this->reserved, ipv6: $this->ipv6, ipsec: $this->ipsec,
 				openvpn: $this->openvpn, loginProtection: $this->loginProtection, pppServers: $this->pppServers, host: $this->host,
-				apiListeners: $this->apiListeners, services: $this->services, schedules: $after, portal: $this->portal, shaper: $this->shaper);
+				apiListeners: $this->apiListeners, services: $this->services, schedules: $after, portal: $this->portal, shaper: $this->shaper, packageHook: $this->packageHook);
 	}
 
 	/** Whether this generation lets through something the same approval in another schedule phase does not. */
@@ -444,7 +463,7 @@ final readonly class SavedCandidate {
 			$this->broadcast,$this->ingress,$this->validated,$this->leaseTuple,$this->leaseClosed,$this->advertisement,
 			$this->groups,$this->portSets,$this->oneToOne,$this->gatewayRoutes,$after, npt: $this->npt, sourceTrackingTimeout: $this->sourceTrackingTimeout,
 				logging: $this->logging, pfOptions: $this->pfOptions, reserved: $this->reserved, ipv6: $this->ipv6, ipsec: $this->ipsec,
-				openvpn: $this->openvpn, loginProtection: $this->loginProtection, pppServers: $this->pppServers, host: $this->host, apiListeners: $this->apiListeners, services: $this->services, schedules: $this->schedules, portal: $this->portal, shaper: $this->shaper);
+				openvpn: $this->openvpn, loginProtection: $this->loginProtection, pppServers: $this->pppServers, host: $this->host, apiListeners: $this->apiListeners, services: $this->services, schedules: $this->schedules, portal: $this->portal, shaper: $this->shaper, packageHook: $this->packageHook);
 	}
 
 	/** @return list<string> the downloaded tables a pass rule inverts: without their members it would pass everything */
@@ -521,6 +540,7 @@ final readonly class SavedCandidate {
 		if ($this->schedules !== null) $input['schedules'] = $this->schedules->input();
 		if ($this->portal !== null) $input['captive_portal'] = $this->portal->input;
 		if ($this->shaper !== null) $input['shaper'] = $this->shaper->input();
+		if ($this->packageHook !== null) $input['package_hook'] = $this->packageHook->input;
 		return $input;
 	}
 
@@ -530,7 +550,7 @@ final readonly class SavedCandidate {
 			|| array_diff(array_keys($input), ['lan', 'rules', 'nat', 'dhcp', 'nd6', 'tables', 'forwards', 'multicast', 'management',
 				'broadcast', 'ingress', 'lease', 'lease_closed', 'router_advertisement', 'groups', 'port_sets', 'one_to_one', 'gateway_routes',
 					'hostname_aliases', 'source_tracking_timeout', 'default_logging', 'pf_options', 'reserved_networks', 'ipv6_blocked', 'ipsec',
-					'openvpn', 'login_protection', 'ppp_servers', 'host_defaults', 'api_listeners', 'schedules', 'services', 'npt', 'captive_portal', 'shaper']) !== []
+					'openvpn', 'login_protection', 'ppp_servers', 'host_defaults', 'api_listeners', 'schedules', 'services', 'npt', 'captive_portal', 'shaper', 'package_hook']) !== []
 			|| (array_key_exists('source_tracking_timeout',$input) && (!GatewayLoadBalancing::validTimeout($input['source_tracking_timeout']) || $input['source_tracking_timeout'] === 0))
 			|| (array_key_exists('groups', $input) && (!is_array($input['groups']) || $input['groups'] === []))
 			|| (array_key_exists('lease', $input) && !is_array($input['lease']))
@@ -574,7 +594,8 @@ final readonly class SavedCandidate {
 			schedules: array_key_exists('schedules',$input) ? RuleSchedules::fromInput($input['schedules']) : null,
 			services: array_key_exists('services',$input) ? ServicePermits::fromInput($input['services']) : null,
 			portal: array_key_exists('captive_portal',$input) ? CaptivePortalPolicy::fromInput($input['captive_portal']) : null,
-			shaper: array_key_exists('shaper',$input) ? ShaperPolicy::fromInput($input['shaper']) : null);
+			shaper: array_key_exists('shaper',$input) ? ShaperPolicy::fromInput($input['shaper']) : null,
+			packageHook: array_key_exists('package_hook',$input) ? PackageHook::fromInput($input['package_hook']) : null);
 	}
 
 	/** Journaled permissions tied to a logical interface must still belong to that assignment before replay. */
@@ -596,6 +617,7 @@ final readonly class SavedCandidate {
 		$this->advertisement?->requireAssignments($doc);
 		$this->reserved?->requireAssignments($doc);
 		$this->portal?->requireAssignments($doc);
+		PackageHook::requireAssignments($doc, $this->packageHook);
 		$this->groups?->requireAssignments($doc, $this->approvedRules);
 		if (array_any($this->approvedRules, static fn(array $rule): bool => !isset($rule['traffic']) || $rule['traffic'] === 'floating')) {
 			$context = IngressLinks::editContext($doc);

@@ -7,5 +7,7 @@
 	["Gateway \"WAN2\": the setting \"foo\" is not applied.", "Gateway „WAN2“: Die Einstellung „foo“ wird nicht angewendet."],
 	["GIF gif0 is not created: The device name gif0 cannot be used.", "GIF gif0 wird nicht angelegt: Der Gerätename gif0 kann nicht verwendet werden."],
 	["DHCP server on LAN: the option \"staticarp\" is not applied. In 1.2, switch it off.", "DHCP-Server auf LAN: Die Option „staticarp“ wird nicht angewendet. Schalten Sie sie in 1.2 aus."],
-	["A shell command is configured; 2.0 does not run it.", "Konfiguriert: Shell-Befehl. 2.0 führt ihn nicht aus."]
+	["A shell command is configured; 2.0 does not run it.", "Konfiguriert: Shell-Befehl. 2.0 führt ihn nicht aus."],
+	["The description of the URL alias \"blocklist\" is not stored by 2.0.", "Die Beschreibung des URL-Alias „blocklist“ wird von 2.0 nicht gespeichert."],
+	["opt1 used the wireless adapter ath0 directly; it now uses the clone ath0_wlan0, as 1.2 built it at start.", "opt1 verwendete den WLAN-Adapter ath0 direkt; sie verwendet jetzt den Klon ath0_wlan0, wie 1.2 sie beim Start aufgebaut hat."]
 ]

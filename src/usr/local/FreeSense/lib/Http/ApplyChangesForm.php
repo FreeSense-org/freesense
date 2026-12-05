@@ -13,6 +13,7 @@ use FreeSense\Firewall\DefaultPolicy;
 use FreeSense\Firewall\Activation\PolicyActivation;
 use FreeSense\Network\Interfaces\InterfaceAddresses;
 use FreeSense\Network\Interfaces\InterfaceServices;
+use FreeSense\Network\Wireless\WirelessService;
 use FreeSense\Network\Routing\IpForwarding;
 use FreeSense\Network\Routing\Ipv4Router;
 use InvalidArgumentException;
@@ -67,7 +68,15 @@ enum ApplyChangesForm: string implements SystemCommand {
 			if (($values['action'] ?? '') === 'status') {
 				return $changes->status();
 			}
-			$notes = $this === self::Interfaces ? (new InterfaceAddresses())->reconfigure($store->document()) : [];
+			$notes = [];
+			if ($this === self::Interfaces) {
+				// A wireless network that changed goes on its radio before the address goes on the interface.
+				if (PHP_OS === 'FreeBSD') {
+					$wireless = (new WirelessService())->apply($store->document());
+					$notes = [...$wireless['notes'], ...array_values($wireless['failed'])];
+				}
+				$notes = [...$notes, ...(new InterfaceAddresses())->reconfigure($store->document())];
+			}
 			$status = $changes->status();
 			$sha = $values['sha'] ?? '';
 			if ($this !== self::Interfaces && ($sha === '' || $sha !== $status['sha'])) {

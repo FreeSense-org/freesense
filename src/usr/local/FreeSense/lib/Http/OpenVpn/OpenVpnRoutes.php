@@ -40,7 +40,7 @@ final readonly class OpenVpnRoutes implements FeatureRoutes {
 	/** @return array<string,SystemCommand> */
 	public function commands(): array {
 		$commands = [];
-		foreach ([...OpenVpnServerForm::cases(), ...OpenVpnClientForm::cases(), ...OpenVpnOverrideForm::cases(), ...OpenVpnStatusForm::cases()] as $form) {
+		foreach ([...OpenVpnServerForm::cases(), ...OpenVpnClientForm::cases(), ...OpenVpnOverrideForm::cases(), ...OpenVpnWizardForm::cases(), ...OpenVpnStatusForm::cases()] as $form) {
 			$commands[$form->value] = $form;
 		}
 		return $commands;

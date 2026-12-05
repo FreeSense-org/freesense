@@ -17,19 +17,24 @@ use FreeSense\Network\Ppp\PppResetSchedule;
 use InvalidArgumentException;
 use RuntimeException;
 
-/** Interfaces > PPPs: add, edit and delete `ppps/ppp` links; Connect restarts the links that assigned interfaces use. */
+/**
+ * Interfaces > PPPs: add, edit and delete `ppps/ppp` links; Connect restarts the links that assigned interfaces use. Connect and
+ * Disconnect of one interface are the pinned Status > Interfaces buttons of a PPP interface.
+ */
 enum PppForm: string implements SystemCommand {
 	case Create = 'createPpp';
 	case Edit = 'editPpp';
 	case Remove = 'removePpp';
 	case Apply = 'applyPpp';
+	case ConnectLink = 'connectPppLink';
+	case DisconnectLink = 'disconnectPppLink';
 
 	public const string PAGE = '/interfaces/ppps';
 	public const string PATH = '/api/v1' . self::PAGE;
 	public const string ID_PATTERN = '(?:0|[1-9][0-9]{0,3})';
 
 	public function path(): string {
-		return self::PATH . match ($this) { self::Create => '', self::Edit => '/edit', self::Remove => '/remove', self::Apply => '/apply' };
+		return self::PATH . match ($this) { self::Create => '', self::Edit => '/edit', self::Remove => '/remove', self::Apply => '/apply', self::ConnectLink => '/connect', self::DisconnectLink => '/disconnect' };
 	}
 
 	public function permission(): ApiPermission {
@@ -79,7 +84,9 @@ enum PppForm: string implements SystemCommand {
 
 	public function schema(?DOMDocument $document = null): array {
 		$fields = ['revision' => ['type' => 'revision', 'required' => true]];
-		if ($this !== self::Create && $this !== self::Apply) {
+		if ($this === self::ConnectLink || $this === self::DisconnectLink) {
+			$fields = ['role' => ['type' => 'string', 'required' => true, 'minBytes' => 1, 'maxBytes' => 32, 'format' => 'assignedRole', 'label' => 'Interface']];
+		} elseif ($this !== self::Create && $this !== self::Apply) {
 			$fields['id'] = ['type' => 'string', 'required' => true, 'maxBytes' => 4, 'format' => 'digitsOrEmpty', 'label' => 'PPP'];
 		}
 		if ($this === self::Create || $this === self::Edit) {
@@ -95,6 +102,24 @@ enum PppForm: string implements SystemCommand {
 
 	public function execute(ConfigurationStore $store, array $values, callable $authorize): array {
 		try {
+			if ($this === self::ConnectLink || $this === self::DisconnectLink) {
+				return $store->withLockedDocument(function (DOMDocument $doc) use ($values, $authorize): array {
+					$authorize($doc);
+					$role = (string)$values['role'];
+					if (!in_array($role, PppLink::roles($doc), true)) {
+						throw new FormError(422, 'invalid_fields', 'This interface does not use a PPP link.', ['role' => 'This interface does not use a PPP link.']);
+					}
+					if (PHP_OS !== 'FreeBSD') {
+						throw new FormError(503, 'service_unavailable', 'PPP links require FreeBSD.');
+					}
+					$link = new PppLink();
+					if ($this === self::DisconnectLink) {
+						$link->stop($role);
+						return ['message' => 'Disconnected the PPP link of ' . strtoupper($role) . '. Use Connect to start it again.'];
+					}
+					return ['message' => $link->configure($doc, $role)];
+				});
+			}
 			if ($this === self::Apply) {
 				return $store->withLockedDocument(static function (DOMDocument $doc) use ($values, $authorize): array {
 					$authorize($doc);
@@ -194,6 +219,17 @@ enum PppForm: string implements SystemCommand {
 			}
 		}
 		sort($network);
-		return ['network' => $network, 'modem' => $modems];
+		// CARP virtual IPs (1.2 `_vip<id>`): the link then runs on the CARP master only.
+		$carp = [];
+		try {
+			foreach (\FreeSense\Network\VirtualIp\VirtualIps::entries($doc) as $vip) {
+				if ($vip['mode'] === 'carp') {
+					$carp[] = ['value' => '_vip' . $vip['id'], 'address' => $vip['address'], 'role' => strtoupper($vip['role']), 'vhid' => $vip['vhid']];
+				}
+			}
+		} catch (\Throwable) {
+			$carp = [];
+		}
+		return ['network' => $network, 'modem' => $modems, 'carp' => $carp];
 	}
 }

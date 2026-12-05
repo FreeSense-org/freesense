@@ -5,7 +5,7 @@ namespace FreeSense\Http;
 
 use FreeSense\Auth\Accounts\BcryptHasher;
 use FreeSense\Auth\{LoginThrottle,PasswordSignIn,SessionKeys,SignInRefused};
-use FreeSense\Auth\Servers\{AuthServers,ConfiguredCaRefids,ExternalAuthCache,ExternalAuthenticator,WebGuiAuthSettings};
+use FreeSense\Auth\Servers\{AuthServers,ConfiguredCaRefids,ExternalAuthCache,ExternalAuthenticator,RadiusChallenges,WebGuiAuthSettings};
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Auth\TwoFactor\ClockStatus;
 use FreeSense\System\Ssh\SshTwoFactorService;
@@ -42,7 +42,8 @@ final readonly class SignInRoutes {
 		return new PasswordSignIn($store, new BcryptHasher(), new LoginThrottle($directory), new SessionKeys($directory, SessionKeys::LIFETIME, $idle),
 			$log, ExternalAuthenticator::standard($log, new ExternalAuthCache($directory)), new AuthServers(new ConfiguredCaRefids()),
 			// A completed enrolment reaches SSH; a failure is logged and shown by SshTwoFactorService.
-			shell: static function () use ($store): void { SshTwoFactorService::standard()?->tryApply($store); });
+			shell: static function () use ($store): void { SshTwoFactorService::standard()?->tryApply($store); },
+			challenges: new RadiusChallenges($directory));
 	}
 
 	/**

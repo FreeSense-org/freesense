@@ -27,6 +27,7 @@ final readonly class InterfacesRoutes implements FeatureRoutes {
 			'/assets/interfaces/nic-settings.css' => ManagementRoute::NicSettingsStyles,
 			'/assets/interfaces/interface-ipv6.js' => ManagementRoute::InterfaceIpv6Script,
 			'/assets/interfaces/interface-link.js' => ManagementRoute::InterfaceLinkScript,
+			'/assets/interfaces/interface-wireless.js' => ManagementRoute::InterfaceWirelessScript,
 			'/api/v1/interfaces/wan' => ManagementRoute::WanSettings,
 			InterfaceGroupForm::PAGE => ManagementRoute::Shell,
 			InterfaceGroupForm::PAGE . '/edit' => ManagementRoute::Shell,
@@ -55,6 +56,7 @@ final readonly class InterfacesRoutes implements FeatureRoutes {
 			[ManagementRoute::InterfaceDevicesScript, 'www/assets/interfaces/devices.js', 'text/javascript'],
 			[ManagementRoute::InterfaceIpv6Script, 'www/assets/interfaces/interface-ipv6.js', 'text/javascript'],
 			[ManagementRoute::InterfaceLinkScript, 'www/assets/interfaces/interface-link.js', 'text/javascript'],
+			[ManagementRoute::InterfaceWirelessScript, 'www/assets/interfaces/interface-wireless.js', 'text/javascript'],
 		];
 	}
 
@@ -68,7 +70,7 @@ final readonly class InterfacesRoutes implements FeatureRoutes {
 			[ApiPermission::StaticIpv6Settings, ManagementRoute::StaticIpv6Settings],
 			[ApiPermission::NicSettings, ManagementRoute::NicSettings, ManagementRoute::NicSettingsAdapter, ManagementRoute::NicSettingsProfile],
 			[null, ManagementRoute::NicSettingsScript, ManagementRoute::NicSettingsStyles, ManagementRoute::InterfaceGroupsScript,
-				ManagementRoute::InterfaceIpv6Script, ManagementRoute::InterfaceLinkScript, ManagementRoute::InterfaceDevicesScript],
+				ManagementRoute::InterfaceIpv6Script, ManagementRoute::InterfaceLinkScript, ManagementRoute::InterfaceDevicesScript, ManagementRoute::InterfaceWirelessScript],
 		];
 	}
 
@@ -81,18 +83,23 @@ final readonly class InterfacesRoutes implements FeatureRoutes {
 		foreach ([
 			...InterfaceAssignmentForm::cases(),
 			...InterfaceSettingsForm::cases(),
+			...Dhcp4ClientForm::cases(),
 			...Dhcp6ClientForm::cases(),
 			...InterfaceGroupForm::cases(),
 			...NicSettingsForm::cases(),
 			...PppForm::cases(),
 			...VlanForm::cases(),
 			...QinqForm::cases(),
+			...WirelessForm::cases(),
+			...WirelessSettingsForm::cases(),
+			...WirelessStatusForm::cases(),
 			...VxlanForm::cases(),
 			...GreForm::cases(),
 			...GifForm::cases(),
 			...BridgeForm::cases(),
 			...LaggForm::cases(),
 			...\FreeSense\Http\Firewall\CarpStatusForm::cases(),
+			...InterfaceStatusForm::cases(),
 		] as $form) {
 			$commands[$form->value] = $form;
 		}

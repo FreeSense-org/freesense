@@ -13,6 +13,7 @@ use FreeSense\Notifications\Smtp\SmtpClient;
 use FreeSense\Notifications\Smtp\SmtpNotifier;
 use FreeSense\Notifications\Smtp\SmtpTransport;
 use FreeSense\Notifications\Smtp\StreamSmtpTransport;
+use FreeSense\System\Misc\ProxySettings;
 
 /** Builds the channel implementations for a set of saved settings, over the transports it was given. */
 final readonly class NotifierFactory {
@@ -20,7 +21,7 @@ final readonly class NotifierFactory {
 
 	/** The transports that reach the network. Tests build the factory with fakes instead. */
 	public static function standard(): self {
-		return new self(new StreamSmtpTransport(), new HttpsPoster(new SystemHostResolver(), new StreamHttpsTransport()));
+		return new self(new StreamSmtpTransport(), new HttpsPoster(new SystemHostResolver(), new StreamHttpsTransport(ProxySettings::standard(...))));
 	}
 
 	/** @return array<string,Notifier> by channel value */

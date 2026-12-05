@@ -110,6 +110,7 @@ final readonly class DiagnosticsRoutes implements FeatureRoutes {
 		$commands = [
 			TestPortForm::OPERATION => new TestPortForm(),
 			ResetStatesForm::OPERATION => new ResetStatesForm(),
+			KillStatesForm::OPERATION => new KillStatesForm(),
 			PingForm::OPERATION => new PingForm(),
 			TracerouteForm::OPERATION => new TracerouteForm(),
 			DnsLookupForm::OPERATION => new DnsLookupForm(),
@@ -118,8 +119,9 @@ final readonly class DiagnosticsRoutes implements FeatureRoutes {
 			SmartTestForm::ABORT => new SmartTestForm(true),
 			TableChangeForm::REMOVE => new TableChangeForm(),
 			TableChangeForm::EMPTY => new TableChangeForm(true),
+			TableRefreshForm::OPERATION => new TableRefreshForm(),
 		];
-		foreach (PacketCaptureForm::cases() as $form) {
+		foreach ([...PacketCaptureForm::cases(), ...PowerForm::cases(), ...FactoryDefaultsForm::cases()] as $form) {
 			$commands[$form->value] = $form;
 		}
 		$commands += NeighborCommand::all();

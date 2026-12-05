@@ -127,6 +127,9 @@ backupCheck($store->read() === $before && $ran === [], 'Nothing ran.');
 $result = $screen->run($say('FACTORY RESET'), $say('long-enough-password'));
 backupCheck(str_contains($result, 'rebooting') && $ran === ['packages', 'reboot'] && !str_contains($store->read(), 'changed')
 	&& !str_contains($store->read(), 'installedpackages'), 'Reset: ' . $result);
+$note = json_decode((string)@file_get_contents($store->directory . '/config-revision.json'), true);
+backupCheck(is_array($note) && preg_match('/\A[A-Za-z0-9._-]+@console\z/', (string)$note['user']) === 1 && $note['description'] === 'Factory reset'
+	&& FreeSense\Config\ChangeAttribution::current() === null, 'The factory reset is its own attributed action of the console.');
 
 foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($work, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST) as $file) {
 	$file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());

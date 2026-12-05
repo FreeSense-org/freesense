@@ -42,6 +42,32 @@ final readonly class Pfctl {
 		$this->run(['-M', '-k', 'gateway', '-k', $gateway]);
 	}
 
+	/**
+	 * End the states of one address or aligned network. Without a destination both directions are ended (states from and to
+	 * the address); with one, the states from the source to the destination and the ones back. Literal addresses only.
+	 */
+	public function killStates(string $source, ?string $destination = null): void {
+		$ips = [];
+		foreach (array_filter([$source, $destination], static fn(?string $address): bool => $address !== null) as $address) {
+			$ip = IpLiteral::parse($address);
+			if ($ip === null || str_contains($address, '%') || ($ip->prefix !== null && !$ip->isNetwork())) {
+				throw new InvalidArgumentException('Use a literal IP address or network.');
+			}
+			$ips[] = $ip;
+		}
+		if ($destination !== null && $ips[0]->version() !== $ips[1]->version()) {
+			throw new InvalidArgumentException('The source and the destination must use the same IP version.');
+		}
+		if ($destination === null) {
+			$any = $ips[0]->version() === 4 ? '0.0.0.0/0' : '::/0';
+			$this->run(['-k', $source]);
+			$this->run(['-k', $any, '-k', $source]);
+			return;
+		}
+		$this->run(['-k', $source, '-k', $destination]);
+		$this->run(['-k', $destination, '-k', $source]);
+	}
+
 	/** Flush the whole state table (`pfctl -F states`), as the pinned "Flush all states on gateway failure" did. */
 	public function flushStates(): void {
 		$this->run(['-F', 'states']);

@@ -67,6 +67,13 @@ try {
 		observe: static fn() => throw new RuntimeException('no lease'))->text;
 	urlCheck(str_contains($text, "from <$table>") && !str_contains($text, "table <$table>"), "The rule references the external table:\n$text");
 	urlCheck(!str_contains($text, UrlTables::tableName('feeds')), 'A pass rule inverting a never downloaded list is left out.');
+	// One dual pass is still one stored rule. Dropping its inversion must also remove both compiled halves.
+	$dualSource = str_replace('<protocol>tcp</protocol><source><address>feeds</address>', '<ipprotocol>inet46</ipprotocol><protocol>tcp</protocol><source><address>feeds</address>', $source);
+	$dualXml = ConfigurationImporter12::forAppliance($dualSource, true)['xml'];
+	$dual = SavedCandidate::fromDocument(ConfigurationDocument::parse($dualXml), lookup: static fn(array $n): array => array_fill_keys($n, [4 => ['192.0.2.80'], 6 => []]));
+	urlCheck(!str_contains($dual->text, UrlTables::tableName('feeds')) && str_contains($dual->text, "from <$table>") && !in_array('Others', array_column($dual->rules, 'description'), true), 'Unavailable dual inversion changed another rule or left one half open.');
+	$replay = SavedCandidate::fromInput($dual->ruleRevision, $dual->natRevision, $dual->input());
+	urlCheck($replay->text === $dual->text && $replay->input() === $dual->input(), 'Omitted dual inversion changed the journal generation.');
 	$refused = ConfigurationImporter12::analyse(str_replace('<type>url_ports</type>', '<type>urltable_ports</type><url>https://lists.example.org/p.txt</url>', $source));
 	urlCheck(str_contains(implode(' ', $refused['report']['unsupported']), 'feedports'), 'A port table without entries is listed.');
 

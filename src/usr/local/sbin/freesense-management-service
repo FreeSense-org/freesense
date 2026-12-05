@@ -87,7 +87,7 @@ try {
 			if ($web->address !== null) {
 				echo 'url=', $web->url(), "\n";
 				try {
-					echo 'fingerprint=', ServerCertificate::forAddress($keys, $web->address)->fingerprint, "\n";
+					echo 'fingerprint=', WebUiCertificate::select($keys, $web->address, $store->document(), false)->fingerprint, "\n";
 				} catch (Throwable) {
 					echo "fingerprint=\n";
 				}
@@ -98,7 +98,7 @@ try {
 					if (!$web->active()) {
 						return false;
 					}
-					$tls = ServerCertificate::forAddress($keys, (string)$web->address);
+					$tls = WebUiCertificate::select($keys, (string)$web->address, $doc, false);
 					return $service->running($web->endpoint($tls->fingerprint), $tls);
 				});
 				echo 'permit=confirmed', "\n", 'running=', $ready ? 'yes' : 'no', "\n";
@@ -124,7 +124,10 @@ try {
 		$live = $change->withListener(static function (DOMDocument $doc) use ($keys, $service, $argv, &$permitted): bool {
 			$web = WebUiSettings::resolve($doc);
 			if ($web->active()) {
-				$tls = WebUiCertificate::ensure($keys, (string)$web->address, create: $argv[1] !== 'status');
+				$tls = WebUiCertificate::select($keys, (string)$web->address, $doc, $argv[1] !== 'status', fallbackReason: $fallback);
+				if ($fallback !== null) {
+					fwrite(STDERR, "LAN management: $fallback The built-in certificate is used.\n");
+				}
 				$endpoint = $web->endpoint($tls->fingerprint);
 			} else {
 				$endpoint = LanManagement::fromDocument($doc);

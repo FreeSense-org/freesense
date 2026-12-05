@@ -3,6 +3,7 @@ declare(strict_types=1);
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 
 use FreeSense\Config\ConfigurationStore;
+use FreeSense\Firewall\Activation\PolicyPreview;
 
 require dirname(__DIR__) . '/src/usr/local/FreeSense/autoload.php';
 
@@ -94,7 +95,7 @@ try {
 		null, 'invalid second destination', 'Rule 2 destination');
 	checkPreview(!str_contains($error, $rejected), 'Preview echoed the rejected destination');
 	expectPreview($directory, $encode([$subnetBlock, $exception]), $deny . $block . $pass . $forward, 'reversed first match');
-	expectPreview($directory, $encode(array_fill(0, 1000, $subnetBlock)), $deny . str_repeat($block, 1000), '1000 rules');
+	expectPreview($directory, $encode(array_fill(0, PolicyPreview::MAX_RULES, $subnetBlock)), $deny . str_repeat($block, PolicyPreview::MAX_RULES), PolicyPreview::MAX_RULES . ' rules');
 	$allNetworks = ['action' => 'block', 'source' => '0.0.0.0/0', 'destination' => '203.0.113.21/32'];
 	expectPreview($directory, $encode([$allNetworks]), $deny . "block drop in quick on em0 inet from 0.0.0.0/0 to 203.0.113.21/32\n",
 		'canonical zero-prefix and host-prefix networks');
@@ -133,7 +134,7 @@ JSON;
 		'malformed prefix' => $encode([array_replace($exception, ['destination' => '198.51.100.0/33'])]),
 		'IPv6 destination' => $encode([array_replace($exception, ['destination' => '2001:db8::1'])]),
 		'bad later rule' => $encode([$exception, $subnetBlock, array_replace($dnsHost, ['source' => 'example.invalid'])]),
-		'1001 rules' => $encode(array_fill(0, 1001, $subnetBlock)),
+		(PolicyPreview::MAX_RULES + 1) . ' rules' => $encode(array_fill(0, PolicyPreview::MAX_RULES + 1, $subnetBlock)),
 		'input over 1 MiB' => str_repeat(' ', 1048575) . '[]',
 	] as $label => $bad) {
 		expectPreview($directory, $bad, null, $label);

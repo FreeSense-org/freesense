@@ -5,6 +5,7 @@
   "pagePath": "/system/central-management",
   "provider": "FreeSense\\Packages\\Fleet\\Status",
   "pageGrant": "page-system-fleet",
+  "archiveName": "fleet-controller-copies.json",
   "area": "packages.fleet",
   "operations": {
     "check": {
@@ -119,6 +120,19 @@
     "originEnableManaged": {
       "path": "origin-enable-managed",
       "label": "Enable managed loopback origin",
+      "encoding": "json",
+      "fields": {}
+    },
+    "replicasEnable": {
+      "path": "replicas-enable",
+      "label": "Allow controller copies",
+      "encoding": "json",
+      "confirmation": "Allow the controller to store encrypted copies of its own backups on this firewall?",
+      "fields": {}
+    },
+    "replicasDisable": {
+      "path": "replicas-disable",
+      "label": "Stop controller copies",
       "encoding": "json",
       "fields": {}
     },

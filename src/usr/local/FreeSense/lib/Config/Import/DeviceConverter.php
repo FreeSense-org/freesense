@@ -44,7 +44,7 @@ final class DeviceConverter implements SectionConverter {
 		try {
 			$record = $kind->record($kind->values($source), null, $accepted, $context->target, $observed);
 			// An existing device name (older naming schemes, or the unit number) stays, so assignments keep matching.
-			foreach (['vlanif', 'laggif', 'bridgeif', 'gifif', 'greif', 'vxlanif', 'mac'] as $name) {
+			foreach (['vlanif', 'laggif', 'bridgeif', 'gifif', 'greif', 'vxlanif', 'cloneif', 'mac'] as $name) {
 				if (($source[$name] ?? '') !== '' && isset($record[$name])) {
 					$record[$name] = $source[$name];
 				}
@@ -72,11 +72,12 @@ final class DeviceConverter implements SectionConverter {
 	/** Every port the device entries name that no entry creates, as an observed Ethernet port. */
 	private function ports(ImportContext $context): array {
 		$ports = [];
-		foreach (['vlans/vlan' => 'if', 'qinqs/qinqentry' => 'if', 'laggs/lagg' => 'members'] as $path => $field) {
+		foreach (['vlans/vlan' => 'if', 'qinqs/qinqentry' => 'if', 'laggs/lagg' => 'members', 'wireless/clone' => 'if'] as $path => $field) {
 			foreach ($context->entries($path) as $element) {
 				foreach (explode(',', ImportContext::text($element, $field)) as $name) {
 					if (preg_match('/\A[a-z][a-z0-9_]*[0-9]\z/', $name = trim($name)) === 1) {
-						$ports[$name] = ['mac' => '00:00:00:00:00:00', 'flags' => ['UP']];
+						// The parent of a wireless clone is a wireless adapter, which the kind only accepts as one.
+						$ports[$name] = ['mac' => '00:00:00:00:00:00', 'flags' => ['UP']] + ($path === 'wireless/clone' ? ['media' => 'IEEE 802.11 Wireless Ethernet'] : []);
 					}
 				}
 			}

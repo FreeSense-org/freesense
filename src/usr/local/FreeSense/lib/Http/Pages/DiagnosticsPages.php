@@ -15,6 +15,13 @@ final class DiagnosticsPages {
 		return [
 			new PageDefinition('diagnostics-limiter-info', \FreeSense\Http\Firewall\LimiterInfoPage::PAGE, 'Limiter Info', 'Diagnostics', null,
 				ApiPermission::LimiterInfo, null, '/assets/diagnostics/limiter-info.js', null, \FreeSense\Http\Firewall\LimiterInfoPage::class),
+			new PageDefinition('diagnostics-reboot', \FreeSense\Http\Diagnostics\PowerForm::REBOOT_PAGE, 'Reboot', 'Diagnostics', null,
+				ApiPermission::RebootPage, null, '/assets/diagnostics/reboot.js', null, \FreeSense\Http\Diagnostics\PowerPage::class),
+			new PageDefinition('diagnostics-halt', \FreeSense\Http\Diagnostics\PowerForm::HALT_PAGE, 'Halt System', 'Diagnostics', null,
+				ApiPermission::HaltPage, null, '/assets/diagnostics/halt.js', null, \FreeSense\Http\Diagnostics\PowerPage::class),
+			new PageDefinition('diagnostics-factory-defaults', \FreeSense\Http\Diagnostics\FactoryDefaultsForm::PAGE, 'Factory Defaults', 'Diagnostics', null,
+				ApiPermission::FactoryDefaultsPage, null, '/assets/diagnostics/factory-defaults.js', \FreeSense\Http\Diagnostics\FactoryDefaultsForm::class,
+				\FreeSense\Http\Diagnostics\PowerPage::class),
 			new PageDefinition('diagnostics-backup', \FreeSense\Http\Backup\BackupForm::PAGE, 'Backup & Restore', 'Diagnostics', null,
 				ApiPermission::Backup, null, '/assets/diagnostics/backup.js',
 				\FreeSense\Http\Backup\BackupForm::class, \FreeSense\Http\Backup\BackupPage::class, tabGroup: 'diagnostics-backup'),

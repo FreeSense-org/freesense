@@ -59,7 +59,11 @@ final readonly class NativeStaticRoutes {
 					throw new DomainException('A route next hop must not belong to the firewall.');
 				}
 			}
-			(new IpDefaultRoute($this->command, $family, $this->facts))->requireOnLink(self::gateway($route), $name, 0);
+			$table = new IpDefaultRoute($this->command, $family, $this->facts);
+			if (($route['nonlocal'] ?? false) === true) {
+				$table->addHostRoute(self::gateway($route), $name, 0);
+			}
+			$table->requireOnLink(self::gateway($route), $name, 0);
 		}
 	}
 

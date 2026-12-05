@@ -54,10 +54,12 @@ check(str_starts_with((string)Dhcp4ClientConfig::render($named, 'opt1', 'em2'), 
 
 // Without a WAN gateway the first DHCP interface owns it, unless a default gateway is selected.
 $lanOnly = doc(LAN_DHCP . OPT_DHCP);
-check(owners($lanOnly, ['lan', 'opt1']) === ['lan'] && DefaultGatewaySelection::dhcpOwnsIpv4($lanOnly), 'LAN-only DHCP does not own the route.');
+check(owners($lanOnly, ['lan', 'opt1']) === ['lan'], 'LAN-only DHCP does not own the route.');
 $selected = doc(LAN_DHCP, '<gateways><defaultgw4>GW</defaultgw4></gateways>');
 check(owners($selected, ['lan']) === [], 'A selected default gateway must own the route.');
-check(!DefaultGatewaySelection::dhcpOwnsIpv4(doc(LAN . WAN_STATIC . OPT_DHCP)), 'A secondary DHCP client blocks the default gateway choice.');
+$dual = doc(LAN . WAN_DHCP . OPT_DHCP, '<gateways><defaultgw4>Failover</defaultgw4></gateways>');
+check(owners($dual, ['wan', 'opt1']) === [], 'A selected group must own the route of both DHCP WANs.');
+check(str_starts_with((string)Dhcp4ClientConfig::render($dual, 'wan', 'em1'), 'script "'), 'The DHCP WAN client of a dual WAN takes its address only.');
 
 // The cloud shape (DHCP WAN and DHCP LAN) and a second DHCP uplink compile, confirm and translate.
 foreach ([LAN_DHCP . WAN_DHCP, LAN . WAN_DHCP . OPT_DHCP] as $interfaces) {

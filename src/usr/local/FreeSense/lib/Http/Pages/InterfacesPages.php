@@ -24,6 +24,10 @@ use FreeSense\Http\Interfaces\QinqForm;
 use FreeSense\Http\Interfaces\QinqPage;
 use FreeSense\Http\Interfaces\VlanForm;
 use FreeSense\Http\Interfaces\VlanPage;
+use FreeSense\Http\Interfaces\WirelessForm;
+use FreeSense\Http\Interfaces\WirelessPage;
+use FreeSense\Http\Interfaces\WirelessStatusForm;
+use FreeSense\Http\Interfaces\WirelessStatusPage;
 use FreeSense\Http\PageDefinition;
 
 /* Core pages of the Interfaces menu area. Add a page by appending one PageDefinition; CorePages concatenates the registries. */
@@ -44,6 +48,11 @@ final class InterfacesPages {
 				'/assets/status/carp.js', CarpStatusForm::class, CarpStatusPage::class),
 			$device('vlans', 'VLANs', ApiPermission::Vlans, ApiPermission::VlanEditor, VlanForm::class, VlanPage::class),
 			$device('qinqs', 'QinQs', ApiPermission::Qinqs, ApiPermission::QinqEditor, QinqForm::class, QinqPage::class),
+			$device('wireless', 'Wireless', ApiPermission::Wireless, ApiPermission::WirelessEditor, WirelessForm::class, WirelessPage::class),
+			// Status > Wireless: `?if=<role>` shows one interface, no query every wireless interface.
+			new PageDefinition('status-wireless', WirelessStatusForm::PAGE, 'Wireless', 'Status', null, ApiPermission::WirelessStatus, null,
+				'/assets/status/wireless.js', WirelessStatusForm::class, WirelessStatusPage::class, [], PageDefinition::DEFAULT_ID_PATTERN, ['if' => 'text:32'],
+				tabGroup: 'status-wireless-interfaces'),
 			new PageDefinition('interface-assignments', InterfaceAssignmentForm::PAGE, 'Interface Assignments', 'Interfaces', null,
 				ApiPermission::Assignments, null, '/assets/interfaces/assignments.js',
 				InterfaceAssignmentForm::class, InterfaceAssignmentsPage::class, tabGroup: 'interfaces'),

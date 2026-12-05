@@ -7,6 +7,7 @@ namespace FreeSense\Console;
 use Closure;
 use FreeSense\Auth\Accounts\AccountsNotApplied;
 use FreeSense\Auth\Accounts\ConfigurationReplacement;
+use FreeSense\Config\ChangeAttribution;
 use FreeSense\Config\ConfigurationHistory;
 use FreeSense\Auth\LanManagement;
 use FreeSense\Config\ConfigurationStore;
@@ -91,6 +92,15 @@ final readonly class ConsoleActions {
 	}
 
 	public function run(int $number, string $reply = ''): string {
+		ChangeAttribution::beginLocal('console', 'Console menu option ' . $number);
+		try {
+			return $this->dispatch($number, $reply);
+		} finally {
+			ChangeAttribution::end();
+		}
+	}
+
+	private function dispatch(int $number, string $reply): string {
 		$t = $this->text;
 		return match ($number) {
 			2 => $this->address($reply),
@@ -227,8 +237,23 @@ final readonly class ConsoleActions {
 		if ($reply !== ($reboot ? 'REBOOT' : 'POWER OFF')) {
 			return $t->t('Power action cancelled.');
 		}
+		$this->announce($reboot ? 'The appliance is rebooting now' : 'The appliance is shutting down now');
 		$result = ($this->command)(['/sbin/shutdown', $reboot ? '-r' : '-p', 'now']);
 		return $result->exitCode === 0 ? ($reboot ? $t->t('Reboot requested.') : $t->t('Poweroff requested.')) : $t->t('Power request failed.');
+	}
+
+	/** The pinned "is rebooting now" and "is shutting down now" notices, delivered before the network goes away. Never blocks the action. */
+	private function announce(string $subject): void {
+		$notice = '/usr/local/sbin/freesense-notice';
+		if (!($this->executable)($notice)) {
+			return;
+		}
+		try {
+			($this->command)([$notice, 'send', 'info', 'power', $subject]);
+			($this->command)([$notice, 'flush']);
+		} catch (\Throwable) {
+			// A notice that cannot be sent is not a reason to refuse the power action.
+		}
 	}
 
 	private function ping(string $address): string {

@@ -12,7 +12,7 @@ import {table} from '../shared/page-parts.js';
 const base = '/api/v1/system/user-manager/authservers';
 const pageSize = 25;
 const typeLabels = {ldap: 'LDAP', radius: 'RADIUS'};
-const radiusLabels = {PAP: 'PAP', CHAP_MD5: 'MD5-CHAP', MSCHAPv1: 'MS-CHAPv1 (not supported yet)', MSCHAPv2: 'MS-CHAPv2 (not supported yet)'};
+const radiusLabels = {PAP: 'PAP', CHAP_MD5: 'MD5-CHAP', MSCHAPv1: 'MS-CHAPv1', MSCHAPv2: 'MS-CHAPv2'};
 const serviceLabels = {both: 'Authentication and Accounting', auth: 'Authentication', acct: 'Accounting'};
 const scopeLabels = {one: 'One Level', subtree: 'Entire Subtree'};
 const stepLabels = {connect: 'Connection', bind: 'Bind', containers: 'Organizational units', server: 'RADIUS server', user: 'User check'};
@@ -27,7 +27,7 @@ function editorValues(type, server, state) {
 	const v = server?.values ?? {};
 	if (type === 'radius') {
 		const services = v.radius_auth_port && v.radius_acct_port ? 'both' : v.radius_auth_port ? 'auth' : v.radius_acct_port ? 'acct' : 'both';
-		return {id: server?.id ?? '', revision: state.revision, name: v.name ?? '', radius_protocol: v.radius_protocol ?? 'PAP', radius_host: v.host ?? '', radius_secret: '',
+		return {id: server?.id ?? '', revision: state.revision, name: v.name ?? '', radius_protocol: v.radius_protocol ?? 'MSCHAPv2', radius_host: v.host ?? '', radius_secret: '',
 			disable_radius_msg_auth: v.disable_radius_msg_auth === true, radius_srvcs: services, radius_auth_port: Number(v.radius_auth_port || 1812),
 			radius_acct_port: Number(v.radius_acct_port || 1813), radius_timeout: Number(v.radius_timeout || 5), radius_nasip_attribute: v.radius_nasip_attribute ?? ''};
 	}
@@ -91,7 +91,7 @@ function annotate(form, type, editing) {
 		ldap_nostrip_at: 'For example user@host becomes user when this is off.',
 		ldap_allow_unauthenticated: 'Kept as stored. A bind with an empty password is never accepted as a sign-in.',
 	} : {
-		radius_protocol: 'MS-CHAP needs legacy cryptography this system does not include yet. Choose PAP or MD5-CHAP.',
+		radius_protocol: 'MS-CHAPv2 proves the password without sending it and checks the server in return; it is the default. PAP sends the password hidden with the shared secret. A server that asks a follow-up question (Access-Challenge, for a token) is answered on the sign-in page.',
 		radius_secret: editing ? 'Leave empty to keep the stored secret.' : 'The shared secret of the server.',
 		disable_radius_msg_auth: 'Removes the Message Authenticator attribute from Access Requests. Needed by some legacy systems.',
 		radius_timeout: 'Seconds the server may take to answer. Increase it for interactive two-factor systems.',

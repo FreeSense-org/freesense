@@ -1,5 +1,5 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
-import {settingsForm} from '../shared/settings-form.js';
+import {serviceActions} from '../shared/service-actions.js';
 import {button, el, labeled} from '../shared/ui.js';
 import {message as translated} from '../shared/language.js';
 
@@ -21,6 +21,13 @@ export async function servicesPage(content, api, signal, table, facts) {
 	results.setAttribute('aria-live', 'polite');
 	let rows = [];
 	let failure;
+	let descriptor;
+	const outcome = el('p');
+	outcome.setAttribute('role', 'status');
+	const finish = async text => {
+		outcome.textContent = text ?? translated('The service action completed.');
+		await load();
+	};
 	const render = () => {
 		if (failure) {
 			results.replaceChildren(el('p', failure));
@@ -30,8 +37,9 @@ export async function servicesPage(content, api, signal, table, facts) {
 		const term = search.value.trim().toLowerCase();
 		const selected = rows.filter(row => (!filter.value || row.state === filter.value) &&
 			(row.name + ' ' + row.description).toLowerCase().includes(term));
-		const list = selected.length ? table(['Service', 'Description', 'Status'],
-			selected.map(row => [row.name, row.description, labels[row.state] ?? labels.unavailable]))
+		const list = selected.length ? table(['Service', 'Description', 'Status', 'Actions'],
+			selected.map(row => [row.name, row.description, labels[row.state] ?? labels.unavailable,
+				serviceActions(row, {descriptor, api, signal, done: text => void finish(text)})]))
 			: el('p', translated('No matching services.'));
 		results.replaceChildren(facts(totals), list);
 	};
@@ -51,13 +59,9 @@ export async function servicesPage(content, api, signal, table, facts) {
 	}
 	search.addEventListener('input', render);
 	filter.addEventListener('change', render);
-	content.append(controls, results);
-	await load();
-	if (signal.aborted) return;
+	content.append(controls, outcome, results);
 	const registry = await api.request('/api/v1/forms', {signal});
-	const descriptor = registry.operations?.controlService;
-	if (descriptor && !signal.aborted) {
-		settingsForm(content, {operation: 'controlService', descriptor, values: {service: 'filterlog'},
-			title: 'Firewall log collector controls', submit: 'Perform action', api, signal, saved: load});
-	}
+	descriptor = registry.operations?.controlService;
+	if (signal.aborted) return;
+	await load();
 }

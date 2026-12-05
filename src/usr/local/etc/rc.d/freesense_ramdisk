@@ -1,0 +1,29 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# PROVIDE: freesense_ramdisk
+# REQUIRE: mountcritlocal
+# BEFORE: var tmp cleanvar syslogd
+# KEYWORD: nojail shutdown
+# RAM disks for /tmp and /var (System > Advanced > Miscellaneous), the saved state restored at boot and saved at shutdown. Nothing
+# happens unless the RAM disks are switched on in the configuration. A failure is reported and never stops the boot.
+# shellcheck source=/dev/null
+. /etc/rc.subr
+name=freesense_ramdisk
+# rc.subr reads these variables in run_rc_command.
+# shellcheck disable=SC2034
+rcvar=freesense_ramdisk_enable
+# shellcheck disable=SC2034
+start_cmd=freesense_ramdisk_start
+# shellcheck disable=SC2034
+stop_cmd=freesense_ramdisk_stop
+freesense_ramdisk_start() {
+	/usr/local/sbin/freesense-ramdisk boot || echo "freesense_ramdisk: the RAM disks were not set up." >&2
+	return 0
+}
+freesense_ramdisk_stop() {
+	/usr/local/sbin/freesense-ramdisk shutdown || echo "freesense_ramdisk: the state was not saved." >&2
+	return 0
+}
+load_rc_config "$name"
+: "${freesense_ramdisk_enable:=YES}"
+run_rc_command "$1"

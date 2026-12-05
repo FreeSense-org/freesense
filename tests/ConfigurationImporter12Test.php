@@ -143,7 +143,7 @@ inOrder(userLines($text), [
 ], 'Translations');
 checkImport(str_contains($text, 'binat on em0 inet from 192.168.1.20 to any -> 198.51.100.20'), '1:1 mapping');
 $stored = StoredPolicy::fromDocument(ConfigurationDocument::parse($converted['xml']))['rules'];
-checkImport(count($stored) === 11 && $stored[8]['enabled'] === false, 'Every rule is stored, the disabled one disabled: ' . count($stored));
+checkImport(count($stored) === 10 && $stored[7]['enabled'] === false, 'Every rule is stored, the disabled one disabled: ' . count($stored));
 
 // Management as in 1.2: the anti-lockout rule on the LAN, no automatic block anywhere, and the WAN stays closed by default.
 $webui = static function (string $xml): string {
@@ -337,9 +337,8 @@ checkImport(ConfigurationImporter12::forAppliance($full)['report']['unsupported'
 $services = $variant('<aliases>', '<unbound><enable></enable><active_interface>all</active_interface><outgoing_interface>all</outgoing_interface>'
 	. '<port></port><custom_options>' . base64_encode('include: /etc/passwd') . '</custom_options><sslcertref>abc</sslcertref><dnssec></dnssec><forwarding></forwarding><python_order>pre_validator</python_order>'
 	. '<hosts><host>nas</host><domain>lab.test</domain><ip>192.168.1.20</ip><descr></descr><aliases></aliases></hosts></unbound><aliases>');
-$listed($services, 'Custom options', 'forwarding mode has no fixed DNS server');
 $resolver = ResolverSettings::fromDocument(ConfigurationDocument::parse($services['xml']));
-checkImport($resolver->enabled && $resolver->listen === ['all'] && $resolver->outgoing === ['all'] && $resolver->dnssec && count($resolver->hosts) > 0, 'The resolver reads the converted section.');
+checkImport($resolver->enabled && $resolver->listen === ['all'] && $resolver->outgoing === ['all'] && $resolver->dnssec && count($resolver->hosts) > 0 && $resolver->forwardSystem, 'The resolver reads the converted section, with forwarding mode.');
 // 1.2 ran without query name minimisation unless its element was there; the import keeps either.
 $minimised = static fn(array $result): bool => \FreeSense\Dns\ResolverOptions::snapshot(ConfigurationDocument::parse($result['xml']))['qname-minimisation'];
 checkImport(!$minimised($services), 'A 1.2 resolver without the element stays without minimisation.');

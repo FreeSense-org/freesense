@@ -21,6 +21,7 @@ enum ManagementRoute {
 	case ZfsStatus;
 	case StorageStatus;
 	case StorageWidgetScript;
+	case DashboardWidgetsScript;
 	case DashboardLayout;
 	case DashboardScript;
 	case Notices;
@@ -56,6 +57,7 @@ enum ManagementRoute {
 	case DiagnosticFiltersScript;
 	case DefaultRuleLogging;
 	case LogStorage;
+	case LogPolicy;
 	case LogDisplay;
 	case LogDisplayScript;
 	case RemoteSyslog;
@@ -120,6 +122,8 @@ enum ManagementRoute {
 	case LiveChartScript;
 	case ApplyChangesScript;
 	case RecordListScript;
+	case ServiceActionsScript;
+	case ServicesWidgetScript;
 	case UplotScript;
 	case UplotStyles;
 	case LiveChartStyles;
@@ -129,6 +133,7 @@ enum ManagementRoute {
 	case AppearanceScript;
 	case PersonalKeysScript;
 	case PersonalKeys;
+	case OwnSessions;
 	case MyKeyInventory;
 	case AllKeyInventory;
 	case KeyRecipients;
@@ -203,6 +208,7 @@ enum ManagementRoute {
 	case NicSettingsStyles;
 	case InterfaceIpv6Script;
 	case InterfaceLinkScript;
+	case InterfaceWirelessScript;
 	case AccountUsers;
 	case AccountUser;
 	case AccountGroups;
@@ -219,6 +225,7 @@ enum ManagementRoute {
 	case Logout;
 	case SignInScript;
 	case Forms;
+	case OpenApi;
 	case Packages;
 	case PackageDetail;
 	case PackageDownload;

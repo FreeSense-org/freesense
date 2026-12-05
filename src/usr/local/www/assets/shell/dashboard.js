@@ -13,9 +13,9 @@ const links = [
 ];
 const quickIcons = {firewall:'firewall',interfaces:'interfaces',firewallLogs:'status',configurationHistory:'save',states:'exchange',routes:'tools',packages:'package'};
 const widgetIcons = {system:'gauge',interfaces:'interfaces',traffic:'traffic',gateways:'routing','dhcp-leases':'leases','quick-actions':'bolt',
-	zfs:'states',storage:'boot-environment',openvpn:'tunnel',ipsec:'ipsec',ntp:'time',dyndns:'refresh',wol:'power','captive-portal':'users'};
+	zfs:'states',storage:'boot-environment',openvpn:'tunnel',ipsec:'ipsec',ntp:'time',dyndns:'refresh',wol:'power','captive-portal':'users',services:'service'};
 const widgetTones = {system:'accent',interfaces:'info',traffic:'info',gateways:'pass','dhcp-leases':'warn','quick-actions':'accent',zfs:'pass',
-	storage:'info',openvpn:'pass',ipsec:'pass',ntp:'info',dyndns:'info',wol:'accent','captive-portal':'info'};
+	storage:'info',openvpn:'pass',ipsec:'pass',ntp:'info',dyndns:'info',wol:'accent','captive-portal':'info',services:'pass'};
 const GAP = 18, ROW = 6, HISTORY_SECONDS = 300, HISTORY_POINTS = 400;
 const windows = {'1m':60,'2m':120,'5m':300};
 const refreshLabel = seconds => seconds === 0 ? message('Off') : seconds === 60 ? message('Every minute')
@@ -140,7 +140,7 @@ function widgetContent(row,data,ctx) {
 	}
 	if (!data) { const wait = el('p',message('Reading status…')); wait.className = 'fs-wempty'; return wait; }
 	if (data.failed) { const bad = el('p',message('Status is unavailable. Refresh to try again.')); bad.className = 'fs-wempty'; return bad; }
-	if (row.type === 'system') return data.render(data.info,data.live,row.size === 'lg' || row.detail === 'full',ctx.streaming());
+	if (row.type === 'system') return data.render(data.info,data.live,row.size === 'lg' || row.detail === 'full',ctx.streaming(),data.update);
 	if (data.packageBody) return data.packageBody;
 	if (row.type === 'gateways') {
 		const region = el('div'), measure = (n,unit)=>Number.isFinite(n) ? Number(n.toFixed(2))+unit : '—';
@@ -169,8 +169,11 @@ function widgetContent(row,data,ctx) {
 	if (row.type === 'storage') return data.render(data.value,row.all);
 	if (row.type === 'openvpn') return data.render(data.value,row.size);
 	if (row.type === 'ntp') return data.render(data.value,row.size);
+	if (row.type === 'services') return data.render(data.value,row.size,data.context);
 	if (row.type === 'ipsec') return data.render(data.value,row.size);
 	if (row.type === 'captive-portal') return data.render(data.value,data.context);
+	if (['log','carp','smart','installed-packages'].includes(row.type)) return data.render(data.value,row);
+	if (row.type === 'thermal' || row.type === 'interface-stats') return data.render(data.value,row);
 	if (row.type === 'dyndns' || row.type === 'wol') {
 		const box = el('div');
 		box.append(data.render(data.value,data.context), pageLink(row.type === 'wol' ? 'Wake-on-LAN' : 'Dynamic DNS',
@@ -339,14 +342,16 @@ export async function dashboardPage(content,api,signal,permissions,table,startsL
 		}
 		if (type === 'system') {
 			const currentInfo = systemInfo && Date.now()-systemInfo.at<60000;
-			const [info,live,renderer]=await Promise.allSettled([
+			const [info,live,renderer,update]=await Promise.allSettled([
 				currentInfo ? systemInfo.value : api.request(registry.reads.systemInfo.path,{signal:requestSignal}),
 				api.request(registry.reads.systemMetrics.path,{signal:requestSignal}),import('../status/system.js'),
+				// The update notice needs the update grant; without it the row is simply absent.
+				operations.checkSystemUpdate ? api.request('/api/v1/system/update',{signal:requestSignal}) : Promise.reject(new Error('no grant')),
 			]);
 			if (requestSignal.aborted) return null;
 			if (!currentInfo && info.status==='fulfilled') systemInfo={at:Date.now(),value:info.value};
 			if (renderer.status!=='fulfilled') throw new Error('System display is unavailable.');
-			return {info:info.value,live:live.value,render:renderer.value.systemWidget};
+			return {info:info.value,live:live.value,render:renderer.value.systemWidget,update:update.status==='fulfilled' ? update.value : null};
 		}
 		if (type === 'interfaces') return orderedInterfaces(await readNics(), item => item.description || item.name);
 		if (type === 'traffic') return readNics();
@@ -363,6 +368,10 @@ export async function dashboardPage(content,api,signal,permissions,table,startsL
 			const [value,module] = await Promise.all([api.request('/api/v1/status/ntp',{signal:requestSignal}),import('../status/ntp.js')]);
 			return {value,render:module.ntpWidget};
 		}
+		if (type === 'services') {
+			const [value,module] = await Promise.all([api.request('/api/v1/status/services',{signal:requestSignal}),import('../shared/services-widget.js')]);
+			return {value,render:module.servicesWidget,context:{api,operations,signal:requestSignal,reload:()=>refresh('services')}};
+		}
 		if (type === 'ipsec') {
 			const [value,module] = await Promise.all([api.request('/api/v1/status/ipsec',{signal:requestSignal}),import('../status/ipsec.js')]);
 			return {value,render:module.ipsecWidget};
@@ -378,6 +387,30 @@ export async function dashboardPage(content,api,signal,permissions,table,startsL
 		if (type === 'captive-portal') {
 			const module = await import('../status/captive-portal.js');
 			return {value:await module.portalWidgetData(api,requestSignal),render:module.portalWidget,context:{api,operations,signal:requestSignal}};
+		}
+		if (type === 'log') {
+			const [module,row] = [await import('../status/dashboard-widgets.js'),widgets.find(item=>item.type === 'log') ?? {}];
+			return {value:await module.logData(api,registry.reads.firewallLogs,row,requestSignal),render:module.logWidget};
+		}
+		if (type === 'carp') {
+			const [value,module] = await Promise.all([api.request('/api/v1/status/carp',{signal:requestSignal}),import('../status/dashboard-widgets.js')]);
+			return {value,render:module.carpWidget};
+		}
+		if (type === 'thermal') {
+			const [value,module] = await Promise.all([api.request(registry.reads.systemMetrics.path,{signal:requestSignal}),import('../status/dashboard-widgets.js')]);
+			return {value,render:module.thermalWidget};
+		}
+		if (type === 'interface-stats') {
+			const [value,module] = await Promise.all([readNics(),import('../status/dashboard-widgets.js')]);
+			return {value,render:module.interfaceStatsWidget};
+		}
+		if (type === 'smart') {
+			const module = await import('../status/dashboard-widgets.js');
+			return {value:await module.smartData(api,registry.reads.smart,requestSignal),render:module.smartWidget};
+		}
+		if (type === 'installed-packages') {
+			const [value,module] = await Promise.all([api.request('/api/v1/system/packages',{signal:requestSignal}),import('../status/dashboard-widgets.js')]);
+			return {value,render:module.packagesWidget};
 		}
 		if (type === 'dhcp-leases') return api.request(registry.reads.dhcpLeases.path,{
 			signal:requestSignal,query:new URLSearchParams({limit:widgets.find(item=>item.type === 'dhcp-leases')?.limit ?? '12'})});

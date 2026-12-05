@@ -22,7 +22,13 @@ use FreeSense\Config\FactoryReset;
 use FreeSense\System\BootEnvironments\BootEnvironmentSettings;
 use FreeSense\System\Update\SystemUpdate;
 use FreeSense\System\Update\UpdateSettings;
+use FreeSense\Console\AdministrationTools;
 use FreeSense\Console\FirewallRecovery;
+use FreeSense\Network\Interfaces\InterfaceAddresses;
+use FreeSense\System\Packages\PackageManager;
+use FreeSense\System\Packages\PackageRepositories;
+use FreeSense\System\ServiceController;
+use FreeSense\System\ServiceInventory;
 use FreeSense\Config\UsbKey;
 use FreeSense\Config\UsbSettings;
 use FreeSense\Console\FullScreenConsole;
@@ -299,7 +305,15 @@ $dispatch = static function (string $line) use ($session, $requireTerminal, $net
 			}
 			if ($number === 12) {
 				LocalAdministrator::requireFreeBsd();
-				return [(new FirewallRecovery(PolicyActivation::forStore($store), $defaultPolicy, $text))->open($ask), false];
+				$tools = new AdministrationTools(new FirewallRecovery(PolicyActivation::forStore($store), $defaultPolicy, $text), new ServiceInventory(),
+					new ServiceController(), static fn(): array => (new InterfaceAddresses())->reconfigure($store->document()),
+					static fn(): ?array => PackageManager::standard()->installed(),
+					static fn(string $name): string => PackageManager::standard()->start('install', $name, '', new PackageRepositories($store->document())),
+					static function () use ($text): string {
+						$state = PackageManager::standard()->job()->status()['state'];
+						return $state === 'idle' ? '' : $text->t('Last package operation: {state}', ['state' => $state]);
+					}, $text);
+				return [$tools->open($ask), false];
 			}
 			if ($number === 9 || $number === 10) {
 				LocalAdministrator::requireFreeBsd();

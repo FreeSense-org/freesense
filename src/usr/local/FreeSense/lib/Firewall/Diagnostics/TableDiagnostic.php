@@ -5,6 +5,9 @@ namespace FreeSense\Firewall\Diagnostics;
 
 use FreeSense\Firewall\Aliases\AliasCatalog;
 use FreeSense\Firewall\Aliases\AliasTables;
+use FreeSense\Firewall\Aliases\UrlAliases;
+use FreeSense\Firewall\Aliases\UrlTables;
+use FreeSense\Firewall\Automatic\BogonTables;
 use DOMDocument;
 use DomainException;
 use FreeSense\Validation\InvalidField;
@@ -21,10 +24,18 @@ final readonly class TableDiagnostic {
 			foreach (AliasCatalog::Addresses->draft($doc)['aliases'] as $alias) {
 				$labels[AliasTables::nativeName($alias['name'])] = $alias['name'];
 			}
+			foreach (UrlAliases::entries($doc) as $alias) {
+				$labels[UrlTables::tableName($alias->name)] = $alias->name;
+			}
 			return $labels;
 		} catch (Throwable) {
 			return [];
 		}
+	}
+
+	/** What "Update now" does for a table: `bogons` (download the list again), `url` (refresh the URL alias) or null. */
+	public static function refreshKind(string $table): ?string {
+		return in_array($table, [BogonTables::TABLE4, BogonTables::TABLE6], true) ? 'bogons' : (UrlTables::ownTable($table) ? 'url' : null);
 	}
 
 	public function read(TableFilter $filter, array $labels): array {
@@ -32,7 +43,7 @@ final readonly class TableDiagnostic {
 		$tables = [];
 		foreach ($listing['tables'] as $name => $flags) {
 			$tables[] = ['name' => $name, 'label' => $labels[$name] ?? $name, 'kind' => isset($labels[$name]) ? 'alias' : 'system',
-				'constant' => PfTables::constant($flags)];
+				'constant' => PfTables::constant($flags), 'refresh' => self::refreshKind($name)];
 		}
 		usort($tables, static fn(array $a, array $b): int => [$a['label'], $a['name']] <=> [$b['label'], $b['name']]);
 		if ($filter->table !== null && !isset($listing['tables'][$filter->table])) {

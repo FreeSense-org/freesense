@@ -10,7 +10,7 @@ const byteCount = {format: value => formatNumber(value, {style: 'unit', unit: 'b
 const labels = {changed: 'Changed', added: 'Added', removed: 'Removed'};
 
 export async function configurationHistoryPage(content, api, signal, table, reload) {
-	const [{current, revisions, format, currentBytes, revisionBytes, retention}, registry] = await Promise.all([api.request(path, {signal}), api.request('/api/v1/forms', {signal})]);
+	const [{current, revisions, notes = {}, currentNote = null, format, currentBytes, revisionBytes, retention}, registry] = await Promise.all([api.request(path, {signal}), api.request('/api/v1/forms', {signal})]);
 	const operation = 'restoreNetworkConfiguration';
 	const descriptor = registry.operations[operation];
 	const remove = registry.operations.deleteConfigurationBackup;
@@ -79,7 +79,8 @@ export async function configurationHistoryPage(content, api, signal, table, relo
 			if (!signal.aborted && sequence === active) status.textContent = error.message;
 		}
 	}
-	const rows = [[current, 'Current', format, byteCount.format(currentBytes), '']];
+	const who = note => note ? [note.user, note.description] : ['', ''];
+	const rows = [[current, 'Current', ...who(currentNote), format, byteCount.format(currentBytes), '']];
 	for (const [revision, timestamp] of entries) {
 		const button = el('button', translated('Compare with current'));
 		button.type = 'button';
@@ -115,9 +116,9 @@ export async function configurationHistoryPage(content, api, signal, table, relo
 					if (!signal.aborted) await reload('Deleted backup ' + revision + '.');
 				}});
 		}
-		rows.push([timestamp, revision, format, byteCount.format(revisionBytes[revision]), actions]);
+		rows.push([timestamp, revision, ...who(notes[revision]), format, byteCount.format(revisionBytes[revision]), actions]);
 	}
-	const listing = table(['Date', 'Revision', 'Version', 'Size', 'Actions'], rows);
+	const listing = table(['Date', 'Revision', 'Changed by', 'Description', 'Version', 'Size', 'Actions'], rows);
 	content.append(listing);
 	if (entries.length) {
 		const filters = el('div');

@@ -79,6 +79,10 @@ if (fileowner(__FILE__) === 0 || (function_exists('posix_geteuid') && posix_gete
 			if (WanLease::current('em0', $dir) !== ['address' => '198.51.100.2', 'prefix' => 24, 'gateway' => '198.51.100.1']) {
 				throw new RuntimeException('The current lease with an unpadded date was not read.');
 			}
+			foreach ([['"em0"', '"em1"'], ['255.255.255.0', '255.0.255.0'], ['option routers 198.51.100.1', 'option routers 203.0.113.1']] as [$from, $to]) {
+				file_put_contents($path, str_replace($from, $to, $data));
+				if (WanLease::current('em0', $dir) !== null) throw new RuntimeException('Invalid lease supplied a routing gateway.');
+			}
 			file_put_contents($path, $data);
 			chmod($path, 0666);
 			$refuse();

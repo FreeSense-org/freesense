@@ -8,7 +8,6 @@ use FreeSense\Config\PrivateFile;
 use FreeSense\Management\WebUiBackend;
 use FreeSense\Management\WebUiSettings;
 use FreeSense\Network\Diagnostics\SnapshotCollector;
-use FreeSense\System\Certificates\PkiSection;
 use FreeSense\System\PrivateServiceState;
 use InvalidArgumentException;
 use RuntimeException;
@@ -115,22 +114,7 @@ final class RestApiListenerService {
 
 	/** Certificate and chain of a certificate reference, or null without a private key. @return array{crt:string,key:string}|null */
 	private static function certificate(DOMDocument $document, string $refid): ?array {
-		$record = (new PkiSection($document, 'cert'))->find($refid);
-		if ($record === null || PkiSection::pem($record, 'crt') === '' || PkiSection::pem($record, 'prv') === '') {
-			return null;
-		}
-		$chain = str_replace("\r", '', PkiSection::pem($record, 'crt'));
-		$authorities = new PkiSection($document, 'ca');
-		$parent = (string)($record['caref'] ?? '');
-		for ($depth = 0; $parent !== '' && $depth < 8; $depth++) {
-			$authority = $authorities->find($parent);
-			if ($authority === null) {
-				break;
-			}
-			$chain = rtrim($chain) . "\n" . str_replace("\r", '', PkiSection::pem($authority, 'crt'));
-			$parent = (string)($authority['caref'] ?? '');
-		}
-		return ['crt' => $chain, 'key' => str_replace("\r", '', PkiSection::pem($record, 'prv'))];
+		return \FreeSense\System\Certificates\ServerChain::find($document, $refid);
 	}
 
 	private function directory(string $path, int $mode): void {

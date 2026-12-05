@@ -7,6 +7,6 @@ namespace FreeSense\Config\Import;
 final class ImportConverters {
 	/** @return list<SectionConverter> */
 	public static function all(): array {
-		return [new VirtualIpConverter(), new DeviceConverter(), new InterfaceConverter(), new RoutingConverter(), new ResolverConverter(), new DhcpConverter(), new AliasConverter(), new ScheduleConverter(), new ShaperConverter(), new FirewallConverter(), new NatConverter(), new PackageRepositoryConverter(), new NetworkServicesConverter(), new NameAndWakeConverter(), new CaptivePortalConverter(), new RemoteBackupConverter()];
+		return [new VirtualIpConverter(), new DeviceConverter(), new WirelessConverter(), new InterfaceConverter(), new RoutingConverter(), new ResolverConverter(), new DhcpConverter(), new AliasConverter(), new ScheduleConverter(), new ShaperConverter(), new FirewallConverter(), new NatConverter(), new PackageRepositoryConverter(), new NetworkServicesConverter(), new NameAndWakeConverter(), new CaptivePortalConverter(), new RemoteBackupConverter()];
 	}
 }

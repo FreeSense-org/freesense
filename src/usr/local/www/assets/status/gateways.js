@@ -5,11 +5,22 @@ import {areaChart} from '../shared/live-chart.js';
 import {icon} from '../shared/icons.js';
 import {diagnosticPage, node} from '../shared/diagnostic-filters.js';
 import {message as translated, formatDateTime} from '../shared/language.js';
+import {notify} from '../shared/notify.js';
+import {rowCommand} from '../shared/settings-form.js';
+
+// The "Kill states" action of a gateway (Status > Gateways, Gateway Groups): the states that route through its address.
+function killStatesButton(address, {registry, api, signal, reload}) {
+	const descriptor = registry.operations?.killGatewayStates;
+	if (!descriptor || !address || address === 'dynamic') return null;
+	return rowCommand({icon: 'stop', label: translated('Kill states of gateway {address}', {address}), command: 'killGatewayStates', descriptor,
+		values: {gateway: address}, api, signal, danger: true, confirmation: translated('End the states that use gateway {address}? Open connections through it are interrupted.', {address}),
+		done: receipt => { notify(receipt.message); reload?.(); }});
+}
 
 const label = state => state[0].toUpperCase() + state.slice(1);
 const measure = (value,unit) => value === null ? '—' : Number(value.toFixed(2)) + unit;
 
-function rowCells(row) {
+function rowCells(row, kill) {
 	const name=node('div',row.name);
 	if (row.default) name.append(node('div','Default IPv'+row.family,'quiet'));
 	const iface=node('div',row.role.toUpperCase());
@@ -17,8 +28,10 @@ function rowCells(row) {
 	const state=node('div');
 	state.append(badge(label(row.state),{online:'pass',degraded:'warn',down:'block'}[row.state] ?? 'neutral'));
 	if (row.reason && row.reason.toLowerCase() !== row.state) state.append(node('div',row.reason,'quiet'));
-	return [name,iface,row.gateway,row.state==='disabled' ? '—' : row.monitor,
+	const cells=[name,iface,row.gateway,row.state==='disabled' ? '—' : row.monitor,
 		measure(row.latency_ms,' ms'),measure(row.deviation_ms,' ms'),measure(row.loss_percent,'%'),state,row.description];
+	if (kill) cells.push(killStatesButton(row.gateway,kill) ?? '');
+	return cells;
 }
 
 function statusLink(label, path) {
@@ -38,9 +51,12 @@ export async function gatewayGroupStatusPage(content,api,signal,permissions,tabl
 	const summary = node('div'), groups = node('div');
 	groups.dataset.gatewayGroupStatus = '';
 	content.append(feedback,summary,groups);
-	const {reads} = await api.request('/api/v1/forms',{signal});
+	const registry = await api.request('/api/v1/forms',{signal});
 	if (signal.aborted) return;
+	const {reads} = registry;
 	const path = reads.gatewayGroupStatus.path;
+	const kill = {registry,api,signal};
+	const hasKill = Boolean(registry.operations?.killGatewayStates);
 	try {
 		const data = await api.request(path,{signal});
 		if (signal.aborted) return;
@@ -67,10 +83,12 @@ export async function gatewayGroupStatusPage(content,api,signal,permissions,tabl
 					time.dateTime = new Date(gateway.sampled_at*1000).toISOString();
 					time.title = translated('Last gateway observation'); state.append(time);
 				}
-				return ['Tier '+member.tier+(member.selected ? ' · Selected' : ''),name,gateway.address,
+				const cells = ['Tier '+member.tier+(member.selected ? ' · Selected' : ''),name,gateway.address,
 					gateway.role.toUpperCase()+' ('+gateway.device+')',gateway.source ?? '—',state];
+				if (hasKill) cells.push(killStatesButton(gateway.address,kill) ?? '');
+				return cells;
 			});
-			panel.append(table(['Tier','Gateway','Address','Interface','Source','Status'],rows));
+			panel.append(table(['Tier','Gateway','Address','Interface','Source','Status',...(hasKill ? ['Actions'] : [])],rows));
 			groups.append(panel);
 		}
 	} catch (error) {
@@ -86,7 +104,8 @@ export async function gatewayStatusPage(content,api,signal,permissions,table,fac
 	}
 	const options={key:'gatewayStatus',page:'/status/gateways',legend:'Filter gateways',loading:'Reading gateway observations…',
 		followInterval:15000,labels:{state:'Monitor state',filter:'Search gateways'}};
-	await diagnosticPage(content,api,signal,options,(result,devices,summary,results,progress) => {
+	await diagnosticPage(content,api,signal,options,(result,devices,summary,results,progress,query,registry,reload) => {
+		const kill=registry.operations?.killGatewayStates ? {registry,api,signal,reload} : null;
 		const counts=Object.entries(result.counts).filter(([state,count]) => ['online','degraded','down'].includes(state) || count);
 		// The same stat tiles as the dashboard widget: icon tile, value, label.
 		const tiles=node('div',undefined,'fs-kpis');
@@ -97,7 +116,7 @@ export async function gatewayStatusPage(content,api,signal,permissions,table,fac
 		summary.replaceChildren(tiles);
 		results.replaceChildren();
 		if (result.gateways.length) results.append(table(['Name','Interface','Gateway','Monitor','Round-trip time',
-			'RTT deviation','Packet loss','Status','Description'],result.gateways.map(rowCells)));
+			'RTT deviation','Packet loss','Status','Description',...(kill ? ['Actions'] : [])],result.gateways.map(row => rowCells(row,kill))));
 		else results.append(emptyState(result.total ? 'No gateways match these filters.' : 'No gateways are configured.'));
 		progress.textContent=result.sampled_at===null ? translated('No observation has been recorded.') : translated('Last observation: {time}',{time:formatDateTime(result.sampled_at)});
 	});

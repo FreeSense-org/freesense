@@ -35,7 +35,7 @@ final readonly class TargetConfiguration {
 			|| preg_match('/\A\$2[aby]\$(?:0[4-9]|[12][0-9]|3[01])\$[A-Za-z0-9.\/]{53}\z/D', $adminHash) !== 1)) {
 			throw new InvalidArgumentException('Give settings with a bcrypt administrator hash, or a saved configuration alone.');
 		}
-		if (!in_array($console, self::CONSOLES, true) || !in_array($firmware, StorageRequest::FIRMWARE, true)) {
+		if (!in_array($console, self::CONSOLES, true) || !in_array($firmware, StorageRequest::BOOT_SCHEMES, true)) {
 			throw new InvalidArgumentException('Unknown console or firmware.');
 		}
 		if (preg_match('/\A[0-9A-Za-z._-]{1,40}\z/D', $version) !== 1) {
@@ -65,13 +65,19 @@ final readonly class TargetConfiguration {
 
 	/** @return array<string, string> */
 	public function loader(): array {
+		// Disks that boot either way name no console: the loader refuses a list holding a name its firmware does not have.
+		$video = match ($this->firmware) {
+			'uefi' => 'efi',
+			'bios' => 'vidconsole',
+			default => null,
+		};
 		$console = match ($this->console) {
 			'serial' => 'comconsole',
-			'video' => $this->firmware === 'uefi' ? 'efi' : 'vidconsole',
-			default => ($this->firmware === 'uefi' ? 'efi' : 'vidconsole') . ',comconsole',
+			'video' => $video,
+			default => $video === null ? null : "$video,comconsole",
 		};
-		$entries = ['autoboot_delay' => '3', 'beastie_disable' => 'NO', 'loader_logo' => 'none', 'console' => $console, 'boot_mute' => 'YES',
-			'init_rc' => '/usr/local/FreeSense/boot/rc',
+		$entries = ['autoboot_delay' => '3', 'beastie_disable' => 'NO', 'loader_logo' => 'none'] + ($console === null ? [] : ['console' => $console])
+			+ ['boot_mute' => 'YES', 'init_rc' => '/usr/local/FreeSense/boot/rc',
 			// The video console has 16 colours: the dark-yellow slot (ANSI colour 3) becomes the FreeSense orange used by the installer and the console menu.
 			'kern.vt.color.3.rgb' => '255,138,0'];
 		if ($this->console !== 'video') {

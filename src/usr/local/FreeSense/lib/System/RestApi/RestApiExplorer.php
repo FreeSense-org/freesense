@@ -34,10 +34,11 @@ final class RestApiExplorer {
 			}
 			$fields = [];
 			foreach ((array)($schema['fields'] ?? []) as $name => $spec) {
-				$fields[] = ['name' => (string)$name, 'type' => (string)($spec['type'] ?? 'string'), 'required' => (bool)($spec['required'] ?? false)];
+				$fields[] = ['name' => (string)$name, 'type' => (string)($spec['type'] ?? 'string'), 'required' => (bool)($spec['required'] ?? false)]
+					+ array_intersect_key($spec, ['multiple' => true]);
 			}
 			$list[] = ['id' => $id, 'group' => 'Commands', 'method' => $schema['method'] ?? 'PUT', 'path' => $command->path(), 'summary' => $id,
-				'grant' => $command->permission()->value, 'tryable' => false, 'fields' => $fields];
+				'grant' => $command->permission()->value, 'tryable' => false, 'encoding' => $schema['encoding'] ?? 'json', 'fields' => $fields];
 		}
 		usort($list, static fn(array $a, array $b): int => [$a['group'], $a['path'], $a['method']] <=> [$b['group'], $b['path'], $b['method']]);
 		return $list;

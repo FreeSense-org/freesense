@@ -8,6 +8,7 @@ use FreeSense\Config\JsonInput;
 use FreeSense\Firewall\Aliases\AliasCatalog;
 
 require dirname(__DIR__) . '/FreeSense/autoload.php';
+\FreeSense\Config\ChangeAttribution::beginLocal('cli', trim('freesense-alias ' . ($argv[1] ?? '')));
 
 $catalog = AliasCatalog::Addresses;
 if (($argv[1] ?? '') === '--ports') {

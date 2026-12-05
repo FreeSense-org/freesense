@@ -32,6 +32,7 @@ use FreeSense\System\SetupGuide\SetupGuideMarker;
 use FreeSense\System\Ssh\SshTwoFactorService;
 
 require dirname(__DIR__) . '/FreeSense/autoload.php';
+\FreeSense\Config\ChangeAttribution::beginLocal('cli', trim('freesense-config ' . ($argv[1] ?? '')));
 
 const LINK_EVENTS_READY = '/var/run/freesense-config.ready';
 const WITHOUT = '--without-unsupported';

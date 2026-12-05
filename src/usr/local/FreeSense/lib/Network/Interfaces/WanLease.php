@@ -71,16 +71,20 @@ final readonly class WanLease {
 		$mask = ip2long($field('option subnet-mask ([0-9.]+)'));
 		$gateway = $field('option routers ([0-9.]+)(?:,[0-9.]+)*');
 		$end = self::expiry($field('expire ([^;]+)'));
-		foreach ([$address, $gateway] as $host) {
-			if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false || str_starts_with($host, '0.')
-				|| str_starts_with($host, '127.') || str_starts_with($host, '169.254.')) {
-				return null;
-			}
-		}
-		if ($address === $gateway || $mask === false || $end === null || $end->getTimestamp() <= ($now ?? time())) {
+		if ($field('interface "([^"]+)"') !== $device || $mask === false || $end === null || $end->getTimestamp() <= ($now ?? time())) {
 			return null;
 		}
-		return ['address' => $address, 'prefix' => substr_count(decbin($mask), '1'), 'gateway' => $gateway];
+		$prefix = substr_count(decbin($mask), '1');
+		if ($prefix === 0 || long2ip(-1 << (32 - $prefix)) !== long2ip($mask)) return null;
+		foreach ([$address, $gateway] as $host) {
+			if (!\FreeSense\Network\IpLiteral::parse($host)?->isIpv4Unicast() || str_starts_with($host, '169.254.')) return null;
+		}
+		try {
+			WanAddress::checkGateway($address, (string)$prefix, $gateway);
+		} catch (\InvalidArgumentException) {
+			return null;
+		}
+		return ['address' => $address, 'prefix' => $prefix, 'gateway' => $gateway];
 	}
 
 	/** Match the most recent record, retaining its UTC deadline with the confirmed link values. */
@@ -96,6 +100,23 @@ final readonly class WanLease {
 		if (str_starts_with($address, '169.254.') || str_starts_with($gateway, '169.254.')) {
 			return null;
 		}
+		$fields = self::lastFields($text);
+		if ($fields === null || ($fields['interface'] ?? '') !== '"' . $device . '"' || ($fields['fixed-address'] ?? '') !== $address
+			|| ($fields['option routers'] ?? '') !== $gateway || ($fields['option subnet-mask'] ?? '') !== long2ip(-1 << (32 - $prefix))) {
+			return null;
+		}
+		$end = self::expiry($fields['expire'] ?? '');
+		return $end !== null && $end->getTimestamp() > $now ? new self($device, $address, $prefix, $gateway, $end->getTimestamp()) : null;
+	}
+
+	/** Only remove an address that the trusted lease file assigns to this device. A router option is optional. */
+	public static function assignedAddress(string $device, string $directory): ?string {
+		$fields = self::lastFields(self::read($device, $directory));
+		$address = $fields['fixed-address'] ?? '';
+		return ($fields['interface'] ?? null) === '"' . $device . '"' && \FreeSense\Network\IpLiteral::parse($address)?->isIpv4Unicast() ? $address : null;
+	}
+
+	private static function lastFields(string $text): ?array {
 		$start = strrpos($text, "\nlease {\n");
 		$last = $start === false ? $text : substr($text, $start + 1);
 		$lines = explode("\n", rtrim($last, "\n"));
@@ -110,12 +131,7 @@ final readonly class WanLease {
 			}
 			$fields[$m[1]] = $m[2];
 		}
-		if ($line === null || ($fields['interface'] ?? '') !== '"' . $device . '"' || ($fields['fixed-address'] ?? '') !== $address
-			|| ($fields['option routers'] ?? '') !== $gateway || ($fields['option subnet-mask'] ?? '') !== long2ip(-1 << (32 - $prefix))) {
-			return null;
-		}
-		$end = self::expiry($fields['expire'] ?? '');
-		return $end !== null && $end->getTimestamp() > $now ? new self($device, $address, $prefix, $gateway, $end->getTimestamp()) : null;
+		return $line === null ? null : $fields;
 	}
 
 	/* A lease deadline as dhclient writes it: weekday, then a UTC date whose month and day have no leading zero. */

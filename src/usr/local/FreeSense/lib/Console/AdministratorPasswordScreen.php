@@ -7,6 +7,7 @@ namespace FreeSense\Console;
 use Closure;
 use FreeSense\Auth\Accounts\AccountService;
 use FreeSense\Auth\Accounts\AdministratorAccount;
+use FreeSense\Config\ChangeAttribution;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Validation\InvalidField;
 use Throwable;
@@ -81,7 +82,8 @@ final readonly class AdministratorPasswordScreen {
 				continue;
 			}
 			try {
-				$this->accounts->resetAdministratorPassword($password, $this->uid);
+				ChangeAttribution::asLocal('console', $first ? 'Set the administrator password' : 'Reset the administrator password',
+					fn() => $this->accounts->resetAdministratorPassword($password, $this->uid));
 			} catch (InvalidField $error) {
 				$say = $t->message($error->getMessage()) . ' ' . $t->t('Try again, or enter an empty line to cancel.');
 				continue;

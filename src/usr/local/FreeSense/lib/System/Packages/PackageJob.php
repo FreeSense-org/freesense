@@ -80,7 +80,7 @@ final readonly class PackageJob {
 				throw new RuntimeException('Cannot record the package job.');
 			}
 			$daemon = [self::DAEMON, '-p', $this->directory . '/job.pid', '-o', $this->directory . '/job.log', '/bin/sh', '-c', self::SCRIPT, PackageGuard::nameValid($meta['package']) ? $meta['package'] : '', ...$argv];
-			$started = ($this->command)(SupervisedDaemon::isolatedArguments($daemon), 512, PackageCatalog::ENVIRONMENT);
+			$started = ($this->command)(SupervisedDaemon::isolatedArguments($daemon), 512, PackageCatalog::environment());
 			for ($i = 0; $started->exitCode === 0 && $i < 40; ++$i) {
 				if ($this->running() || $this->finished() !== null) {
 					return $id;

@@ -1,0 +1,28 @@
+#!/bin/sh
+# Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0
+# PROVIDE: freesense_logs
+# REQUIRE: FILESYSTEMS freesense_config
+# BEFORE: syslogd
+# KEYWORD: shutdown
+# Regenerate the syslogd and newsyslog includes of the System logs from the saved configuration, so a restored or imported
+# configuration logs as it says before syslogd reads them.
+
+# shellcheck source=/dev/null
+. /etc/rc.subr
+
+name=freesense_logs
+# shellcheck disable=SC2034
+rcvar=freesense_logs_enable
+# shellcheck disable=SC2034
+freesense_logs_svcj=NO
+# shellcheck disable=SC2034
+start_cmd='/usr/local/sbin/freesense-logs boot'
+# shellcheck disable=SC2034
+reconcile_cmd='/usr/local/sbin/freesense-logs reconcile'
+# shellcheck disable=SC2034
+extra_commands=reconcile
+# shellcheck disable=SC2034
+stop_cmd=:
+load_rc_config "$name"
+: "${freesense_logs_enable:=YES}"
+run_rc_command "$1"

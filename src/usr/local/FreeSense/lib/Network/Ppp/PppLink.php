@@ -5,6 +5,9 @@ namespace FreeSense\Network\Ppp;
 
 use FreeSense\Network\Diagnostics\SnapshotCollector;
 use FreeSense\Network\Interfaces\InterfaceBinding;
+use FreeSense\Network\VirtualIp\CarpStatus;
+use FreeSense\Network\VirtualIp\VirtualIp;
+use FreeSense\Network\VirtualIp\VirtualIps;
 use Closure;
 use DOMDocument;
 use DOMElement;
@@ -69,7 +72,10 @@ final readonly class PppLink {
 				$fields[$child->tagName] = $child->textContent;
 			}
 		}
-		$ports = array_values(array_filter(explode(',', $ppp['ports'] ?? ''), static fn(string $port): bool => $port !== ''));
+		$ports = array_map(static fn(string $port): string => self::carpPort($doc, $port)['device'] ?? $port,
+			array_values(array_filter(explode(',', $ppp['ports'] ?? ''), static fn(string $port): bool => $port !== '')));
+		// A CARP virtual IP port is the device that carries the address.
+		$ppp['ports'] = implode(',', $ports);
 		$mtus = [];
 		foreach ($ports as $port) {
 			if (isset($devices[$port]['mtu'])) {
@@ -100,6 +106,12 @@ final readonly class PppLink {
 			return "The $role interface does not use PPP; its link is stopped.";
 		}
 		$ppp = self::record($doc, $role);
+		$backup = $this->carpBackup($doc, $role);
+		if ($backup !== null) {
+			// 1.2 rc.carpbackup: the link of a CARP virtual IP runs on the master only.
+			$this->stop($role);
+			return "The $role link waits: its CARP virtual IP is $backup.";
+		}
 		$devices = $this->collector->collect()->devices;
 		$config = $this->config($doc, $role, $devices);
 		foreach ($config->ports() as $i => $port) {
@@ -132,6 +144,62 @@ final readonly class PppLink {
 			$this->linkModemScript($instance->directory);
 		}
 		return $restarted ? "Started the {$ppp['if']} link of $role." : "The {$ppp['if']} link of $role is already running with these settings.";
+	}
+
+	/**
+	 * The CARP virtual IP a `_vip<id>` link port names, with the device that carries it, or null for an ordinary port.
+	 * @return array{device:string,vhid:int}|null
+	 */
+	public static function carpPort(DOMDocument $doc, string $port): ?array {
+		$id = VirtualIp::parentId($port);
+		if ($id === null) {
+			return null;
+		}
+		foreach (VirtualIps::entries($doc) as $vip) {
+			if ($vip['id'] === $id && $vip['mode'] === 'carp') {
+				try {
+					return ['device' => InterfaceBinding::forRole($doc, $vip['role'])->device, 'vhid' => (int)$vip['vhid']];
+				} catch (InvalidArgumentException) {
+					return null;
+				}
+			}
+		}
+		return null;
+	}
+
+	/** The CARP state (BACKUP or INIT) that keeps this interface's link down, or null when it may run. */
+	private function carpBackup(DOMDocument $doc, string $role): ?string {
+		$ppp = self::record($doc, $role);
+		foreach (explode(',', $ppp['ports'] ?? '') as $port) {
+			$carp = self::carpPort($doc, $port);
+			if ($carp === null) {
+				continue;
+			}
+			$state = (new CarpStatus($this->command))->states($carp['device'])[$carp['vhid']] ?? 'INIT';
+			if ($state !== 'MASTER') {
+				return $state;
+			}
+		}
+		return null;
+	}
+
+	/** Interfaces whose PPP link uses this CARP virtual IP as a port. @return list<string> */
+	public static function rolesOnCarp(DOMDocument $doc, string $device, int $vhid): array {
+		$roles = [];
+		foreach (self::roles($doc) as $role) {
+			try {
+				$ports = explode(',', self::record($doc, $role)['ports'] ?? '');
+			} catch (InvalidArgumentException) {
+				continue;
+			}
+			foreach ($ports as $port) {
+				if (self::carpPort($doc, $port) === ['device' => $device, 'vhid' => $vhid]) {
+					$roles[] = $role;
+					break;
+				}
+			}
+		}
+		return $roles;
 	}
 
 	public function stop(string $role): void {

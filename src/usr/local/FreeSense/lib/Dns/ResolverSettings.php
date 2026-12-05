@@ -21,7 +21,7 @@ final readonly class ResolverSettings {
 		public bool $registerLeases = false, public bool $registerStatic = false,
 		public array $outgoing = [ResolverInterfaces::ALL], public bool $strictOutgoing = false,
 		public ResolverListener $listener = new ResolverListener(), public string $customOptions = '', public bool $registerClients = false,
-		public ?array $dns64 = null) {}
+		public ?array $dns64 = null, public bool $forwardSystem = false) {}
 
 	public static function section(DOMDocument $doc): ?DOMElement {
 		$sections = (new DOMXPath($doc))->query('/freesense/*[local-name()="unbound"]');
@@ -52,6 +52,7 @@ final readonly class ResolverSettings {
 		$listener = [];
 		$custom = '';
 		$dns64 = null;
+		$forwardSystem = false;
 		foreach (XmlFields::elements($section) as $node) {
 			if (ResolverOptions::isFlag($node->tagName) || isset(ResolverOptions::TUNING[$node->tagName])) {
 				if (isset($options[$node->tagName])) {
@@ -121,6 +122,13 @@ final readonly class ResolverSettings {
 				case 'domainoverrides':
 					DomainForwarders::append($zones, $node);
 					break;
+				case 'forwarding':
+					// The pinned "Enable Forwarding Mode": forward to the System DNS servers (saved and learned, ResolverConfig).
+					if ($forwardSystem || XmlFields::text($node) !== '') {
+						throw new InvalidArgumentException('Invalid forwarding mode setting.');
+					}
+					$forwardSystem = true;
+					break;
 				case 'forward_tls_upstream':
 					if ($tls || XmlFields::text($node) !== '') {
 						throw new InvalidArgumentException('Invalid DNS over TLS setting.');
@@ -145,7 +153,7 @@ final readonly class ResolverSettings {
 		return new self($enabled, $listen ?? [ResolverInterfaces::LOCALHOST], $hosts, $forwarders, DomainForwarders::resolve($zones), $tls, $options,
 			$accessLists, AccessLists::rules($accessLists), $dnssec, isset($registration['regdhcp']), isset($registration['regdhcpstatic']),
 			$outgoing ?? [ResolverInterfaces::ALL], $strictOutgoing, ResolverListener::fromElements($listener), $custom,
-			isset($registration['regovpnclients']), $dns64);
+			isset($registration['regovpnclients']), $dns64, $forwardSystem);
 	}
 
 	/** Whether clients of the interface reach the resolver on an address of that interface. */
@@ -240,8 +248,9 @@ final readonly class ResolverSettings {
 	}
 
 	public function forwarding(): array {
-		return ['enabled' => $this->enabled, 'forwarders' => $this->forwarders, 'tls' => $this->tls,
-			'revision' => hash('sha256', json_encode($this->tls ? [true, $this->forwarders] : $this->forwarders, JSON_THROW_ON_ERROR))];
+		$identity = $this->tls ? [true, $this->forwarders] : $this->forwarders;
+		return ['enabled' => $this->enabled, 'forwarders' => $this->forwarders, 'tls' => $this->tls, 'system' => $this->forwardSystem,
+			'revision' => hash('sha256', json_encode($this->forwardSystem ? ['system', $identity] : $identity, JSON_THROW_ON_ERROR))];
 	}
 
 	public function checkUpstreams(array $localAddresses): void {
@@ -261,7 +270,7 @@ final readonly class ResolverSettings {
 	}
 
 	/** The caller holds the configuration writer lock. Only the forwarding settings participate in this revision. */
-	public static function replaceForwarders(DOMDocument $doc, string $revision, array $forwarders, array $localAddresses, ?bool $tls = null): array {
+	public static function replaceForwarders(DOMDocument $doc, string $revision, array $forwarders, array $localAddresses, ?bool $tls = null, ?bool $system = null): array {
 		$settings = self::fromDocument($doc);
 		$current = $settings->forwarding();
 		if (!hash_equals($current['revision'], $revision)) {
@@ -269,7 +278,8 @@ final readonly class ResolverSettings {
 		}
 		$retainNames = $tls === null;
 		$tls ??= $settings->tls;
-		if ($tls === $settings->tls && $forwarders === $current['forwarders']) {
+		$system ??= $settings->forwardSystem;
+		if ($tls === $settings->tls && $system === $settings->forwardSystem && $forwarders === $current['forwarders']) {
 			$settings->checkUpstreams($localAddresses);
 			return $current;
 		}
@@ -279,9 +289,12 @@ final readonly class ResolverSettings {
 		$section = (new DOMXPath($doc))->query('/freesense/unbound')->item(0)
 			?? $doc->documentElement->appendChild($doc->createElement('unbound'));
 		foreach (XmlFields::elements($section) as $node) {
-			if (in_array($node->tagName, ['forwarder', 'forward_tls_upstream'], true)) {
+			if (in_array($node->tagName, ['forwarder', 'forward_tls_upstream', 'forwarding'], true)) {
 				$node->remove();
 			}
+		}
+		if ($system) {
+			$section->appendChild($doc->createElement('forwarding'));
 		}
 		if ($tls) {
 			$section->appendChild($doc->createElement('forward_tls_upstream'));

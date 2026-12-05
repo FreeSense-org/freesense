@@ -9,20 +9,25 @@ use InvalidArgumentException;
 /*
  * Everything one installation needs, in one validated shape. The unattended file and the guided front end both produce
  * this: {"storage": {...}, "settings": {...}, "repository": "...", "packages": [...], "console": "both",
- * "admin_password": "..." | "admin_password_hash": "..."}. A restored installation gives "restore_configuration" (a saved
+ * "admin_password": "..." | "admin_password_hash": "..."}. Storage takes disks, firmware (auto, uefi, bios or both), filesystem (ufs or zfs),
+ * layout (ZFS stripe, mirror, raid10, raidz1 to raidz3; UFS stripe or mirror), swap (MiB), pool, esp (EFI partition MiB), force_4k,
+ * encrypt (GELI, ZFS only) with its passphrase, encrypt_swap and mirror_swap. A restored installation gives "restore_configuration" (a saved
  * configuration, XML) instead of settings and the administrator password: the accounts, names and network come from it.
  */
 final readonly class InstallConfiguration {
+	public const int MAXIMUM_FILE_BYTES = 65536;
 	public const int MINIMUM_PASSWORD_BYTES = 8;
 	public const int MAXIMUM_PASSWORD_BYTES = 72;
 	private const array KEYS = ['storage', 'settings', 'repository', 'fingerprint', 'packages', 'console', 'admin_password', 'admin_password_hash', 'restore_configuration', 'restore_original'];
-	private const array STORAGE_KEYS = ['disks', 'firmware', 'filesystem', 'layout', 'swap', 'pool'];
+	private const array STORAGE_KEYS = ['disks', 'firmware', 'filesystem', 'layout', 'swap', 'pool', 'encrypt', 'passphrase', 'encrypt_swap', 'mirror_swap', 'force_4k', 'esp'];
 
 	/** @param list<string> $disks @param list<string> $packages */
 	public function __construct(public array $disks, public string $firmware, public string $filesystem, public string $layout, public int $swap,
 		public string $pool, public ?FirstBootSettings $settings, public string $repository, public array $packages, public string $console,
 		public ?string $adminHash, public ?string $fingerprint = null, public ?string $restoreXml = null,
-		public ?string $restoreOriginal = null) {}
+		public ?string $restoreOriginal = null, public bool $encrypt = false, #[\SensitiveParameter] public ?string $passphrase = null,
+		public bool $encryptSwap = false, public bool $mirrorSwap = false, public bool $force4k = true,
+		public int $esp = StorageRequest::DEFAULT_ESP_MEBIBYTES) {}
 
 	/** The host name and domain of the machine, from the first-boot settings or the restored configuration. */
 	public function fullName(): string {
@@ -66,8 +71,23 @@ final readonly class InstallConfiguration {
 			}
 		}
 		$firmware = $storage['firmware'] ?? 'auto';
-		if ($firmware !== 'auto' && !in_array($firmware, StorageRequest::FIRMWARE, true)) {
-			throw new InvalidArgumentException('Firmware is auto, uefi or bios.');
+		if ($firmware !== 'auto' && !in_array($firmware, StorageRequest::BOOT_SCHEMES, true)) {
+			throw new InvalidArgumentException('Firmware is auto, uefi, bios or both.');
+		}
+		$flags = [];
+		foreach (['encrypt' => false, 'encrypt_swap' => false, 'mirror_swap' => false, 'force_4k' => true] as $key => $default) {
+			$flags[$key] = $storage[$key] ?? $default;
+			if (!is_bool($flags[$key])) {
+				throw new InvalidArgumentException("Storage option $key is true or false.");
+			}
+		}
+		$passphrase = $storage['passphrase'] ?? null;
+		if ($passphrase !== null && !is_string($passphrase)) {
+			throw new InvalidArgumentException('The disk passphrase is text.');
+		}
+		$esp = $storage['esp'] ?? StorageRequest::DEFAULT_ESP_MEBIBYTES;
+		if (!is_int($esp)) {
+			throw new InvalidArgumentException('The EFI partition size is a whole number of mebibytes.');
 		}
 		$swap = $storage['swap'] ?? 0;
 		if (!is_int($swap)) {
@@ -113,13 +133,23 @@ final readonly class InstallConfiguration {
 			throw new InvalidArgumentException('The key fingerprint is text.');
 		}
 		new PackageInstaller('/mnt', $input['repository'], $packages, fingerprint: $fingerprint);
-		return new self($storage['disks'], $firmware, (string)($storage['filesystem'] ?? 'ufs'), (string)($storage['layout'] ?? 'stripe'), $swap,
+		$filesystem = (string)($storage['filesystem'] ?? 'ufs');
+		$layout = (string)($storage['layout'] ?? 'stripe');
+		// The storage rules (disk counts, encryption, swap) are checked here with placeholder sizes, before any disk is probed.
+		$placeholders = array_fill_keys($storage['disks'], StorageRequest::MINIMUM_DISK_BYTES);
+		if ($placeholders === [] || count($placeholders) !== count($storage['disks'])) {
+			throw new InvalidArgumentException('Choose distinct disks for installation.');
+		}
+		new StorageRequest($placeholders, $firmware === 'auto' ? 'uefi' : $firmware, $filesystem, $layout, $swap, (string)($storage['pool'] ?? 'zroot'),
+				$flags['encrypt'], $passphrase, $flags['encrypt_swap'], $flags['mirror_swap'], $flags['force_4k'], $esp);
+		return new self($storage['disks'], $firmware, $filesystem, $layout, $swap,
 			(string)($storage['pool'] ?? 'zroot'), $restore === null ? FirstBootSettings::fromArray($settings) : null, $input['repository'],
-				$packages, $console, $hash, $fingerprint, $restore, $original);
+				$packages, $console, $hash, $fingerprint, $restore, $original, $flags['encrypt'], $passphrase, $flags['encrypt_swap'], $flags['mirror_swap'],
+				$flags['force_4k'], $esp);
 	}
 
 	public static function fromJson(string $json): self {
-		if (strlen($json) > 65536) {
+		if (strlen($json) > self::MAXIMUM_FILE_BYTES) {
 			throw new InvalidArgumentException('The install configuration is too large.');
 		}
 		$data = json_decode($json, true, 16, JSON_THROW_ON_ERROR);
@@ -138,6 +168,7 @@ final readonly class InstallConfiguration {
 			}
 			$sizes[$disk] = $diskBytes[$disk];
 		}
-		return new StorageRequest($sizes, $this->firmware === 'auto' ? $detectedFirmware : $this->firmware, $this->filesystem, $this->layout, $this->swap, $this->pool);
+		return new StorageRequest($sizes, $this->firmware === 'auto' ? $detectedFirmware : $this->firmware, $this->filesystem, $this->layout, $this->swap, $this->pool,
+			$this->encrypt, $this->passphrase, $this->encryptSwap, $this->mirrorSwap, $this->force4k, $this->esp);
 	}
 }

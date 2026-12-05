@@ -14,7 +14,7 @@ use InvalidArgumentException;
  * The navigation payload is `navigation()`; its shape is the contract of the shell (shell/navigation.js).
  */
 final readonly class MenuCatalog {
-	public const array CONDITIONS = ['dhcp-enabled', 'dhcpv6-enabled', 'wireless-present', 'multi-interface', 'gmirror', 'switch-platform', 'assignable-interfaces'];
+	public const array CONDITIONS = ['dhcp-enabled', 'dhcpv6-enabled', 'wireless-present', 'multi-interface', 'assignable-interfaces'];
 	public const string NOT_PORTED = 'Not ported yet';
 	public const string INTERFACE_GROUP = 'assigned';
 
@@ -261,7 +261,6 @@ final readonly class MenuCatalog {
 						['/interfaces/groups/edit', 'interfaceGroupEditor', 'interfaceGroupEditor'], ['/interfaces/ipv6', 'ipv6', null]],
 					['related' => ['/interfaces', '/interfaces/groups', '/interfaces/ipv6'], 'condition' => 'assignable-interfaces']),
 				$i('interfaces-nic-settings', 'NIC Settings', 'fa-microchip', [['/interfaces/nic-settings', 'nicSettings', null]], ['condition' => 'assignable-interfaces']),
-				$i('interfaces-switches', 'Switches', 'fa-table-cells', [], ['condition' => 'switch-platform']),
 			]],
 			['id' => self::INTERFACE_GROUP, 'label' => '', 'icon' => 'fa-ethernet', 'items' => [], 'generated' => true],
 		];
@@ -322,34 +321,31 @@ final readonly class MenuCatalog {
 			['network', $i('status-dhcp-leases', 'DHCP Leases', 'fa-list', [['/status/dhcp-leases', 'dhcpLeases', null]])],
 			['network', $i('status-dhcpv6-leases', 'DHCPv6 Leases', 'fa-list', [], ['pageId' => 'status-dhcpv6-leases'])],
 			['network', $i('status-dns-resolver', 'DNS Resolver', 'fa-globe', [], ['pageId' => 'status-dns-resolver'])],
-			['overview', $i('status-filter-reload', 'Filter Reload', 'fa-arrows-rotate')],
-			['overview', $i('status-interfaces', 'Interfaces', 'fa-ethernet')],
+			['overview', $i('status-filter-reload', 'Filter Reload', 'fa-arrows-rotate', [], ['pageId' => 'status-filter-reload'])],
+			['overview', $i('status-interfaces', 'Interfaces', 'fa-ethernet', [], ['pageId' => 'status-interfaces'])],
 			['vpn', $i('status-ipsec', 'IPsec', 'fa-lock', [], ['pageId' => 'status-ipsec'])],
 			['network', $i('status-ntp', 'NTP', 'fa-clock', [], ['pageId' => 'status-ntp'])],
 			['vpn', $i('status-openvpn', 'OpenVPN', 'fa-shield-halved', [], ['pageId' => 'status-openvpn'])],
 			['traffic', $i('status-queues', 'Queues', 'fa-layer-group', [], ['pageId' => 'status-queues'])],
 			['overview', $i('status-rest-api', 'REST API', 'fa-code', [], ['pageId' => 'status-restapi'])],
 			['overview', $i('status-services', 'Services', 'fa-server', [['/status/services', 'serviceInventory', null]])],
-			['overview', $i('status-system-logs', 'System Logs', 'fa-file-lines', [['/status/logs/firewall', 'firewallLogs', null], ['/status/logs/firewall/live', 'liveFirewallLogs', null],
-				['/status/logs/firewall/summary', 'firewallLogSummary', null], ['/status/logs/settings', 'logDisplay', null]], ['related' => ['/status/logs/settings']])],
-			['traffic', $i('status-traffic-graph', 'Traffic Graph', 'fa-chart-area')],
+			['overview', $i('status-system-logs', 'System Logs', 'fa-file-lines', [['/status/logs/system', 'systemLogs', null], ['/status/logs/firewall', 'firewallLogs', null], ['/status/logs/firewall/live', 'liveFirewallLogs', null],
+				['/status/logs/firewall/summary', 'firewallLogSummary', null], ['/status/logs/packages', 'packageLogs', null], ['/status/logs/settings', 'logDisplay', null]],
+				['related' => ['/status/logs/settings', '/status/logs/system', '/status/logs/packages', '/status/logs/resolver', '/status/logs/vpn']])],
+			['traffic', $i('status-traffic-graph', 'Traffic Graph', 'fa-chart-area', [], ['pageId' => 'status-traffic-graph'])],
 			['network', $i('status-upnp', 'UPnP IGD & PCP', 'fa-plug-circle-bolt', [], ['condition' => 'multi-interface', 'pageId' => 'status-upnp'])],
-			['network', $i('status-wireless', 'Wireless', 'fa-wifi', [], ['condition' => 'wireless-present'])],
+			['network', $i('status-wireless', 'Wireless', 'fa-wifi', [], ['condition' => 'wireless-present', 'pageId' => 'status-wireless'])],
 		]);
 		$diagnostics = self::grouped([
 			'tools' => ['Network Tools', 'fa-screwdriver-wrench'], 'tables' => ['Tables & State', 'fa-table-list'],
 			'system' => ['System', 'fa-server'], 'power' => ['Power & Reset', 'fa-power-off'], 'other' => ['Other', 'fa-ellipsis'],
 		], [
 			['tables', $i('diagnostics-arp-table', 'ARP Table', 'fa-table-list', [['/diagnostics/arp', 'arp', null]])],
-			['system', $i('diagnostics-authentication', 'Authentication', 'fa-user-check')],
 			['system', $i('diagnostics-backup-restore', 'Backup & Restore', 'fa-clock-rotate-left', [['/diagnostics/backup', 'backup', null],
 				['/diagnostics/configuration-history', 'configurationHistory', null], ['/diagnostics/backup/import', 'configurationImport', null]])],
-			['system', $i('diagnostics-command-prompt', 'Command Prompt', 'fa-terminal')],
 			['tools', $i('diagnostics-dns-lookup', 'DNS Lookup', 'fa-magnifying-glass', [['/diagnostics/dns-lookup', 'dnsLookup', null]])],
-			['system', $i('diagnostics-edit-file', 'Edit File', 'fa-file-pen')],
-			['power', $i('diagnostics-factory-defaults', 'Factory Defaults', 'fa-rotate-left')],
-			['system', $i('diagnostics-geom-mirrors', 'GEOM Mirrors', 'fa-clone', [], ['condition' => 'gmirror'])],
-			['power', $i('diagnostics-halt-system', 'Halt System', 'fa-power-off')],
+			['power', $i('diagnostics-factory-defaults', 'Factory Defaults', 'fa-rotate-left', [], ['pageId' => 'diagnostics-factory-defaults'])],
+			['power', $i('diagnostics-halt-system', 'Halt System', 'fa-power-off', [], ['pageId' => 'diagnostics-halt'])],
 			['tables', $i('diagnostics-limiter-info', 'Limiter Info', 'fa-gauge', [], ['pageId' => 'diagnostics-limiter-info'])],
 			['tables', $i('diagnostics-ndp-table', 'NDP Table', 'fa-table-list', [['/diagnostics/ndp', 'ndp', null]])],
 			['tables', $i('diagnostics-tables', 'Tables', 'fa-table', [['/diagnostics/tables', 'tables', null]])],
@@ -357,7 +353,7 @@ final readonly class MenuCatalog {
 			['tools', $i('diagnostics-test-port', 'Test Port', 'fa-plug-circle-check', [['/diagnostics/test-port', 'testPort', null]])],
 			['tables', $i('diagnostics-pfinfo', 'pfInfo', 'fa-circle-info', [['/diagnostics/pf-info', 'pfInfo', null]])],
 			['tables', $i('diagnostics-pftop', 'pfTop', 'fa-ranking-star', [['/diagnostics/pf-top', 'pfTop', null]])],
-			['power', $i('diagnostics-reboot', 'Reboot', 'fa-rotate')],
+			['power', $i('diagnostics-reboot', 'Reboot', 'fa-rotate', [], ['pageId' => 'diagnostics-reboot'])],
 			['tables', $i('diagnostics-routes', 'Routes', 'fa-route', [['/diagnostics/routes', 'routes', null]])],
 			['system', $i('diagnostics-smart-status', 'S.M.A.R.T. Status', 'fa-hard-drive', [['/diagnostics/smart', 'smart', null]])],
 			['tables', $i('diagnostics-sockets', 'Sockets', 'fa-plug', [['/diagnostics/sockets', 'sockets', null]])],

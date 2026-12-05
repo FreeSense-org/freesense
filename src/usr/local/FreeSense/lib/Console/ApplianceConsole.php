@@ -10,6 +10,7 @@ use DOMXPath;
 use DomainException;
 use FreeSense\Network\Interfaces\SingleInterface;
 use InvalidArgumentException;
+use FreeSense\Config\ChangeAttribution;
 use FreeSense\Config\ConfigurationDocument;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Network\Diagnostics\SnapshotCollector;
@@ -89,7 +90,8 @@ final class ApplianceConsole {
 	}
 
 	private function assignSingle(string $device, string $address, ?string $gateway): string {
-		$this->store->editDocument(static fn(DOMDocument $doc) => SingleInterface::apply($doc, $device, $address, $gateway));
+		ChangeAttribution::asLocal('console', 'Assign the single interface ' . $device,
+			fn() => $this->store->editDocument(static fn(DOMDocument $doc) => SingleInterface::apply($doc, $device, $address, $gateway)));
 		return $this->text->t('Saved the single-interface assignment of {device}. It takes effect at the next start (option 5).', ['device' => $device]);
 	}
 
@@ -116,7 +118,7 @@ final class ApplianceConsole {
 		if ($assignment === null) {
 			return $this->selectPresent();
 		}
-		$this->store->update($assignment->apply(...));
+		ChangeAttribution::asLocal('console', 'Assign the LAN interface ' . $device, fn() => $this->store->update($assignment->apply(...)));
 		$policy = '';
 		if ($this->baseline !== null) {
 			try {

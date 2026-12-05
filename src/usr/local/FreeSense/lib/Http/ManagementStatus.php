@@ -62,6 +62,7 @@ final class ManagementStatus {
 		if ($dashboard) $data['permissions']['dashboard'] = true;
 		if ($identity->allows(ApiPermission::Notices)) $data['permissions']['notices'] = true;
 		if ($identity->allows(ApiPermission::EditNotices)) $data['permissions']['noticesEditor'] = true;
+		if ($identity->allows(ApiPermission::EasyRule)) $data['permissions']['easyRule'] = true;
 		if ($identity->allows(ApiPermission::OneToOne)) $data['permissions']['oneToOne'] = true;
 		if ($identity->allows(ApiPermission::EditOneToOne)) $data['permissions']['oneToOneEditor'] = true;
 		if ($identity->allows(ApiPermission::Npt)) $data['permissions']['npt'] = true;
@@ -133,11 +134,15 @@ final class ManagementStatus {
 		if ($identity->allows(ApiPermission::DnsLookup)) $data['permissions']['dnsLookup'] = true;
 		if ($gatewayStatus) $data['permissions']['gatewayStatus'] = true;
 		if ($identity->allows(ApiPermission::ServiceInventory)) $data['permissions']['serviceInventory'] = true;
+		if ($identity->allows(ApiPermission::WirelessStatus)) $data['permissions']['wirelessStatus'] = true;
 		if ($identity->allows(ApiPermission::GatewayGroupStatus)) $data['permissions']['gatewayGroupStatus'] = true;
 		if ($states) {
 			$data['permissions']['states'] = true;
 		}
 		if ($identity->allows(ApiPermission::LogDisplay)) $data['permissions']['logDisplay'] = true;
+		if ($identity->allows(ApiPermission::SystemLogs)) $data['permissions']['systemLogs'] = true;
+		if ($identity->allows(ApiPermission::PackageLogs)) $data['permissions']['packageLogs'] = true;
+		if ($identity->allows(ApiPermission::PppLogs)) $data['permissions']['pppLogs'] = true;
 		if ($liveLogs) $data['permissions']['liveFirewallLogs'] = true;
 		if ($identity->allows(ApiPermission::FirewallLogSummary)) $data['permissions']['firewallLogSummary'] = true;
 		if ($logs) {

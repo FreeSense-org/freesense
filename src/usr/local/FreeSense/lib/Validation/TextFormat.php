@@ -247,7 +247,7 @@ enum TextFormat: string {
 			case self::DiskDevice:
 				return preg_match('/\A[a-z]{2,8}[0-9]{1,3}\z/', $text) === 1;
 			case self::PfTableName:
-				return preg_match('/\A(?:fs20a_[0-9a-f]{24}|sshguard|virusprot)\z/', $text) === 1;
+				return preg_match('/\A(?:(?:fs20a|fsurl)_[0-9a-f]{24}|sshguard|virusprot|bogons|bogonsv6)\z/', $text) === 1;
 			case self::StateRuleNumbers:
 				if ($text === '' || strlen($text) > 549) {
 					return false;

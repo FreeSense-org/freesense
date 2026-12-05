@@ -12,11 +12,10 @@ const primaryLabels = {serial: 'Serial Console', video: 'Video Console'};
 function sections(state) {
 	const text = (...sentences) => sentences.map(sentence => message(sentence)).join(' ');
 	return [
-		{title: 'webConfigurator', fields: ['webgui-hsts', 'webgui-login-messages', 'noantilockout', 'nodnsrebindcheck', 'althostnames', 'pagenamefirst', 'webgui-api-key-sign-in'],
+		{title: 'webConfigurator', fields: ['ssl-certref', 'webguiport', 'webgui-hsts', 'webgui-login-messages', 'noantilockout', 'nodnsrebindcheck', 'althostnames', 'pagenamefirst', 'webgui-api-key-sign-in'],
 			help: message(
-				'The webConfigurator is served over HTTPS only, on TCP port {port}, with its own certificate. Change the port or the certificate with the WebUI option of the console menu.',
-				{port: state.webguiPort}) + ' '
-				+ text(
+				'The webConfigurator is served over HTTPS only. It presents the certificate chosen here, or its own self-signed certificate when none is chosen or the chosen one has expired. A change of the certificate or the port restarts the HTTPS server; after a port change open the page on the new port.')
+				+ ' ' + text(
 					'HSTS tells the browser to use only HTTPS for future requests to the firewall name. Browser-specific steps are needed when the browser already visited the name while HSTS was on.',
 					'Lowering the login message level logs successful GUI logins at a non-emergency level; the console bell is set on the Notifications page.',
 					'The anti-lockout rule always permits access to the webConfigurator, whatever the user-defined rules say. It can only be disabled while another saved rule permits access, and the Set interface(s) IP address option of the console menu resets it.',
@@ -50,7 +49,9 @@ async function adminAccessPage(content, api, signal, saved) {
 		return;
 	}
 	const required = Object.entries(descriptor.fields).filter(([, spec]) => spec.required).map(([name]) => name);
-	const shown = {...descriptor, choiceLabels: {...descriptor.choiceLabels, sshdkeyonly: authenticationLabels, primaryconsole: primaryLabels}};
+	const certificates = {'': message('Default (self-signed)'), ...state.certificates};
+	const shown = {...descriptor, fields: {...descriptor.fields, 'ssl-certref': {type: 'enum', required: false, label: descriptor.fields['ssl-certref'].label, choices: Object.keys(certificates)}},
+		choiceLabels: {...descriptor.choiceLabels, sshdkeyonly: authenticationLabels, primaryconsole: primaryLabels, 'ssl-certref': certificates}};
 	settingsForm(content, {operation: 'saveAdminAccess', descriptor: shown, values: state, title: 'Admin Access', submit: 'Save', api, signal,
 		saved, sections: sections(state), alwaysSubmit: required, accordion: 'system-admin-access'});
 	// Login protection is saved but not enforced until sshguard and its firewall table are in place: say so in that panel.

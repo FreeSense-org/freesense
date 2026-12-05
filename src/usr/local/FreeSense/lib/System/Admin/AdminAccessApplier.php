@@ -3,6 +3,9 @@ declare(strict_types=1);
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 namespace FreeSense\System\Admin;
 
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\Firewall\Activation\ManagementChange;
+use FreeSense\Management\WebUiLifecycle;
 use FreeSense\System\ApplyStep;
 use FreeSense\System\GuardedCommand;
 use FreeSense\System\Native\SystemInfo;
@@ -20,9 +23,10 @@ final readonly class AdminAccessApplier {
 	/**
 	 * @param ?\Closure():void $resolver rewrite and reload a running DNS Resolver from the saved configuration
 	 * @param ?\Closure():void $listener restart the HTTPS listener once the current request has been answered
+	 * @param ?\Closure(ConfigurationStore,int):string $port save a new WebUI port through the confirmed firewall permit; returns its report
 	 */
 	public function __construct(private SshdService $sshd, private SshGuardService $guard, private SerialConsoleService $serial,
-		private ?\Closure $resolver = null, private ?\Closure $listener = null) {}
+		private ?\Closure $resolver = null, private ?\Closure $listener = null, private ?\Closure $port = null) {}
 
 	public static function standard(): self {
 		$command = (new GuardedCommand())(...);
@@ -58,8 +62,12 @@ final readonly class AdminAccessApplier {
 				throw new \RuntimeException('The HTTPS server restart could not be scheduled.');
 			}
 		};
+		$port = static function (ConfigurationStore $store, int $port): string {
+			$change = ManagementChange::forStore($store);
+			return (new WebUiLifecycle($store, $change->review(...), $change->apply(...), $change->confirmedPermit(...)))->enable($port);
+		};
 		return new self(new SshdService($command, $answers, $free), new SshGuardService($command), new SerialConsoleService(),
-			$resolver, $listener);
+			$resolver, $listener, $port);
 	}
 
 	/**
@@ -67,12 +75,26 @@ final readonly class AdminAccessApplier {
 	 * is reported as a step.
 	 * @return list<ApplyStep>
 	 */
-	public function applySaved(array $before, array $after): array {
+	public function applySaved(array $before, array $after, ?ConfigurationStore $store = null): array {
 		$steps = [];
+		if ($store !== null && $this->port !== null && ($after['webguiport'] ?? null) !== ($before['webguiport'] ?? null)) {
+			try {
+				$report = ($this->port)($store, (int)$after['webguiport']);
+				$steps[] = new ApplyStep('webgui-port', $report === 'The WebUI is enabled.', $report === 'The WebUI is enabled.'
+					? 'The WebUI port is saved and permitted. The HTTPS server restarts on the new port in a few seconds; open the page on that port.'
+					: $report);
+			} catch (\Throwable) {
+				$steps[] = new ApplyStep('webgui-port', false, 'The WebUI port could not be changed. Review the firewall, then retry.');
+			}
+		}
 		foreach ([['nodnsrebindcheck', 'resolver', $this->resolver, 'The DNS Resolver uses the saved DNS rebinding setting.',
 				'The DNS Resolver could not be reloaded. Apply its changes on Services > DNS Resolver.'],
 			['webgui-hsts', 'https', $this->listener, 'The HTTPS server restarts in a few seconds.',
-				'The HTTPS server restart could not be scheduled. The setting applies when it next starts.']] as [$field, $step, $run, $done, $failed]) {
+				'The HTTPS server restart could not be scheduled. The setting applies when it next starts.'],
+			['ssl-certref', 'https-certificate', $this->listener, 'The HTTPS server restarts with the selected certificate in a few seconds.',
+				'The HTTPS server restart could not be scheduled. The certificate applies when it next starts.'],
+			['webguiport', 'https-port', $this->listener, 'The HTTPS server restarts on the new port in a few seconds.',
+				'The HTTPS server restart could not be scheduled. The port applies when it next starts.']] as [$field, $step, $run, $done, $failed]) {
 			if (($before[$field] ?? null) === ($after[$field] ?? null) || $run === null) continue;
 			try {
 				$run();

@@ -42,11 +42,61 @@ function passwordSection(content,api,signal,descriptor) {
 	content.append(form);
 }
 
+// The user's own signed-in browser sessions; any of them, this one included, can be signed out.
+async function sessionsSection(content,api,signal,descriptor,revoked) {
+	const state = await api.request('/api/v1/me/sessions',{signal});
+	if (signal.aborted) return;
+	const section = el('section');
+	section.className = 'account-form';
+	section.append(el('h2',message('Signed-in sessions')));
+	const date = new Intl.DateTimeFormat(document.documentElement.lang,{dateStyle:'medium',timeStyle:'short'});
+	if (!state.sessions.length) {
+		section.append(el('p',message('No browser sessions are signed in.')));
+		content.append(section);
+		return;
+	}
+	const frame = el('div'), table = el('table'), header = table.createTHead().insertRow();
+	style(frame,'tableWrap'), frame.dataset.tableWrap = '';
+	for (const name of ['Session','Signed in','Last active','Expires',descriptor ? 'Action' : null].filter(Boolean)) {
+		const item = el('th',message(name));
+		item.scope = 'col'; header.append(item);
+	}
+	const body = table.createTBody();
+	for (const session of state.sessions) {
+		const row = body.insertRow(), ident = row.insertCell();
+		ident.append(el('code',session.id));
+		if (session.current) ident.append(document.createTextNode(' · '+message('This session')));
+		row.insertCell().textContent = date.format(session.created*1000);
+		row.insertCell().textContent = date.format(session.lastActive*1000);
+		row.insertCell().textContent = date.format(Math.min(session.expires,session.idleExpires)*1000);
+		if (!descriptor) continue;
+		const cell = row.insertCell(), form = el('form'), button = el('button',message('Sign out'));
+		style(button,'button.danger'); button.type = 'submit'; button.disabled = true;
+		form.append(button,errorOutput());
+		registerForm(form,{descriptor,signal,computed:{id:()=>session.id,revision:()=>state.revision,confirmation:()=>'sign-out'},
+			confirmation:()=>message(session.current ? 'Sign out this session? You will need to sign in again.' : 'Sign this session out?'),
+			async execute(request) {
+				await api.request(descriptor.path,{method:descriptor.method,command:'signOutOwnSession',body:request,signal});
+				if (signal.aborted) return;
+				if (session.current) revoked();
+				else {
+					row.remove();
+					if (!body.rows.length) frame.replaceWith(el('p',message('No browser sessions are signed in.')));
+				}
+			}});
+		cell.append(form);
+	}
+	frame.append(table);
+	section.append(frame);
+	content.append(section);
+}
+
 export async function securityPage(content,api,signal,revoked,permissions = {ownApiKeys:true}) {
 	const [inventory,registry] = await Promise.all([permissions.ownApiKeys ? api.request('/api/v1/me/api-keys',{signal}) : null,api.request('/api/v1/forms',{signal})]);
 	if (signal.aborted) return;
 	if (permissions.ownPassword && registry.operations.changeOwnPassword) passwordSection(content,api,signal,registry.operations.changeOwnPassword);
 	if (permissions.twoFactor) await twoFactorSection(content,api,signal,registry.operations);
+	if (permissions.ownApiKeys) await sessionsSection(content,api,signal,registry.operations.signOutOwnSession,revoked);
 	if (signal.aborted) return;
 	if (inventory === null) return;
 	const section = el('section');

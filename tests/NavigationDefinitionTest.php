@@ -39,7 +39,7 @@ $known = static fn(string $path): bool => PageCatalog::standard()->match($path) 
 $pageIds = array_map(static fn($page): string => $page->id, PageCatalog::standard()->pages);
 
 // The shipped definition: the old tab groups with their members in the old order.
-navCheck(count($definition->tabGroups) === 37, 'The definition holds the 37 tab groups of the pinned pages that need a strip.');
+navCheck(count($definition->tabGroups) === 36, 'The definition holds the 36 tab groups of the pinned pages that need a strip.');
 $wan = ['id' => 'wan', 'label' => 'WAN', 'ipv4' => 'dhcp', 'prefix4' => 0, 'ipv6' => 'none', 'wireless' => false];
 $lan = ['id' => 'lan', 'label' => 'Office LAN', 'ipv4' => 'static', 'prefix4' => 24, 'ipv6' => 'track6', 'wireless' => false];
 $opt = ['id' => 'opt1', 'label' => 'Guests', 'ipv4' => 'static', 'prefix4' => 31, 'ipv6' => 'static', 'wireless' => true];
@@ -60,7 +60,7 @@ $flags = [];
 foreach (['gateways', 'staticRoutes', 'gatewayGroups', 'userManager', 'groupManager', 'ownPassword', 'allApiKeys', 'ownApiKeys', 'packages', 'nicSettings',
 	'interfaceGroups', 'aliases', 'portForwards', 'oneToOne', 'nat', 'npt', 'firewall', 'configurationHistory', 'states', 'sourceTracking', 'resetStates',
 	'firewallLogs', 'liveFirewallLogs', 'firewallLogSummary', 'logDisplay', 'gatewayStatus', 'gatewayGroupStatus', 'resolver', 'dnsAccessLists',
-	'dnsAdvanced', 'dhcp', 'dhcpSettings', 'routerAdvertisement'] as $flag) {
+	'dnsAdvanced', 'dhcp', 'dhcpSettings', 'routerAdvertisement', 'wirelessStatus'] as $flag) {
 	$flags[$flag] = true;
 }
 $tabs = $definition->tabs($flags, $facts, $all);
@@ -75,19 +75,33 @@ navCheck(tabLabels($tabs, 'firewall-aliases') === ['IP', 'Ports', 'URLs', 'All']
 navCheck(tabLabels($tabs, 'services-dnsresolver') === ['General Settings', 'Host Overrides', 'Domain Overrides', 'Access Lists', 'Advanced Settings'], 'Resolver tabs.');
 navCheck($tabs['status-logs-sub-filter']['parent'] === 'status-logs' && !isset($tabs['status-logs']['parent']), 'Second-level log strips name their parent.');
 
-// A member that is not ported is greyed (no path), a ported one links to its page.
+// Every member of the shipped definition is ported: a path, a page, never a greyed entry.
 $byLabel = array_column($tabs['firewall-aliases']['items'], null, 'label');
-navCheck($byLabel['IP']['ported'] === true && $byLabel['IP']['path'] === '/firewall/aliases' && $byLabel['All']['ported'] === false && $byLabel['All']['path'] === null
-	&& $byLabel['All']['hint'] === MenuCatalog::NOT_PORTED, 'Unported members are greyed with a hint.');
+navCheck($byLabel['IP']['ported'] === true && $byLabel['IP']['path'] === '/firewall/aliases' && $byLabel['All']['ported'] === true
+	&& $byLabel['All']['path'] === '/firewall/aliases/all', 'The All aliases tab opens its page.');
+foreach ($tabs as $groupId => $group) {
+	// Router Advertisement is offered on the LAN and on tracking interfaces only (RouterAdvertisement::offeredRoles), so its other interface tabs stay greyed.
+	if ($groupId === 'services-radvd-interfaces') {
+		continue;
+	}
+	foreach ($group['items'] as $item) {
+		navCheck(($item['ported'] ?? false) === true, "$groupId: the tab {$item['label']} is greyed.");
+	}
+}
+navCheck(tabLabels($tabs, 'status-graphs') === ['Traffic', 'CPU Load'] && array_column($tabs['status-graphs']['items'], 'path') === ['/status/traffic-graph', '/status/cpu-load'],
+	'Status graphs: Traffic and CPU Load.');
+$logTabs = $definition->tabs(['systemLogs' => true], $facts, $all);
+navCheck(tabLabels($logTabs, 'status-logs-sub-system') === ['General', 'Gateways', 'Routing', 'DNS Resolver', 'Wireless', 'GUI Service', 'OS Boot']
+	&& $logTabs['status-logs-sub-system']['items'][4]['path'] === '/status/logs/system?log=wireless', 'The System Logs strip has its Wireless log.');
 navCheck($tabs['system-advanced']['items'][0]['path'] === '/system/advanced/admin', 'A page tab takes the path of its registered page.');
-navCheck($tabs['status-logs']['items'][1]['related'] === ['/status/logs/firewall/live', '/status/logs/firewall/summary'], 'A tab lists the pages it stays active on.');
+navCheck(array_column($tabs['status-logs']['items'], null, 'label')['Firewall']['related'] === ['/status/logs/firewall/live', '/status/logs/firewall/summary'], 'A tab lists the pages it stays active on.');
 
 // Permissions filter the tabs: a path tab needs its grant, a page tab needs the page in the identity's catalogue.
 $some = $definition->tabs(['gateways' => true], $facts, [$all[0]]);
 navCheck(tabLabels($some, 'system-routing') === ['Gateways'], 'Tabs the identity may not open are removed.');
 navCheck(!isset($some['system-advanced']) || tabLabels($some, 'system-advanced') === [], 'A group without any tab for the identity is dropped or empty.');
 $none = $definition->tabs([], $facts, []);
-navCheck(!isset($none['system-routing']) && !isset($none['firewall-shaper']) && isset($none['firewall-aliases']) && !isset($none['system-bootenv']), 'Without grants only the greyed groups remain.');
+navCheck(!isset($none['system-routing']) && !isset($none['firewall-shaper']) && !isset($none['firewall-aliases']) && !isset($none['system-bootenv']), 'Without grants no group is left.');
 
 // Generated groups: one tab per interface, filtered by what the page lists.
 navCheck(tabLabels($tabs, 'firewall-rules-interfaces') === ['Floating', 'WAN', 'Office LAN', 'Guests'], 'Firewall rules: Floating, then every interface.');
@@ -95,13 +109,15 @@ navCheck($tabs['firewall-rules-interfaces']['items'][2]['path'] === '/firewall?i
 navCheck(tabLabels($tabs, 'services-dhcp-interfaces') === ['Settings', 'Office LAN'], 'DHCP: Settings, then the static IPv4 interfaces with a prefix below /31.');
 navCheck($tabs['services-dhcp-interfaces']['items'][1]['path'] === '/services/dhcp/lan'
 	&& $tabs['services-dhcp-interfaces']['items'][1]['ported'] === true, 'The LAN DHCP page is linked.');
-navCheck(tabLabels($tabs, 'services-dhcpv6-interfaces') === ['Settings', 'Office LAN', 'Guests'] && $tabs['services-dhcpv6-interfaces']['items'][1]['ported'] === false,
-	'DHCPv6: interfaces with track6 or a static address, greyed until the page is ported.');
+navCheck(!isset($tabs['services-dhcpv6-interfaces']), 'DHCPv6: the pages draw their own interface strip, no shell strip (and no greyed entry) is declared.');
 navCheck(tabLabels($tabs, 'services-radvd-interfaces') === ['WAN', 'Office LAN', 'Guests'] && $tabs['services-radvd-interfaces']['items'][0]['ported'] === false
 	&& $tabs['services-radvd-interfaces']['items'][1]['path'] === '/services/router-advertisement/lan', 'Router Advertisement: static, track6 or none; only LAN has a page.');
 navCheck(tabLabels($tabs, 'status-wireless-interfaces') === ['Guests'], 'Wireless status: wireless interfaces only.');
+navCheck($tabs['status-wireless-interfaces']['items'][0]['path'] === '/status/wireless?if=opt1' && $tabs['status-wireless-interfaces']['items'][0]['ported'] === true,
+	'A wireless status tab opens the status of its interface.');
+navCheck(!isset($definition->tabs([], $facts, $all)['status-wireless-interfaces']), 'Without the grant the wireless status strip is dropped.');
 $off = $definition->tabs($flags, new FakeTabFacts([$wan, $lan], []), $all);
-navCheck(!isset($off['services-dhcp-interfaces']) && !isset($off['services-dhcpv6-interfaces']), 'DHCP strips follow their condition.');
+navCheck(!isset($off['services-dhcp-interfaces']), 'The DHCP strip follows its condition.');
 
 // The configuration supplies the facts the generators read.
 $document = new DOMDocument();
@@ -130,7 +146,12 @@ foreach (PageCatalog::standard()->pages as $page) {
 	}
 	navCheck(isset($definition->tabGroups[$page->tabGroup]), "{$page->id}: unknown tab group {$page->tabGroup}.");
 	$listed = array_filter($definition->tabGroups[$page->tabGroup]['items'], static fn(array $item): bool => ($item['pageId'] ?? null) === $page->id
-		|| ($item['path'] ?? null) === $page->path);
+		|| explode('?', (string)($item['path'] ?? ''))[0] === $page->path);
+	// A generated strip has one tab per interface: its template opens the page.
+	$template = $definition->tabGroups[$page->tabGroup]['template'] ?? null;
+	if ($listed === [] && is_string($template) && explode('?', $template)[0] === $page->path) {
+		continue;
+	}
 	navCheck($listed !== [], "{$page->id}: its tab group {$page->tabGroup} must list it.");
 }
 foreach (['system-advanced-admin', 'system-advanced-firewall', 'system-advanced-network', 'system-advanced-performance', 'system-advanced-misc', 'system-advanced-tunables',
@@ -152,6 +173,10 @@ $rejects = static function (callable $make, string $why): void {
 	throw new RuntimeException("The validator accepted: $why.");
 };
 $build([['label' => 'Fine', 'path' => '/firewall/aliases', 'grant' => 'aliases'], ['label' => 'Later', 'notPorted' => true], ['label' => 'Page', 'pageId' => 'general-setup']]);
+// An entry declared not ported yet stays in its strip, greyed with a hint and without a path.
+$later = $build([['label' => 'Fine', 'path' => '/firewall/aliases', 'grant' => 'aliases'], ['label' => 'Later', 'notPorted' => true]])->tabs(['aliases' => true], $facts, []);
+navCheck($later['x']['items'][1]['ported'] === false && $later['x']['items'][1]['path'] === null && $later['x']['items'][1]['hint'] === MenuCatalog::NOT_PORTED,
+	'Unported members are greyed with a hint.');
 $rejects(fn() => $build([['label' => 'Ghost', 'pageId' => 'no-such-page']]), 'an unknown page id');
 $rejects(fn() => $build([['label' => 'Ghost', 'path' => '/no/such/page', 'grant' => 'x']]), 'a path no page serves');
 $rejects(fn() => $build([['label' => 'Bare', 'path' => '/firewall/aliases']]), 'a path without a grant');

@@ -6,6 +6,7 @@ namespace FreeSense\Console;
 use Closure;
 use FreeSense\Auth\Accounts\BcryptHasher;
 use FreeSense\Auth\Accounts\PasswordPolicy;
+use FreeSense\Config\ChangeAttribution;
 use FreeSense\Config\FactoryReset;
 use RuntimeException;
 use Throwable;
@@ -59,7 +60,8 @@ final readonly class FactoryResetScreen {
 			return $t->t('The passwords do not match. Nothing was changed.');
 		}
 		try {
-			$warnings = $this->reset->apply(FactoryReset::configuration($ports['wan'], $ports['lan'], ($this->hash)($password)));
+			$warnings = ChangeAttribution::asLocal('console', 'Factory reset',
+				fn(): array => $this->reset->apply(FactoryReset::configuration($ports['wan'], $ports['lan'], ($this->hash)($password))));
 		} catch (Throwable) {
 			return $t->t('The factory reset failed. Nothing was changed.');
 		}

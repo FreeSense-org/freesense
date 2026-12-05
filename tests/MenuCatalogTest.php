@@ -120,7 +120,7 @@ menuCheck(!in_array('Crash Reporter', array_column(menuItems($all), 'label'), tr
 // Conditions resolve through the injected facts.
 $conditional = ['services-dhcp-server' => 'dhcp-enabled', 'services-dhcpv6-server' => 'dhcpv6-enabled', 'status-wireless' => 'wireless-present',
 	'interfaces-assignments' => 'assignable-interfaces', 'interfaces-nic-settings' => 'assignable-interfaces', 'services-upnp' => 'multi-interface',
-		'status-upnp' => 'multi-interface', 'diagnostics-geom-mirrors' => 'gmirror', 'interfaces-switches' => 'switch-platform'];
+		'status-upnp' => 'multi-interface'];
 foreach ($conditional as $id => $condition) {
 	menuCheck(!isset(menuItems($catalog->navigation([], new FakeMenuFacts([], [])))[$id]) && isset(menuItems($all)[$id]), "$id must follow the condition $condition.");
 	$only = menuItems($catalog->navigation([], new FakeMenuFacts([$condition], [])));
@@ -151,11 +151,11 @@ try {
 $document = new DOMDocument();
 $document->loadXML('<freesense><interfaces><wan><if>em0</if><descr>Uplink</descr></wan><lan><if>em1</if></lan><opt1><if>ovpns1</if><ovpn/></opt1>'
 	. '<opt2><if>wlan0</if><wireless/></opt2></interfaces></freesense>');
-$facts = new DocumentMenuFacts($document, gmirror: true);
+$facts = new DocumentMenuFacts($document);
 menuCheck(array_map(static fn(array $entry): array => ['id' => $entry['id'], 'label' => $entry['label']], $facts->interfaces())
 	=== [['id' => 'wan', 'label' => 'Uplink'], ['id' => 'lan', 'label' => 'LAN'], ['id' => 'opt2', 'label' => 'OPT2']],
 	'Interface entries come from the configuration; OpenVPN instances are not assigned interfaces.');
-menuCheck($facts->holds('wireless-present') && $facts->holds('multi-interface') && $facts->holds('gmirror') && !$facts->holds('switch-platform'), 'Document facts.');
+menuCheck($facts->holds('wireless-present') && $facts->holds('multi-interface'), 'Document facts.');
 $single = new DOMDocument();
 $single->loadXML('<freesense><interfaces><wan><if>em0</if></wan></interfaces></freesense>');
 menuCheck(!(new DocumentMenuFacts($single))->holds('multi-interface') && !(new DocumentMenuFacts($single))->holds('wireless-present'), 'One interface is not multi-interface.');
@@ -192,11 +192,12 @@ menuCheck($granted['status-system-logs']['path'] === '/status/logs/firewall' && 
 menuCheck($granted['dashboard']['path'] === '/dashboard' && $granted['diagnostics-ping']['ported'] === true && $granted['diagnostics-ping']['allowed']['read'] === false,
 	'A ported page without the grant is not allowed (the shell hides it).');
 menuCheck(menuItems($catalog->navigation([], new FakeMenuFacts()))['dashboard']['path'] === '/overview', 'Without the dashboard grant the home entry is the overview.');
-foreach (['status-traffic-graph', 'diagnostics-reboot', 'diagnostics-command-prompt'] as $id) {
-	menuCheck($granted[$id] === ['id' => $id, 'label' => $granted[$id]['label'], 'path' => null, 'icon' => $granted[$id]['icon'], 'ported' => false,
-		'allowed' => ['read' => false, 'edit' => false], 'external' => false, 'hint' => 'Not ported yet'], "$id must be an unported, greyed entry.");
+// Retired pages have no entry at all (decision D7): no greyed stubs.
+foreach (['diagnostics-command-prompt', 'diagnostics-edit-file', 'diagnostics-geom-mirrors', 'diagnostics-authentication'] as $id) {
+	menuCheck(!isset(menuItems($all)[$id]), "$id is retired and must not be listed.");
 }
 $help = $granted['help-documentation'];
+menuCheck($granted['diagnostics-reboot']['ported'] === true, 'Reboot is a ported page.');
 menuCheck($help['external'] === true && $help['path'] === 'https://docs.freesense.org' && $help['allowed']['read'] === true
 	&& $help['ported'] === true, 'Help entries are external links.');
 

@@ -83,7 +83,9 @@ final readonly class FirewallRoutes implements FeatureRoutes {
 		$commands = [];
 		foreach ([
 			...FirewallForm::cases(),
+			...FilterReloadForm::cases(),
 			...AliasForm::cases(),
+			...EasyRuleForm::cases(),
 			...UrlAliasForm::cases(),
 			...PortForwardForm::cases(),
 			...OutboundMappingForm::cases(),

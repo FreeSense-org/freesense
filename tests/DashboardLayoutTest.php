@@ -24,7 +24,11 @@ try {
 	$base = $layout->read();
 	dash($user->allows(ApiPermission::Dashboard) && $user->allows(ApiPermission::EditOwnDashboard),'Valid dashboard owner refused.');
 	dash(array_column($base['widgets'],'type') === ['interfaces']
-		&& array_keys($base['catalogue']) === ['quick-actions','interfaces','traffic','dhcp-leases'],'Unexpected default catalogue.');
+		&& array_keys($base['catalogue']) === ['quick-actions','interfaces','traffic','dhcp-leases','interface-stats'],'Unexpected default catalogue.');
+	// The 1.2 widgets without a page of their own follow their grant: this user has no log, CARP, thermal, SMART or package grant.
+	foreach (['log','carp','thermal','smart','installed-packages'] as $hidden) dash(!isset($base['catalogue'][$hidden]),"The $hidden widget is offered without its grant.");
+	dash(DashboardLayout::validate([['id'=>str_repeat('e',32),'type'=>'interface-stats','size'=>'lg','collapsed'=>false,'statsOrientation'=>'rows']],
+		$base['catalogue'])[0]['statsOrientation'] === 'rows','The interface statistics orientation is not accepted.');
 	dash(DashboardLayout::validate([['id'=>str_repeat('d',32),'type'=>'traffic','size'=>'lg','collapsed'=>false]],
 		$base['catalogue'])[0]['type'] === 'traffic','The Traffic widget is not accepted.');
 	foreach ([['showDown'=>true],['detail'=>'full'],['size'=>'sm']] as $extra) {
@@ -88,7 +92,7 @@ try {
 	}
 	// The wire schema is generated from the catalogue: refresh and every setting are registered, owned by one widget type.
 	$members = DashboardForm::Save->schema()['fields']['widgets']['items']['fields'];
-	dash(array_keys($members) === ['id','type','size','collapsed','refresh','detail','showDown','only','iface','window','showHistory','all','limit'],
+	dash(array_keys($members) === ['id','type','size','collapsed','refresh','detail','showDown','only','iface','window','showHistory','all','limit','logEntries','logAction','logInterface','thermalUnit','thermalWarn','thermalCritical','statsOrientation'],
 		'Wire schema lacks a widget setting.');
 	$stored = DashboardForm::Save->execute($store,FormInput::read(['CONTENT_TYPE'=>'application/json'],$definitions,
 		json_encode(['revision'=>$revision,'widgets'=>[$tr,$nic + ['refresh'=>0,'size'=>'full','collapsed'=>true,'only'=>'lan']]],JSON_THROW_ON_ERROR)),$authenticate);

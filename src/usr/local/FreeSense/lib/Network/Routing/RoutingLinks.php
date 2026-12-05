@@ -206,8 +206,11 @@ final readonly class RoutingLinks {
 			unset($link['network'], $link['peer']);
 			return ['gateway'=>$address] + $link;
 		}
+		// A /32 interface has no other host on its subnet, so its IPv4 next hop is always non-local.
+		$nonlocal = ($row['nonlocal'] ?? false) === true || ($family === 4 && $link['prefix'] === 32);
 		if (!$linkLocal) {
-			$onLink = $family === 4 ? LanAddress::isHostOnNetwork($address, $link['network']) : StaticIpv6::network($address) === $link['network'];
+			// "Use non-local gateway": the next hop is outside the interface subnet and gets a direct host route (IpDefaultRoute).
+			$onLink = $nonlocal || ($family === 4 ? LanAddress::isHostOnNetwork($address, $link['network']) : StaticIpv6::network($address) === $link['network']);
 			if (!$onLink) throw new InvalidField('address', 'Select a usable next hop on the assigned static subnet.');
 			foreach ($this->links as $role=>$families) {
 				if ($role !== $row['role'] && isset($families[$family]) && $ip->overlaps(IpLiteral::parse($families[$family]['network']))) {
@@ -216,7 +219,7 @@ final readonly class RoutingLinks {
 			}
 		}
 		unset($link['network']);
-		return ['gateway'=>$address] + $link;
+		return ['gateway'=>$address] + $link + ($nonlocal ? ['nonlocal'=>true] : []);
 	}
 
 	/** A monitor address must be a remote host, never one of this firewall's own addresses. */

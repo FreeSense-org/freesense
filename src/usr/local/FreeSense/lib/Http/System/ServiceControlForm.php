@@ -6,26 +6,21 @@ namespace FreeSense\Http\System;
 use FreeSense\Http\FormError;
 use FreeSense\Http\FormInput;
 use FreeSense\Http\SystemCommand;
-use Closure;
 use DOMDocument;
 use FreeSense\Auth\ApiPermission;
 use FreeSense\Config\ConfigurationStore;
-use FreeSense\Firewall\FilterLog\FilterLogRotation;
-use FreeSense\Firewall\FilterLog\FilterLogService;
 use FreeSense\System\LocalAdministrator;
+use FreeSense\System\ServiceCatalog;
+use FreeSense\System\ServiceController;
 use InvalidArgumentException;
 use RuntimeException;
 
-/** Dispatch an authorized command to an explicitly supported service owner. */
+/** Start, stop or restart a catalogued service (Status > Services, the dashboard Services widget, REST) after the grant is rechecked. */
 final readonly class ServiceControlForm implements SystemCommand {
 	public const string OPERATION = 'controlService';
 	private const string PATH = '/api/v1/status/services/action';
 
-	private Closure $control;
-
-	public function __construct(?Closure $control = null) {
-		$this->control = $control ?? self::controlFilterLog(...);
-	}
+	public function __construct(private ?ServiceController $controller = null) {}
 
 	public function path(): string {
 		return self::PATH;
@@ -38,42 +33,37 @@ final readonly class ServiceControlForm implements SystemCommand {
 	public function schema(?DOMDocument $document = null): array {
 		$schema = ['method' => 'PUT', 'path' => self::PATH, 'encoding' => 'json', 'confirmation' => 'Perform this service action?',
 			'fields' => [
-				'service' => ['type' => 'enum', 'label' => 'Service', 'required' => true, 'choices' => ['filterlog']],
-				'action' => ['type' => 'enum', 'label' => 'Action', 'required' => true, 'choices' => ['start', 'stop', 'restart']],
+				'confirm' => ['type' => 'boolean', 'required' => true, 'label' => 'Confirm'],
+				'service' => ['type' => 'enum', 'label' => 'Service', 'required' => true, 'choices' => ServiceCatalog::ids()],
+				'action' => ['type' => 'enum', 'label' => 'Action', 'required' => true, 'choices' => ServiceCatalog::ACTIONS],
 			]];
 		return $schema + ['maxRequestBytes' => FormInput::limits($schema)[0]];
 	}
 
 	public function execute(ConfigurationStore $store, array $values, callable $authorize): array {
-		if (($values['service'] ?? null) !== 'filterlog' || !in_array($values['action'] ?? null, ['start', 'stop', 'restart'], true)) {
+		if (($values['confirm'] ?? false) !== true) {
+			throw new FormError(422, 'invalid_fields', 'Confirm the action before it runs.', ['confirm' => 'Confirm the action before it runs.']);
+		}
+		$service = $values['service'] ?? null;
+		$action = $values['action'] ?? null;
+		if (!is_string($service) || !is_string($action) || !ServiceCatalog::known($service) || !in_array($action, ServiceCatalog::ACTIONS, true)
+			|| !in_array($action, ServiceCatalog::describe($service)['actions'], true)) {
 			throw new FormError(422, 'invalid_fields', 'Select an available service action.');
 		}
-		return $store->withLockedDocument(function (DOMDocument $doc) use ($authorize, $values): array {
+		// The grant is checked under the lock; the owner commands take the lock themselves and run without it.
+		$store->withLockedDocument(static function (DOMDocument $doc) use ($authorize): void {
 			$authorize($doc);
-			try {
-				$running = ($this->control)($doc, $values['action']);
-				if ($running !== ($values['action'] !== 'stop')) {
-					throw new RuntimeException('Service state did not match the requested action.');
-				}
-			} catch (RuntimeException|InvalidArgumentException) {
-				throw new FormError(503, 'service_unavailable', 'The firewall log collector could not complete the service action.');
-			}
-			return ['service' => 'filterlog', 'state' => $running ? 'running' : 'stopped'];
 		});
-	}
-
-	private static function controlFilterLog(DOMDocument $doc, string $action): bool {
-		LocalAdministrator::requireFreeBsd();
-		$owner = new FilterLogService();
-		if ($action !== 'stop') {
-			FilterLogRotation::synchronize($doc);
+		try {
+			if ($this->controller === null) {
+				LocalAdministrator::requireFreeBsd();
+			}
+			$state = ($this->controller ?? new ServiceController())->control($service, $action);
+		} catch (RuntimeException|InvalidArgumentException) {
+			throw new FormError(503, 'service_unavailable', $action === 'stop'
+				? 'The service could not be stopped.'
+				: 'The service could not be started. It may be turned off in its settings.');
 		}
-		if ($action !== 'start') {
-			$owner->stop();
-		}
-		if ($action !== 'stop') {
-			$owner->start();
-		}
-		return $owner->running();
+		return ['service' => $service, 'state' => $state];
 	}
 }

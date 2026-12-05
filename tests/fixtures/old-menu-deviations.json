@@ -1,6 +1,11 @@
 {
 	"deviations": [
 		{"diff": "item-missing System/Setup Wizard", "reason": "Replaced by System > Setup Guide, the 2.0 step by step guide with the same questions (planning/setup-guide.md)."},
-		{"diff": "item-extra System/Setup Guide", "reason": "The 1.2 Setup Wizard under its 2.0 name."}
+		{"diff": "item-extra System/Setup Guide", "reason": "The 1.2 Setup Wizard under its 2.0 name."},
+		{"diff": "item-missing Diagnostics/Authentication", "reason": "Retired: the user and password test is covered by the server test on User Manager > Settings (D7, parity summary)."},
+		{"diff": "item-missing Diagnostics/Command Prompt", "reason": "Retired by decision D7: arbitrary root execution over HTTP; SSH and console option 8 remain."},
+		{"diff": "item-missing Diagnostics/Edit File", "reason": "Retired by decision D7: configuration is edited through its owners and history restore; files over SSH."},
+		{"diff": "item-missing Diagnostics/GEOM Mirrors", "reason": "Retired by decision D7: the 2.0 installer makes a single UFS disk or ZFS; ZFS pool status replaces GEOM mirrors."},
+		{"diff": "item-missing Interfaces/Switches", "reason": "Retired by decision D7: the switch ports of 1.2 exist only on vendor appliances with a switch chip; generic FreeSense hardware has none."}
 	]
 }

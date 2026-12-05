@@ -32,14 +32,17 @@ final readonly class Dispatcher {
 	 * @param ?string $source stable slug of the raising component (shown with the notice in the bell)
 	 * @param string $url local page path that explains the event
 	 * @param bool $localOnly keep the notice in the bell and send nothing to the channels
+	 * @param ?list<string> $channels deliver only to these channels (Channel values) among the enabled ones; null means all enabled
 	 * @return bool true when the notice was queued for a channel; false when none is enabled, an identical notice was sent
 	 *              within the hour or the notice is local only (it is in the inbox in every case)
 	 */
-	public function send(Severity $severity, string $subject, string $body, ?string $source = null, string $url = '', bool $localOnly = false): bool {
+	public function send(Severity $severity, string $subject, string $body, ?string $source = null, string $url = '', bool $localOnly = false, ?array $channels = null): bool {
 		$now = ($this->clock)();
 		$notice = Notice::create($severity, $subject, $body, $now, $source ?? Notice::DEFAULT_SOURCE, $url);
 		$this->inbox->add($notice);
-		return !$localOnly && $this->queue->enqueue($notice, ($this->context)()->activeChannels());
+		$active = ($this->context)()->activeChannels();
+		if ($channels !== null) $active = array_values(array_filter($active, static fn(Channel $channel): bool => in_array($channel->value, $channels, true)));
+		return !$localOnly && $this->queue->enqueue($notice, $active);
 	}
 
 	/** Queue and deliver straight away, for an event that must not wait for the next flush. */

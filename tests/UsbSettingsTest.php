@@ -112,6 +112,12 @@ checkUsb($key->read($directory, 'config.xml') === '<freesense/>', 'A file is rea
 foreach (['../etc/passwd', '/etc/passwd', 'FreeSense/../../x.xml', 'link.xml.txt', 'a/b.xml', "x\0.xml", 'FreeSense/FreeSense/x.xml'] as $path) {
 	usbRefuses(fn() => $key->read($directory, $path), "Refuse path $path.");
 }
+$otherMount = $directory . '/other-mount';
+mkdir($otherMount, 0700);
+symlink($directory, $otherMount . '/FreeSense');
+usbRefuses(fn() => $key->read($otherMount, 'FreeSense/config.xml'), 'A linked settings directory is never followed.');
+unlink($otherMount . '/FreeSense');
+rmdir($otherMount);
 usbRefuses(fn() => $key->read($directory, 'link.xml'), 'A link on the key is never followed.');
 foreach (['../x.fsc', 'x.sh', 'a/b.fsc', '.hidden.fsc', "x\n.fsc"] as $bad) {
 	usbRefuses(fn() => $key->write($directory, $bad, 'x'), "Refuse name $bad.");
@@ -164,6 +170,17 @@ file_put_contents($keyDirectory . '/config.xml', file_get_contents(__DIR__ . '/f
 $converted = $settings->load($volume, 'config.xml', null);
 checkUsb(str_starts_with($converted['report']['source'], 'FreeSense 1.2') && str_contains($converted['xml'], 'format="2.0"')
 	&& $converted['report']['imported'] !== [], 'A 1.2 config.xml on the key is converted.');
+// A 1.2 encrypted download (the installer's "Import config" source) is listed as encrypted and needs its password.
+// It sits in the FreeSense folder: the test key is a link, and the top level of a linked mount is not scanned.
+file_put_contents($keyDirectory . '/FreeSense/old-backup.xml', "---- BEGIN config.xml ----
+U2FsdGVkX19BQUFBQUFBQQ==
+---- END config.xml ----
+");
+$old = array_column($settings->files($volume), null, 'path')['FreeSense/old-backup.xml'] ?? null;
+checkUsb($old !== null && $old['encrypted'] === true, 'A 1.2 encrypted file is listed as encrypted.');
+usbRefuses(fn() => $settings->load($volume, 'FreeSense/old-backup.xml', null), 'A 1.2 encrypted file needs a password.');
+usbRefuses(fn() => $settings->load($volume, 'FreeSense/old-backup.xml', 'not the password'), 'A wrong password for a 1.2 encrypted file fails.');
+unlink($keyDirectory . '/FreeSense/old-backup.xml');
 // Garbage on the key is refused without touching the store.
 file_put_contents($keyDirectory . '/config.xml', '<html>nope</html>');
 usbRefuses(fn() => $settings->load($volume, 'config.xml', null), 'A file that is no configuration is refused.');

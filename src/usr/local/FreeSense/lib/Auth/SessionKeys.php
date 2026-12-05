@@ -27,8 +27,11 @@ final readonly class SessionKeys {
 	public function __construct(private string $directory, private int $lifetime = self::LIFETIME, private int $idle = self::IDLE) {}
 
 	/** Add a session key for the user to the document. The caller commits the document under the writer lock. */
-	/** @param list<string> $groups names of the groups an external server reported; kept on the key so the grants of the matching remote groups apply */
-	public function mint(DOMDocument $doc, string $username, int $now, array $groups = []): array {
+	/**
+	 * @param list<string> $groups names of the groups an external server reported; kept on the key so the grants of the matching remote groups apply
+	 * @param bool $external the user has no local account: the key resolves its grants from the remote groups alone
+	 */
+	public function mint(DOMDocument $doc, string $username, int $now, array $groups = [], bool $external = false, bool $viaServer = false): array {
 		$path = new DOMXPath($doc);
 		// Sessions live in the API key list. A configuration without REST API settings gets the section, never its enable switch.
 		$api = $path->query('/freesense/restapi')->item(0) ?? $doc->documentElement?->appendChild($doc->createElement('restapi'));
@@ -48,9 +51,10 @@ final readonly class SessionKeys {
 		$suffix = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
 		$key = $doc->createElement('apitoken');
 		foreach (['username' => $username, 'id' => $id, 'hash' => hash('sha256', $suffix), 'descr' => 'Browser session',
-			'created' => (string)$now, 'expires' => (string)($now + $this->lifetime), 'session' => ''] as $name => $text) {
+			'created' => (string)$now, 'expires' => (string)($now + $this->lifetime), 'session' => ''] + ($external ? ['external' => ''] : []) as $name => $text) {
 			$key->appendChild($doc->createElement($name))->textContent = $text;
 		}
+		if ($viaServer) $key->appendChild($doc->createElement('directoryauth'));
 		$names = array_slice(array_values(array_unique(array_filter($groups, static fn(string $name): bool => $name !== '' && strlen($name) <= 128))), 0, 64);
 		if ($names !== []) $key->appendChild($doc->createElement('extgroups'))->textContent = json_encode($names, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
 		$api->appendChild($key);
@@ -68,6 +72,40 @@ final readonly class SessionKeys {
 		$id = $this->drop($key);
 		$this->activity([], [$id]);
 		return $id;
+	}
+
+	/**
+	 * The live browser sessions of a user, newest first, for the account page. `lastActive` is the last request the idle timeout saw.
+	 * @return list<array{id:string,created:int,lastActive:int,expires:int,idleExpires:int}>
+	 */
+	public function ownedBy(DOMDocument $doc, string $username, int $now): array {
+		$path = new DOMXPath($doc);
+		try {
+			$activity = $this->read();
+		} catch (RuntimeException) {
+			$activity = [];
+		}
+		$rows = [];
+		foreach ($path->query('/freesense/restapi/apitoken[session][username=' . DOMXPath::quote($username) . ']') as $key) {
+			$id = $path->evaluate('string(id)', $key);
+			$created = $path->evaluate('string(created)', $key);
+			$expires = $path->evaluate('string(expires)', $key);
+			if ($path->evaluate('boolean(revoked)', $key) || !ctype_digit($created) || !ctype_digit($expires) || (int)$expires <= $now) continue;
+			$last = $activity[$id] ?? (int)$created;
+			if ($now - $last > $this->idle) continue;
+			$rows[] = ['id' => $id, 'created' => (int)$created, 'lastActive' => $last, 'expires' => (int)$expires, 'idleExpires' => $last + $this->idle];
+		}
+		usort($rows, static fn(array $a, array $b): int => $b['created'] <=> $a['created']);
+		return $rows;
+	}
+
+	/** Sign one session of the user out. False when the user has no such session. */
+	public function end(DOMDocument $doc, string $username, string $id): bool {
+		$path = new DOMXPath($doc);
+		$keys = $path->query('/freesense/restapi/apitoken[session][username=' . DOMXPath::quote($username) . '][id=' . DOMXPath::quote($id) . ']');
+		if ($keys->length !== 1 || !$keys->item(0) instanceof DOMElement) return false;
+		$this->activity([], [$this->drop($keys->item(0))]);
+		return true;
 	}
 
 	/** Remove every session key of a user (password change, disabled account). Returns the removed key IDs. */

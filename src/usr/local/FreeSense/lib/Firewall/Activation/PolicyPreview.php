@@ -31,7 +31,7 @@ use InvalidArgumentException;
 
 /* Render ordered transit and local multicast permissions on their assigned links. */
 final class PolicyPreview {
-	public const int MAX_RULES = 1000;
+	public const int MAX_RULES = 5000;
 	public const string DEFAULT_DENY = 'block drop all';
 	public const string LOOPBACK = 'pass quick on lo0 all';
 
@@ -52,7 +52,7 @@ final class PolicyPreview {
 				$id = $record['id'];
 				unset($record['id']);
 			}
-			$rules[] = PolicyRule::fromRecord($record, $index + 1, id: $id);
+			array_push($rules, ...PolicyRule::fromRecord($record, $index + 1, id: $id)->expand());
 		}
 		return $rules;
 	}
@@ -64,11 +64,20 @@ final class PolicyPreview {
 		?RouterAdvertisementPermit $advertisement = null, ?GroupLinks $groups = null, ?PacketTagPolicy $tags = null, ?GatewayRuleRoutes $gateways = null,
 		DefaultRuleLogging $logging = new DefaultRuleLogging(), ?ReservedNetworks $reserved = null, ?Ipv6Blocking $ipv6 = null,
 		?OpenVpnPolicy $vpn = null, string $automaticPasses = '', array $closedSchedules = [],
-		string $portal = '', ?ShaperPolicy $shaper = null, bool $floatingIpsec = false): string {
+		string $portal = '', ?ShaperPolicy $shaper = null, bool $floatingIpsec = false, string $packageBlocks = ''): string {
 		if ($device !== null && !InterfaceBinding::validDevice($device)) {
 			throw new InvalidArgumentException('Invalid LAN device.');
 		}
-		self::validateList($rules);
+		// Input is capped in logical records. A validated dual-family record occupies two adjacent objects here.
+		$count = count($rules);
+		if ($count > self::MAX_RULES && $count <= 2 * self::MAX_RULES) {
+			foreach ($rules as $index => $rule) {
+				if ($rule instanceof PolicyRule && $rule->mate !== null && ($rules[$index + 1] ?? null) === $rule->mate) $count--;
+			}
+		}
+		if ($count > self::MAX_RULES || !array_is_list($rules)) {
+			throw new InvalidArgumentException('Expected an ordered list of up to ' . self::MAX_RULES . ' firewall rules.');
+		}
 		$tags ??= PacketTagPolicy::forRules($rules);
 		// Local services reach each other over loopback (the WebUI proxy, resolver and monitors); the default block must not cut them off.
 		$lines = [$logging->deny(), self::LOOPBACK];
@@ -89,6 +98,11 @@ final class PolicyPreview {
 		}
 		if ($advertisement !== null) {
 			$lines[] = rtrim($advertisement->render($logging), "\n");
+		}
+		// Blocks that Optional Packages ask for (PackageHook) follow the anti-lockout and neighbour permits above, so they cannot cut
+		// the administrator off, and precede everything else: an address a package lists is dropped before any user rule.
+		if ($packageBlocks !== '') {
+			array_push($lines, ...explode("\n", rtrim($packageBlocks, "\n")));
 		}
 		if ($reserved !== null) {
 			// The pinned order: the permits above, then the reserved-network blocks, then every user rule.

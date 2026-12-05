@@ -84,6 +84,12 @@ enum ApiPermission: string {
 	case EditVirtualIp = 'firewall.virtual-ips.edit:write';
 	case ManageVirtualIps = 'firewall.virtual-ips.manage:write';
 	case Interfaces = 'status';
+	// W3 status: Status > Interfaces actions, Status > Traffic Graph, state killing.
+	case ControlInterfaces = 'status.interfaces:write';
+	case TrafficGraph = 'status.traffic-graph';
+	case CpuLoad = 'status.cpu-load';
+	case KillGatewayStates = 'status.gateways:write';
+	case KillStates = 'diagnostics.states:write';
 	case DiagnosticStates = 'diagnostics';
 	case DiagnosticRoutes = 'diagnostics.routes';
 	case ArpTable = 'diagnostics.arp';
@@ -114,6 +120,7 @@ enum ApiPermission: string {
 	case FirewallRules = 'firewall.rules';
 	case OutboundNat = 'firewall.nat';
 	case EditRules = 'firewall.rules:write';
+	case EasyRule = 'firewall.easyrule:write';
 	case Schedules = 'firewall.schedules';
 	case EditSchedules = 'firewall.schedules.edit:write';
 	case RemoveSchedule = 'firewall.schedules.remove:write';
@@ -218,6 +225,8 @@ enum ApiPermission: string {
 	case OpenVpnOverrides = 'vpn.openvpn.csc';
 	case EditOpenVpnOverrides = 'vpn.openvpn.csc:write';
 	case OpenVpnOverrideAdvanced = 'vpn.openvpn.csc.advanced:write';
+	case OpenVpnWizard = 'vpn.openvpn.wizard';
+	case EditOpenVpnWizard = 'vpn.openvpn.wizard:write';
 	case OpenVpnStatus = 'status.openvpn';
 	case KillOpenVpnClient = 'status.openvpn:write';
 	case Ntp = 'services.ntpd';
@@ -258,6 +267,15 @@ enum ApiPermission: string {
 	case EditUpnp = 'services.upnp:write';
 	case UpnpStatus = 'status.upnp';
 	case DeleteUpnpMappings = 'status.upnp:write';
+	// W2 actions: Diagnostics > Reboot, Halt System, Factory Defaults and Status > Filter Reload.
+	case RebootPage = 'diagnostics.reboot';
+	case RunReboot = 'diagnostics.reboot:write';
+	case HaltPage = 'diagnostics.halt';
+	case RunHalt = 'diagnostics.halt:write';
+	case FactoryDefaultsPage = 'diagnostics.factory-defaults';
+	case RunFactoryDefaults = 'diagnostics.factory-defaults:write';
+	case FilterReloadPage = 'status.filter-reload';
+	case RunFilterReload = 'status.filter-reload:write';
 	case PacketCapture = 'diagnostics.packet-capture';
 	case RunPacketCapture = 'diagnostics.packet-capture:write';
 	case ResolverStatus = 'status.dns-resolver';
@@ -277,6 +295,8 @@ enum ApiPermission: string {
 	case EditL2tpUser = 'vpn.l2tp.users.edit:write';
 	case PppLogs = 'status.logs.vpn';
 	case ResolverLog = 'status.logs.resolver';
+	case SystemLogs = 'status.logs.system';
+	case PackageLogs = 'status.logs.packages';
 	case Laggs = 'interfaces.laggs';
 	case ManageLaggs = 'interfaces.laggs:write';
 	case LaggEditor = 'interfaces.laggs.edit';
@@ -309,6 +329,13 @@ enum ApiPermission: string {
 	case ManageQinqs = 'interfaces.qinqs:write';
 	case QinqEditor = 'interfaces.qinqs.edit';
 	case EditQinq = 'interfaces.qinqs.edit:write';
+	// Interfaces > Wireless (clones) and Status > Wireless.
+	case Wireless = 'interfaces.wireless';
+	case ManageWireless = 'interfaces.wireless:write';
+	case WirelessEditor = 'interfaces.wireless.edit';
+	case EditWireless = 'interfaces.wireless.edit:write';
+	case WirelessStatus = 'status.wireless';
+	case RescanWireless = 'status.wireless:write';
 	// D6 IPsec (agent ipsec): VPN > IPsec (Tunnels, phase editors, Mobile Clients, Pre-Shared Keys, Advanced Settings), Status > IPsec.
 	case Ipsec = 'vpn.ipsec';
 	case EditIpsec = 'vpn.ipsec:write';
@@ -435,7 +462,10 @@ enum ApiPermission: string {
 			self::StaticRouteEditor, self::WriteStaticRoute => 'page-system-staticroutes-editroute',
 			self::VirtualIps, self::ManageVirtualIps => 'page-firewall-virtualipaddresses',
 			self::VirtualIpEditor, self::EditVirtualIp => 'page-firewall-virtualipaddress-edit',
-			self::Interfaces => 'page-status-interfaces',
+			self::Interfaces, self::ControlInterfaces => 'page-status-interfaces',
+			self::TrafficGraph => 'page-status-trafficgraph',
+			self::CpuLoad => 'page-status-cpuload',
+			self::KillStates => 'page-diagnostics-showstates',
 			self::DiagnosticStates => 'page-diagnostics-showstates',
 			self::DiagnosticRoutes => 'page-diagnostics-routingtables',
 			self::ArpTable, self::EditArpTable => 'page-diagnostics-arptable',
@@ -458,6 +488,7 @@ enum ApiPermission: string {
 			self::FirewallLogs => 'page-diagnostics-logs-firewall',
 			self::FirewallRules => 'page-firewall-rules',
 			self::EditRules => 'page-firewall-rules-edit',
+			self::EasyRule => 'page-firewall-easyrule',
 			self::Schedules, self::RemoveSchedule => 'page-firewall-schedules',
 			self::EditSchedules => 'page-firewall-schedules-edit',
 			self::Shaper, self::EditShaper => 'page-firewall-trafficshaper',
@@ -495,7 +526,7 @@ enum ApiPermission: string {
 			self::ConfigurationHistory, self::RestoreConfigurationHistory => 'page-diagnostics-configurationhistory',
 			self::Backup, self::RunBackup => 'page-diagnostics-backup-restore',
 			self::RemoteBackup, self::EditRemoteBackup => 'page-diagnostics-backup-restore-remote',
-			self::GatewayStatus => 'page-status-gateways',
+			self::GatewayStatus, self::KillGatewayStates => 'page-status-gateways',
 			self::ServiceInventory, self::ControlService => 'page-status-services',
 			self::GatewayGroupStatus => 'page-status-gatewaygroups',
 			self::DhcpLeases, self::DeleteDhcpLease => 'page-status-dhcpleases',
@@ -518,6 +549,7 @@ enum ApiPermission: string {
 			self::OpenVpnClientAdvanced => 'page-openvpn-client-advanced',
 			self::OpenVpnOverrides, self::EditOpenVpnOverrides => 'page-openvpn-csc',
 			self::OpenVpnOverrideAdvanced => 'page-openvpn-csc-advanced',
+			self::OpenVpnWizard, self::EditOpenVpnWizard => 'page-openvpn-wizard',
 			self::OpenVpnStatus, self::KillOpenVpnClient => 'page-status-openvpn',
 			self::Ntp, self::EditNtp => 'page-services-ntpd',
 			self::NtpAcls, self::EditNtpAcls => 'page-services-ntpd-acls',
@@ -543,6 +575,10 @@ enum ApiPermission: string {
 			self::Upnp, self::EditUpnp => ['page-services-upnp', 'page-package-edit'],
 			self::UpnpStatus, self::DeleteUpnpMappings => 'page-status-upnpstatus',
 			self::PacketCapture, self::RunPacketCapture => 'page-diagnostics-packetcapture',
+			self::RebootPage, self::RunReboot => 'page-diagnostics-rebootsystem',
+			self::HaltPage, self::RunHalt => 'page-diagnostics-haltsystem',
+			self::FactoryDefaultsPage, self::RunFactoryDefaults => 'page-diagnostics-factorydefaults',
+			self::FilterReloadPage, self::RunFilterReload => 'page-status-filterreloadstatus',
 			self::ResolverStatus => 'page-status-dns-resolver',
 			self::Ppps, self::ManagePpps => 'page-interfaces-ppps',
 			self::PppEditor, self::EditPpp => 'page-interfaces-ppps-edit',
@@ -571,6 +607,8 @@ enum ApiPermission: string {
 			self::CaptivePortalVoucherTest, self::TestCaptivePortalVouchers => 'page-status-captiveportal-test',
 			self::CaptivePortalVoucherExpiry, self::ExpireCaptivePortalVouchers => 'page-status-captiveportal-expire',
 			self::ResolverLog => 'page-diagnostics-logs-resolver',
+			self::SystemLogs => 'page-diagnostics-logs-system',
+			self::PackageLogs => 'page-status-packagelogs',
 			self::CarpStatus, self::ControlCarp => 'page-status-carp',
 			self::Vxlans, self::ManageVxlans => 'page-interfaces-vxlan',
 			self::VxlanEditor, self::EditVxlan => 'page-interfaces-vxlan-edit',
@@ -586,6 +624,9 @@ enum ApiPermission: string {
 			self::VlanEditor, self::EditVlan => 'page-interfaces-vlan-edit',
 			self::Qinqs, self::ManageQinqs => 'page-interfaces-qinq',
 			self::QinqEditor, self::EditQinq => 'page-interfaces-qinq-edit',
+			self::Wireless, self::ManageWireless => 'page-interfaces-wireless',
+			self::WirelessEditor, self::EditWireless => 'page-interfaces-wireless-edit',
+			self::WirelessStatus, self::RescanWireless => 'page-diagnostics-wirelessstatus',
 			self::Ipsec, self::EditIpsec => 'page-vpn-ipsec',
 			self::IpsecPhase1, self::EditIpsecPhase1 => 'page-vpn-ipsec-editphase1',
 			self::IpsecPhase2, self::EditIpsecPhase2 => 'page-vpn-ipsec-editphase2',
@@ -606,7 +647,9 @@ enum ApiPermission: string {
 	public function scopeArea(): string {
 		return match ($this) {
 			self::AllApiKeys, self::RevokeApiKey, self::CreateOwnApiKey, self::CreateAdminApiKey => 'users',
-			self::GatewayStatus, self::GatewayGroupStatus, self::DhcpLeases, self::DeleteDhcpLease => self::Interfaces->value,
+			self::GatewayStatus, self::GatewayGroupStatus, self::DhcpLeases, self::DeleteDhcpLease, self::ControlInterfaces, self::TrafficGraph, self::CpuLoad,
+				self::KillGatewayStates => self::Interfaces->value,
+			self::KillStates => self::DiagnosticStates->value,
 			self::ControlService => self::ServiceInventory->value,
 			self::AdvancedFirewall, self::EditAdvancedFirewall, self::AdvancedNetwork, self::EditAdvancedNetwork, self::SystemTunables,
 				self::EditSystemTunables, self::AdvancedPerformance, self::EditAdvancedPerformance => self::AdminAccess->value,
@@ -631,7 +674,7 @@ enum ApiPermission: string {
 			self::CheckIp, self::ManageCheckIp, self::EditCheckIp => 'services.ddns',
 			self::DnsForwarder, self::EditDnsForwarder, self::EditForwarderHost, self::EditForwarderDomain, self::EditForwarderCustom => self::Resolver->value,
 			self::WakeOnLan, self::ManageWakeOnLan, self::EditWakeOnLan => 'services.misc',
-			self::LiveFirewallLogs, self::FirewallLogSummary, self::LogDisplay, self::EditLogDisplay => self::FirewallLogs->value,
+			self::LiveFirewallLogs, self::FirewallLogSummary, self::LogDisplay, self::EditLogDisplay, self::SystemLogs, self::PackageLogs => self::FirewallLogs->value,
 			self::DnsHostEditor, self::EditDnsHost, self::DnsAdvanced, self::EditDnsAdvanced, self::DnsDomainEditor, self::EditDnsDomain => self::Resolver->value,
 			self::GatewayGroups, self::ManageGatewayGroups, self::GatewayGroupEditor, self::WriteGatewayGroup,
 			self::Gateways, self::ManageGateways, self::GatewayEditor, self::WriteGateway,
@@ -645,6 +688,7 @@ enum ApiPermission: string {
 			self::BridgeEditor, self::EditBridge, self::ManageBridges => self::Bridges->value,
 			self::LaggEditor, self::EditLagg, self::ManageLaggs => self::Laggs->value,
 			self::QinqEditor, self::EditQinq, self::ManageQinqs => self::Qinqs->value,
+			self::WirelessEditor, self::EditWireless, self::ManageWireless => self::Wireless->value,
 			self::PppoeServerEditor, self::EditPppoeServer, self::ManagePppoeServers => self::PppoeServer->value,
 			self::EditL2tp, self::L2tpUsers, self::L2tpUserEditor, self::EditL2tpUser => self::L2tp->value,
 			self::CaptivePortalZones, self::ManageCaptivePortalZones, self::CaptivePortalZoneEditor, self::EditCaptivePortalZone,
@@ -656,6 +700,7 @@ enum ApiPermission: string {
 				self::CaptivePortalVoucherExpiry, self::ExpireCaptivePortalVouchers
 				=> self::CaptivePortalStatus->value,
 			self::RemoveAlias => self::Aliases->value,
+			self::EasyRule => self::FirewallRules->value,
 			self::EditSchedules, self::RemoveSchedule => self::Schedules->value,
 			self::ShaperQueues, self::Limiters, self::EditLimiters, self::ShaperWizard, self::RunShaperWizard, self::QueueStatus => self::Shaper->value,
 			self::LimiterInfo => self::DiagnosticStates->value,
@@ -670,7 +715,7 @@ enum ApiPermission: string {
 			self::ArpTable, self::EditArpTable, self::NdpTable, self::EditNdpTable, self::SocketTable => self::DiagnosticStates->value,
 			self::PfInfo, self::PfTop, self::StatesSummary, self::SourceTracking, self::RemoveSourceTracking => self::DiagnosticStates->value,
 			self::OpenVpnServers, self::EditOpenVpnServers, self::OpenVpnServerAdvanced, self::OpenVpnClients, self::EditOpenVpnClients,
-			self::OpenVpnClientAdvanced, self::OpenVpnOverrides, self::EditOpenVpnOverrides, self::OpenVpnOverrideAdvanced => 'vpn.openvpn',
+			self::OpenVpnClientAdvanced, self::OpenVpnOverrides, self::EditOpenVpnOverrides, self::OpenVpnOverrideAdvanced, self::OpenVpnWizard, self::EditOpenVpnWizard => 'vpn.openvpn',
 			self::OpenVpnStatus, self::KillOpenVpnClient => self::Interfaces->value,
 			self::IpsecPhase1, self::EditIpsecPhase1, self::IpsecPhase2, self::EditIpsecPhase2, self::IpsecMobile, self::EditIpsecMobile,
 			self::IpsecKeys, self::RemoveIpsecKey, self::IpsecKeyEditor, self::EditIpsecKey, self::IpsecSettings, self::EditIpsecSettings => self::Ipsec->value,

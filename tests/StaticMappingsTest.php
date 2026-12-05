@@ -43,8 +43,9 @@ mappingsCheck(isset(FormConditions::errors($checks,['revision'=>$three['revision
 	'Client descriptor must carry the same pool exclusion.');
 $dhcp = json_decode(ServerConfig::fromSaved($doc)->render('/var/db/freesense-dhcp4/leases.csv'),true,flags:JSON_THROW_ON_ERROR)['Dhcp4'];
 $rows = $dhcp['subnet4'][0]['reservations'];
-mappingsCheck($rows[0]===['hw-address'=>'02:00:00:00:ff:00','ip-address'=>'192.0.2.100','hostname'=>'print-lab']
-	&& $rows[1]['client-id']==='01:45:61' && $rows[2]===['hw-address'=>'02:00:00:00:00:03'], 'Kea must match MAC first and omit administrative fields.');
+mappingsCheck($rows[0]===['hw-address'=>'02:00:00:00:ff:00','ip-address'=>'192.0.2.100','hostname'=>'print-lab',
+		'user-context'=>['description'=>'Printer <floor 2>']]
+	&& $rows[1]['client-id']==='01:45:61' && $rows[2]===['hw-address'=>'02:00:00:00:00:03'], 'Kea must match MAC first, carry the description for the lease page and omit administrative fields.');
 $settings = ScopeSettings::draft($doc,'lan');
 ScopeSettings::replace($doc,'lan',$settings);
 mappingsCheck($draft===StaticMappings::snapshot($doc,'lan'), 'No-op pool save lost reservations or changed the revision.');

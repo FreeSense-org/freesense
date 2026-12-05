@@ -5,6 +5,7 @@ namespace FreeSense\Http\Pages;
 
 use FreeSense\Auth\ApiPermission;
 use FreeSense\Http\PageDefinition;
+use FreeSense\Http\Firewall\AliasOverviewPage;
 use FreeSense\Http\Firewall\VirtualIpForm;
 use FreeSense\Http\Firewall\VirtualIpPage;
 use FreeSense\Http\Firewall\ScheduleForm;
@@ -22,6 +23,8 @@ final class FirewallPages {
 			new PageDefinition('virtual-ips', VirtualIpForm::PAGE, 'Virtual IPs', 'Firewall', null,
 				ApiPermission::VirtualIps, ApiPermission::VirtualIpEditor, '/assets/firewall/virtual-ips.js',
 				VirtualIpForm::class, VirtualIpPage::class, ['/edit', '/edit/{id}']),
+			new PageDefinition('firewall-aliases-all', AliasOverviewPage::PAGE, 'All Aliases', 'Firewall', 'Aliases',
+				ApiPermission::Aliases, null, '/assets/firewall/aliases-all.js', null, AliasOverviewPage::class, tabGroup: 'firewall-aliases'),
 			new PageDefinition('firewall-schedules', ScheduleForm::PAGE, 'Schedules', 'Firewall', null,
 				ApiPermission::Schedules, null, '/assets/firewall/schedules.js', ScheduleForm::class, SchedulePage::class,
 				queryFields: ['q' => 'text:128']),

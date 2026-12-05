@@ -46,3 +46,21 @@ foreach ([array_replace($activeMapping,['clientId'=>'01:02:04']),$activeMapping 
 	}
 }
 echo "DHCP lease ordering, paging, privacy, expiry and typed read request passed.\n";
+
+// Online column: a lease is online when the ARP cache has its address with the lease hardware address; unknown stays null.
+$page = static fn(string $state): array => ['state' => 'running', 'next' => null, 'leases' => [
+	['address' => '192.0.2.5', 'mac' => '02:00:00:00:00:01', 'state' => $state],
+	['address' => '192.0.2.6', 'mac' => '02:00:00:00:00:02', 'state' => 'active'],
+	['address' => '192.0.2.7', 'mac' => null, 'state' => 'active']]];
+$online = static function (array $source, ?Closure $arp) use ($page): array {
+	return DhcpLeaseView::snapshot(DhcpLeaseView::PATH, static fn(): array => $source, $arp)->packet()['body']['data']['leases'] ?? [];
+};
+$leases = $online($page('active'), static fn(): array => ['192.0.2.5' => '02:00:00:00:00:01', '192.0.2.6' => '02:00:00:00:00:99']);
+if ($leases[0]['online'] !== true || $leases[1]['online'] !== false || $leases[2]['online'] !== false) {
+	throw new RuntimeException('The online column differs: ' . json_encode($leases));
+}
+$leases = $online($page('expired'), static fn(): array => ['192.0.2.5' => '02:00:00:00:00:01']);
+if ($leases[0]['online'] !== null) throw new RuntimeException('An expired lease has no online state.');
+$leases = $online($page('active'), static function (): array { throw new RuntimeException('no arp'); });
+if ($leases[0]['online'] !== null) throw new RuntimeException('An unreadable ARP cache leaves the state unknown.');
+echo "DHCP lease online column passed.\n";

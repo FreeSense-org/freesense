@@ -98,8 +98,13 @@ final readonly class ApiIdentity
 			}
 			$owner = LocalPrivileges::resolve($path, $username, $now);
 			$remote = json_decode(XmlFields::optionalText($key, 'extgroups') ?? '[]', true);
-			if ($owner !== null && is_array($remote) && $remote !== []) {
-				$owner = $owner->withRemoteGroups($path, array_values(array_filter($remote, 'is_string')));
+			$names = is_array($remote) ? array_values(array_filter($remote, 'is_string')) : [];
+			if ($path->evaluate('boolean(external)', $key)) {
+				// A directory-only user: no local account may exist, and only the remote groups reported at sign-in count.
+				$owner = LocalPrivileges::external($path, $username, $names);
+			} elseif ($owner !== null && ($names !== [] || $path->evaluate('boolean(directoryauth)', $key))) {
+				if (!$owner->allowsDirectoryPassword()) return null;
+				$owner = $owner->withRemoteGroups($path, $names);
 			}
 			$ceiling = DelegatedKeyGrants::forOwner($key,$owner);
 			$scope = trim(XmlFields::optionalText($key, 'scopes') ?? '');

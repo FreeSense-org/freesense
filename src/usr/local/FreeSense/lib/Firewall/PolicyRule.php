@@ -19,13 +19,15 @@ use InvalidArgumentException;
 final readonly class PolicyRule {
 	private const array ACTIONS = ['pass', 'block', 'reject'];
 	/** Protocols without ports beyond TCP and UDP use their /etc/protocols names, which PF prints back unchanged. */
-	private const array PROTOCOLS = ['any', 'tcp', 'udp', 'tcp/udp', 'icmp', 'esp', 'ah', 'gre', 'igmp', 'ospf', 'carp', 'pfsync', 'pim'];
+	public const array PROTOCOLS = ['any', 'tcp', 'udp', 'tcp/udp', 'icmp', 'esp', 'ah', 'gre', 'etherip', 'ipencap', 'ipv6', 'igmp', 'pim', 'ospf', 'sctp', 'carp', 'pfsync'];
+	/** The protocols a rule can match ports of (1.2 `get_ipprotocols('portsonly')`). */
+	public const array PORT_PROTOCOLS = ['tcp', 'udp', 'tcp/udp', 'sctp'];
 	private const array PORT_FIELDS = ['source_port', 'source_port_end', 'destination_port', 'destination_port_end'];
 	private const array HOST_FIELD = ['type' => 'ipMatch', 'required' => true];
 
 	public static function fieldSchema(): array {
 		static $schema = ['action' => ['type' => 'enum', 'choices' => [...self::ACTIONS, 'match'], 'required' => true],
-			'family' => ['type' => 'enum', 'choices' => array_column(RuleFamily::cases(), 'value'), 'required' => false],
+			'family' => ['type' => 'enum', 'choices' => [...array_column(RuleFamily::cases(), 'value'), self::DUAL], 'required' => false],
 			'traffic' => ['type' => 'enum', 'choices' => [...LocalMulticastRule::TRAFFIC, ...LocalBroadcastRule::TRAFFIC, 'floating'], 'required' => false],
 			'direction' => ['type' => 'enum', 'choices' => ['in', 'out', 'any'], 'required' => false],
 			'quick' => ['type' => 'boolean', 'required' => false],
@@ -50,18 +52,23 @@ final readonly class PolicyRule {
 		return $schema;
 	}
 
+	/** The stored family of a rule that matches IPv4 and IPv6 alike (pinned `ipprotocol` inet46); the compiled policy holds one rule per family. */
+	public const string DUAL = 'inet46';
+
 	private function __construct(public string $action, public string $source, public string $destination,
 		public RuleFamily $family, public string $protocol, public ?PortRange $sourcePort, public ?PortRange $destinationPort,
 		public ?IcmpTypes $icmpTypes, public bool $log, public LocalMulticastRule|LocalBroadcastRule|null $local,
 		public string $interface, public ?FloatingScope $floating, public array $portAliases, public ?PacketTag $tags, public ?RuleDescription $description,
 		public ?string $gatewayGroup, public ?string $gatewayUnavailable, public ?string $gateway, public bool $sourceNot, public bool $destinationNot,
-		public ?string $schedule, public ?RuleOptions $options, public ?string $nat64 = null, public ?RuleShaping $shaping = null) {}
+		public ?string $schedule, public ?RuleOptions $options, public ?string $nat64 = null, public ?RuleShaping $shaping = null,
+		/** The IPv6 half of a rule stored with the family IPv4+IPv6; `null` for an ordinary rule. */
+		public ?self $mate = null) {}
 
 	public function routingTarget(): ?string {
 		return $this->gateway === null ? $this->gatewayGroup : 'gateway:'.$this->gateway;
 	}
 
-	public static function fromRecord(mixed $rule, int $number, bool $fromXml = false, ?string $id = null): self {
+	public static function fromRecord(mixed $rule, int $number, bool $fromXml = false, ?string $id = null, ?self $mate = null): self {
 		if (!is_array($rule) || array_diff_key($rule, self::fieldSchema()) !== []) {
 			throw new InvalidArgumentException("Rule $number must be a rule object with supported fields.");
 		}
@@ -83,6 +90,9 @@ final readonly class PolicyRule {
 		}
 		if (array_key_exists('log', $rule) && !is_bool($rule['log'])) {
 			throw new InvalidArgumentException("Rule $number log must be true or false.");
+		}
+		if (($rule['family'] ?? null) === self::DUAL) {
+			return self::dual($rule, $number, $fromXml, $id);
 		}
 		$selected = array_key_exists('family', $rule) ? $rule['family'] : RuleFamily::Ipv4->value;
 		$family = is_string($selected) ? RuleFamily::tryFrom($selected) : null;
@@ -133,8 +143,8 @@ final readonly class PolicyRule {
 				throw new InvalidArgumentException("Rule $number can invert only a $side address, network or alias of an ordinary or floating rule.");
 			}
 		}
-		if (!in_array($protocol, ['tcp', 'udp', 'tcp/udp'], true) && ($sourcePort !== null || $destinationPort !== null)) {
-			throw new InvalidArgumentException("Rule $number requires TCP or UDP when matching ports.");
+		if (!in_array($protocol, self::PORT_PROTOCOLS, true) && ($sourcePort !== null || $destinationPort !== null)) {
+			throw new InvalidArgumentException("Rule $number requires TCP, UDP or SCTP when matching ports.");
 		}
 		$types = null;
 		if (array_key_exists('icmp_types', $rule)) {
@@ -179,7 +189,36 @@ final readonly class PolicyRule {
 			$types, $rule['log'] ?? false, $local, $rule['interface'] ?? 'lan', $floating, $aliases, PacketTag::fromFields($rule, $local !== null),
 			RuleDescription::fromFields($rule, $id), $gatewayGroup, $unavailable, $gateway,
 			$negated['source'], $negated['destination'], $schedule === '' ? null : $schedule,
-			$options, $nat64, RuleShaping::fromFields($rule, $local !== null, $number));
+			$options, $nat64, RuleShaping::fromFields($rule, $local !== null, $number), $mate);
+	}
+
+	/**
+	 * A rule for both families: each half must pass its own validation, so a host or network literal (one family only), a client pool
+	 * (IPv4 only), NAT64 (IPv6 only), a routing gateway (one family) and the local multicast and broadcast kinds are refused with the reason.
+	 */
+	private static function dual(array $rule, int $number, bool $fromXml, ?string $id): self {
+		if (in_array($rule['traffic'] ?? null, [...LocalBroadcastRule::TRAFFIC, 'local-in', 'local-out'], true) || ($rule['nat64'] ?? '') !== '' || ($rule['gateway'] ?? '') !== '' || ($rule['gateway_group'] ?? '') !== '') {
+			throw new InvalidArgumentException("Rule $number cannot match both IPv4 and IPv6: choose one family for this kind of rule.");
+		}
+		try {
+			$ipv6 = self::fromRecord(array_replace($rule, ['family' => RuleFamily::Ipv6->value]), $number, $fromXml, $id);
+			return self::fromRecord(array_replace($rule, ['family' => RuleFamily::Ipv4->value]), $number, $fromXml, $id, $ipv6);
+		} catch (InvalidArgumentException $error) {
+			throw new InvalidArgumentException($error->getMessage() . ' (IPv4+IPv6 takes any, an @alias or an interface selector that exists in both families.)', previous: $error);
+		}
+	}
+
+	/** Whether the rule is stored for IPv4 and IPv6 together. */
+	public function isDual(): bool {
+		return $this->mate !== null;
+	}
+
+	/** The rules the compiled policy holds for this one: itself, or its IPv4 and IPv6 halves. @return list<self> */
+	public function expand(): array {
+		if ($this->mate === null) {
+			return [$this];
+		}
+		return [$this, $this->mate];
 	}
 
 	public function compiledRecord(): array {
@@ -207,7 +246,9 @@ final readonly class PolicyRule {
 		} elseif ($this->interface !== 'lan') {
 			$fields['interface'] = $this->interface;
 		}
-		if ($this->family !== RuleFamily::Ipv4) {
+		if ($this->mate !== null) {
+			$fields['family'] = self::DUAL;
+		} elseif ($this->family !== RuleFamily::Ipv4) {
 			$fields['family'] = $this->family->value;
 		}
 		if ($this->protocol !== 'any') {

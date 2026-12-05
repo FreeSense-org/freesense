@@ -40,8 +40,6 @@ final class FirewallConverter implements SectionConverter {
 	/** The VLAN priority names of 1.2 and their numbers. */
 	private const array PRIORITIES = ['bk' => 0, 'be' => 1, 'ee' => 2, 'ca' => 3, 'vi' => 4, 'vo' => 5, 'ic' => 6, 'nc' => 7];
 
-	private const array PROTOCOLS = ['any', 'tcp', 'udp', 'tcp/udp', 'icmp', 'esp', 'ah', 'gre', 'igmp', 'ospf', 'carp', 'pfsync', 'pim'];
-
 	private const array ICMP = [
 		'inet' => ['echorep' => 0, 'unreach' => 3, 'squench' => 4, 'redir' => 5, 'althost' => 6, 'echoreq' => 8, 'routeradv' => 9,
 			'routersol' => 10, 'timex' => 11, 'paramprob' => 12, 'timereq' => 13, 'timerep' => 14, 'inforeq' => 15, 'inforep' => 16,
@@ -286,6 +284,16 @@ final class FirewallConverter implements SectionConverter {
 			foreach ($families as $family) {
 				$records[] = $this->record($context, $rule, $base, $family);
 			}
+			// 1.2 IPv4+IPv6 is one rule: keep it one rule when both halves are the same apart from the family (any, aliases, interface
+			// selectors, no family specific ICMP types). A rule whose halves differ stays one rule per family, and the note says so.
+			if (count($records) === 2) {
+				$unfamilied = static fn(array $record): array => array_diff_key($record, ['family' => true]);
+				if ($unfamilied($records[0]) === $unfamilied($records[1])) {
+					$records = [$unfamilied($records[0]) + ['family' => PolicyRule::DUAL]];
+				} else {
+					$context->note("{$label} is stored as one IPv4 and one IPv6 rule: its addresses or ICMP types differ between the families.");
+				}
+			}
 		} catch (NoEffect $why) {
 			$context->note("$label has no effect in 1.2 ({$why->getMessage()}) and is not imported.");
 			return;
@@ -509,7 +517,7 @@ final class FirewallConverter implements SectionConverter {
 		if ($protocol === '') {
 			$protocol = ImportContext::text($source, 'port') . ImportContext::text($destination, 'port') === '' ? 'any' : 'tcp';
 		}
-		if (!in_array($protocol, self::PROTOCOLS, true)) {
+		if (!in_array($protocol, PolicyRule::PROTOCOLS, true)) {
 			throw new InvalidArgumentException("the protocol \"$protocol\" is not supported");
 		}
 		$record = $base + ['source' => 'any', 'destination' => 'any'];
@@ -525,7 +533,7 @@ final class FirewallConverter implements SectionConverter {
 		if ($protocol !== 'any') {
 			$record['protocol'] = $protocol;
 		}
-		if (in_array($protocol, ['tcp', 'udp', 'tcp/udp'], true)) {
+		if (in_array($protocol, PolicyRule::PORT_PROTOCOLS, true)) {
 			foreach (['source' => $source, 'destination' => $destination] as $side => $element) {
 				$record += $this->ports($context, ImportContext::text($element, 'port'), $side, $protocol);
 			}
@@ -593,6 +601,13 @@ final class FirewallConverter implements SectionConverter {
 					throw new NoEffect("it refers to the disabled interface {$match[1]}");
 				}
 				return [($match[2] ?? '') === '' ? 'network:' . $match[1] : 'address:' . $match[1], $not];
+			}
+			if ($network === 'pppoe' || $network === 'l2tp') {
+				return $family === 'inet' ? ['clients:' . $network, $not]
+					: throw new InvalidArgumentException('the ' . ($network === 'pppoe' ? 'PPPoE' : 'L2TP') . ' clients have IPv4 addresses only');
+			}
+			if (isset($context->groups[$network])) {
+				return ['network:' . $context->groups[$network], $not];
 			}
 			throw new InvalidArgumentException("the network \"$network\" is not supported as a source or destination");
 		}

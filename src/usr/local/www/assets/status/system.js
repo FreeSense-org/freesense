@@ -56,7 +56,7 @@ function meter(parent, title, value, note) {
 	parent.append(section);
 }
 
-export function systemWidget(info, live, full, streaming = true) {
+export function systemWidget(info, live, full, streaming = true, update = null) {
 	const region=el('div'); region.className='fs-system';
 	const hero=el('header'); hero.className='fs-sys-hero';
 	if (info?.name) { const name=el('strong',info.name); name.className='fs-sys-name'; hero.append(name); }
@@ -83,6 +83,14 @@ export function systemWidget(info, live, full, streaming = true) {
 		for (const [label,entry] of [[translated('Memory'),live.memory],[translated('Swap'),live.swap]]) {
 			if (entry?.total_bytes>0) meter(meters,label,100*entry.used_bytes/entry.total_bytes,translated('{used} of {total}',{used:bytes(entry.used_bytes),total:bytes(entry.total_bytes)}));
 		}
+		// The pinned "State table size" and "MBUF Usage" rows: a meter against the limit, or the plain count without one.
+		const usage=(title,entry,count,noun)=>{
+			if (!entry) return;
+			if (entry.limit>0) meter(meters,title,100*count/entry.limit,translated('{used} of {total} '+noun,{used:formatNumber(count),total:formatNumber(entry.limit)}));
+			else meters.append(el('small',title+': '+formatNumber(count)));
+		};
+		usage(translated('State table size'),live.states,live.states?.count,'states');
+		usage(translated('MBUF usage'),live.mbufs,live.mbufs?.clusters,'clusters');
 	} else region.append(el('p',translated('Live system measurements are unavailable.')));
 	if (!info) { region.append(el('p',translated('System information is unavailable.'))); return region; }
 	const facts=el('dl'); facts.className='fs-kv';
@@ -97,6 +105,23 @@ export function systemWidget(info, live, full, streaming = true) {
 	row(translated('CPU'),[info.cpu,info.cpu_count && translated('{count} CPUs',{count:info.cpu_count})].filter(Boolean).join(' · '));
 	row(translated('DNS servers'),info.dns_servers.join(', '));
 	if (info.config_changed) row(translated('Config changed'),formatDateTime(info.config_changed));
+	if (Number.isFinite(info.temperature)) row(translated('Temperature'),number.format(info.temperature)+' °C');
+	const security=info.cpu_security;
+	if (security) {
+		row(translated('CPU microcode'),security.microcode);
+		row(translated('Kernel page-table isolation'),security.pti && translated(security.pti==='enabled' ? 'Enabled' : 'Disabled'));
+		row(translated('MDS mitigation'),security.mds);
+		row(translated('Hardware crypto'),security.crypto?.length ? security.crypto.join(', ') : null);
+	}
+	if (update && !update.checkDisabled) {
+		const text=update.availableVersion && !update.upToDate && update.availableVersion!==update.installedVersion
+			? translated('Version {version} is available',{version:update.availableVersion}) : translated('Up to date');
+		const line=el('div'), value=el('dd');
+		const link=el('a',text); link.href='/system/update'; link.dataset.page='';
+		value.append(link);
+		line.append(el('dt',translated('Update')),value);
+		facts.append(line);
+	}
 	if (full) {
 		row(translated('Kernel'),info.kernel);
 		row(translated('BIOS'),[info.bios.vendor,info.bios.version,info.bios.date].filter(Boolean).join(' · '));

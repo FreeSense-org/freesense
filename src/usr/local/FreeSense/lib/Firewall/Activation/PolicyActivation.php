@@ -6,6 +6,7 @@ namespace FreeSense\Firewall\Activation;
 use FreeSense\Firewall\Aliases\AliasResolutionInterval;
 use FreeSense\Firewall\Aliases\HostnameAliases;
 use FreeSense\Firewall\GatewayRuleRoutes;
+use FreeSense\Firewall\Automatic\PackageHook;
 use FreeSense\Firewall\Schedules\LocalTime;
 use DOMDocument;
 use DomainException;
@@ -434,6 +435,11 @@ final readonly class PolicyActivation {
 			if ($restore['candidate']->portal?->input !== $portal) {
 				$restore = $this->prepareTarget($restore, $restore['candidate']->withServiceInput(['captive_portal' => $portal]));
 			}
+			// So do the firewall hooks of Optional Packages (PackageHook): a restored older generation must not drop a package's blocks.
+			$hook = $current['candidate']->packageHook?->input;
+			if ($restore['candidate']->packageHook?->input !== $hook) {
+				$restore = $this->prepareTarget($restore, $restore['candidate']->withServiceInput(['package_hook' => $hook]));
+			}
 			$restore['candidate']->requireAssignments($doc);
 			// A CARP address may still be live: an older generation keeps the pass the current one has.
 			if ($current['candidate']->permitsCarp() && !$restore['candidate']->permitsCarp()) {
@@ -663,7 +669,11 @@ final readonly class PolicyActivation {
 			} else {
 				if ($closingOpen) $predecessor = $native;
 				// A cold replay or different approval could introduce unrelated LAN, OPT or management permits.
-				if (!($target['candidate']->schedules?->restricts ?? false)) $target['candidate']->requireAssignments($doc);
+				if ($target['candidate']->schedules?->restricts ?? false) {
+					PackageHook::requireAssignments($doc, $target['candidate']->packageHook);
+				} else {
+					$target['candidate']->requireAssignments($doc);
+				}
 			}
 			try {
 				if ($load !== null) {

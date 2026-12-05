@@ -14,6 +14,7 @@ use FreeSense\Network\Interfaces\LanAddress;
 use FreeSense\Network\Interfaces\StaticIpv6;
 use FreeSense\Network\Ppp\PppLink;
 use FreeSense\Network\Ppp\PppLinks;
+use FreeSense\Network\Wireless\WirelessService;
 use FreeSense\Network\VirtualIp\VirtualIpService;
 use FreeSense\System\CommandOutput;
 use InvalidArgumentException;
@@ -31,7 +32,7 @@ final readonly class DeviceActivation {
 	private Closure $command;
 
 	public function __construct(private DeviceService $devices = new DeviceService(), ?Closure $command = null,
-		private ?InterfaceAddresses $addresses = null) {
+		private ?InterfaceAddresses $addresses = null, private ?WirelessService $wireless = null) {
 		$this->command = $command ?? CommandOutput::read(...);
 	}
 
@@ -41,11 +42,27 @@ final readonly class DeviceActivation {
 		if ($result['changed'] === []) {
 			return $result + ['notes' => []];
 		}
-		$notes = $this->replayAddresses($doc, $result['changed']);
+		// A rebuilt wireless clone has lost its network: SSID, channel and daemons go back before its address does.
+		$notes = [...$this->configureWireless($doc, $result['changed']), ...$this->replayAddresses($doc, $result['changed'])];
 		if (($this->command)(['/usr/sbin/daemon', '-f', self::PROGRAM, 'follow', ...$result['changed']])->exitCode !== 0) {
 			$notes[] = 'Virtual IPs and routes of the rebuilt devices could not be restored. Apply them again.';
 		}
 		return $result + ['notes' => $notes];
+	}
+
+	/** @param list<string> $devices @return list<string> */
+	private function configureWireless(DOMDocument $doc, array $devices): array {
+		$clones = array_filter($devices, static fn(string $device): bool => array_any(DeviceCatalog::records($doc, new WirelessKind()),
+			static fn(array $clone): bool => ($clone['cloneif'] ?? '') === $device));
+		if ($clones === []) {
+			return [];
+		}
+		try {
+			$result = ($this->wireless ?? new WirelessService(command: $this->command))->apply($doc, array_values($clones), true);
+		} catch (Throwable $failure) {
+			return ['Wireless: ' . $failure->getMessage()];
+		}
+		return [...$result['notes'], ...array_values($result['failed'])];
 	}
 
 	/** @param list<string> $devices @return list<string> */

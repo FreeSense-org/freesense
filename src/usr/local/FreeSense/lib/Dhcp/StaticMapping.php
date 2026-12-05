@@ -115,6 +115,7 @@ final readonly class StaticMapping implements \JsonSerializable {
 		$identity = $this->mac !== null ? ['hw-address'=>$this->mac] : ['client-id'=>$this->clientId];
 		$entry = $identity + array_filter(['ip-address'=>$this->address, 'hostname'=>$this->hostname], static fn($v): bool => $v !== null);
 		$data = ScopeOptions::kea($this->options);
+		if ($this->description !== null && $this->description !== '') { $entry['user-context'] = ['description' => $this->description]; }
 		if ($data !== []) { $entry['option-data'] = $data; }
 		if (isset($this->options['netboot'], $this->options['filename'])) { $entry['boot-file-name'] = $this->options['filename']; }
 		return KeaCustomConfig::merge($entry, KeaCustomConfig::decode($this->options['customKeaConfig'] ?? '', 'customKeaConfig'));

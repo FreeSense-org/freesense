@@ -11,6 +11,10 @@ use FreeSense\Config\XmlFields;
 final readonly class LocalPrivileges {
 	private function __construct(public ?string $uid, public array $grants) {}
 
+	public function allowsDirectoryPassword(): bool {
+		return !in_array(self::ADMINISTRATOR, $this->grants, true) && !in_array('page-all', $this->grants, true);
+	}
+
 	public static function resolve(DOMXPath $path, string $username, int $now): ?self {
 		$users = $path->query('/freesense/system/user[name=' . DOMXPath::quote($username) . ']');
 		if ($username === '' || $users->length !== 1 || $path->evaluate('count(/freesense/system)') !== 1.0) {
@@ -63,6 +67,23 @@ final readonly class LocalPrivileges {
 			array_push($grants, ...self::grants($path, $group));
 		}
 		return new self($uid, self::withAdministrator($path, $user, $uid, array_values(array_unique($grants))));
+	}
+
+	/**
+	 * The grants of a directory-only user, one with no local account: only those of the remote groups the server reported. Null when
+	 * the name belongs to a local account (enabled or not), and when no reported group gives any privilege, so such a user never
+	 * signs in to an empty session. The administrator marker is never given.
+	 * @param list<string> $groups
+	 */
+	public static function external(DOMXPath $path, string $username, array $groups): ?self {
+		if ($username === '' || $path->evaluate('count(/freesense/system)') !== 1.0
+			|| $path->evaluate('count(/freesense/system/user[name=' . DOMXPath::quote($username) . '])') !== 0.0) {
+			return null;
+		}
+		// A directory-only identity has no local TOTP enrollment with which to satisfy a group's requirement.
+		if ((new TwoFactor\TwoFactorAccounts($path->document))->requiringGroups($username, $groups) !== []) return null;
+		$owner = (new self(null, []))->withRemoteGroups($path, $groups);
+		return $owner->grants === [] ? null : $owner;
 	}
 
 	/**

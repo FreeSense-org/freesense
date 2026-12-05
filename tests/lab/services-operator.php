@@ -45,7 +45,7 @@ function request(#[SensitiveParameter] ?string $token, ?string $action = null, s
 	if ($token !== null) $headers[] = 'Authorization: Bearer '.$token;
 	$body = '';
 	if ($action !== null) {
-		$body = json_encode(['service'=>$service,'action'=>$action],JSON_THROW_ON_ERROR);
+		$body = json_encode(['service'=>$service,'action'=>$action,'confirm'=>true],JSON_THROW_ON_ERROR);
 		array_push($headers,'Origin: http://'.$host,'Content-Type: application/json','X-FreeSense-Command: '.$command,'Content-Length: '.strlen($body));
 	}
 	fwrite($socket,implode("\r\n",$headers)."\r\n\r\n".$body);

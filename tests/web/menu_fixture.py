@@ -83,7 +83,7 @@ def tabs(permissions, conditions=DEFAULT_CONDITIONS, interfaces=(), registered=(
         for interface in interfaces if kind else ():
             keep = {"rules": True, "static": interface.get("ipv4") == "static" and interface.get("prefix4", 0) < 31
                     and interface["id"] != "wan" and not interface.get("unserved"),
-                    "ipv6-dhcp": interface.get("ipv6") in ("static", "track6"), "ipv6-ra": interface.get("ipv6") in ("static", "track6", "none"),
+                    "ipv6-ra": interface.get("ipv6") in ("static", "track6", "none"),
                     "wireless": bool(interface.get("wireless"))}[kind]
             if not keep:
                 continue
@@ -104,6 +104,7 @@ def tabs(permissions, conditions=DEFAULT_CONDITIONS, interfaces=(), registered=(
 # The catalogue pages (lib/Http/Pages/*) as the session lists them: id, path, title, module, subPaths, read flag, edit flag.
 CATALOGUE = [
     ("general-setup", "/system/general", "General Setup", "/assets/system/general-setup.js", [], "generalSetup", None),
+    ("firewall-aliases-all", "/firewall/aliases/all", "All Aliases", "/assets/firewall/aliases-all.js", [], "aliases", None),
     ("setup-guide", "/system/setup-guide", "Setup Guide", "/assets/system/setup-guide.js", [], "setupGuide", None),
     ("system-advanced-network", "/system/advanced/network", "Networking", "/assets/system/advanced-network.js", [], "advancedNetwork", None),
     ("system-advanced-performance", "/system/advanced/performance", "Performance", "/assets/system/performance.js", [], "advancedPerformance", None),
@@ -144,6 +145,7 @@ CATALOGUE = [
     ("interfaces-vlans", "/interfaces/vlans", "VLANs", "/assets/interfaces/vlans.js", ["/edit", "/edit/{id}"], "vlans", None),
     ("interfaces-bridges", "/interfaces/bridges", "Bridges", "/assets/interfaces/bridges.js", ["/edit", "/edit/{id}"], "bridges", None),
     ("interfaces-laggs", "/interfaces/laggs", "LAGGs", "/assets/interfaces/laggs.js", ["/edit", "/edit/{id}"], "laggs", None),
+    ("interfaces-wireless", "/interfaces/wireless", "Wireless", "/assets/interfaces/wireless.js", ["/edit", "/edit/{id}"], "wireless", None),
     ("interfaces-qinqs", "/interfaces/qinqs", "QinQs", "/assets/interfaces/qinqs.js", ["/edit", "/edit/{id}"], "qinqs", None),
     ("interfaces-ppps", "/interfaces/ppps", "PPPs", "/assets/interfaces/ppps.js", ["/edit", "/edit/{id}"], "ppps", None),
     ("interfaces-gres", "/interfaces/gres", "GREs", "/assets/interfaces/gres.js", ["/edit", "/edit/{id}"], "gres", None),
@@ -169,7 +171,7 @@ TAB_GROUP_OF = {**{page: "system-advanced" for page in ("system-advanced-network
                                                                                     "system-restapi-guide", "system-restapi-explorer")},
                 "interface-assignments": "interfaces", "dns-host-overrides": "services-dnsresolver",
                 "diagnostics-backup": "diagnostics-backup", "diagnostics-backup-remote": "diagnostics-backup",
-                **{"interfaces-" + name: "interfaces" for name in ("vlans", "bridges", "laggs", "qinqs", "ppps", "gres", "gifs", "vxlans")}}
+                **{"interfaces-" + name: "interfaces" for name in ("vlans", "bridges", "laggs", "wireless", "qinqs", "ppps", "gres", "gifs", "vxlans")}}
 
 
 def catalogue_pages(permissions):

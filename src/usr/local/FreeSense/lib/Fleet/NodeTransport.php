@@ -246,9 +246,22 @@ final readonly class NodeTransport {
 			} elseif ($route === NodeCallback::BACKUP_PATH) {
 				if (!NodeBackup::enabled(new NodeFiles($this->store->directory),$doc)) return [403,['error'=>['code'=>'forbidden']]];
 				$values = NodeBackup::export($this->store,$doc,$nodeId);
+			} elseif ($route === NodeCallback::VAULT_PATH) {
+				if (!NodeReplicaVault::enabled(new NodeFiles($this->store->directory),$doc)) return [403,['error'=>['code'=>'forbidden']]];
+				$vault = new NodeReplicaVault(new NodeFiles($this->store->directory));
+				$values = $method === 'GET' ? $vault->list() : $vault->handle($body);
 			} elseif ($route === NodeCallback::TIME_PATH) {
 				$values = $method === 'GET' ? NodeTimeTemplate::snapshot($doc,$nodeId)
 					: NodeTimeTemplate::commit($doc,$before,$commit,$nodeId,$body);
+			} elseif ($route === NodeCallback::SNMP_PATH) {
+				$values = $method === 'GET' ? NodeSnmpTemplate::snapshot($doc,$nodeId)
+					: NodeSnmpTemplate::commit($doc,$before,$commit,$nodeId,$body);
+			} elseif ($route === NodeCallback::SYSLOG_PATH) {
+				$values = $method === 'GET' ? NodeSyslogTemplate::snapshot($doc,$nodeId)
+					: NodeSyslogTemplate::commit($doc,$before,$commit,$nodeId,$body,function(DOMDocument $current): bool {
+						\FreeSense\System\RemoteSyslogService::forStore($this->store)->apply($current,\FreeSense\System\RemoteSyslog::draft($current)['revision']);
+						return true;
+					});
 			} elseif ($route === NodeCallback::DNS_PATH) {
 				$values = $method === 'GET' ? NodeDnsTemplate::snapshot($doc,$nodeId)
 					: NodeDnsTemplate::commit($doc,$before,$commit,$nodeId,$body);
@@ -274,7 +287,7 @@ final readonly class NodeTransport {
 				$values = NodeUsers::apply($this->store,static fn(DOMDocument $doc): string => $authorize($doc)['membership']['node'],$body);
 				return [200,['data'=>['values'=>$values]]];
 			}
-			if ($method === 'POST' && in_array($route,[NodeCallback::DNS_PATH,NodeCallback::TIME_PATH],true)) {
+			if ($method === 'POST' && in_array($route,[NodeCallback::DNS_PATH,NodeCallback::TIME_PATH,NodeCallback::SNMP_PATH,NodeCallback::SYSLOG_PATH],true)) {
 				return $this->store->exchange(static fn($before,$history,$commit) => $handle(ConfigurationDocument::parse($before),$before,$commit));
 			}
 			return $this->store->withLockedDocument($handle);

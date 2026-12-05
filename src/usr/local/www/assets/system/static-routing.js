@@ -11,11 +11,11 @@ const monitorLabels = {latencylow: 'Latency from', latencyhigh: 'Latency to', lo
 	loss_interval: 'Loss interval', time_period: 'Time period', alert_interval: 'Alert interval', data_payload: 'Data payload'};
 const killModes = {'': 'Default (use global behavior)', none: 'Do not kill states', down: 'Kill states for this gateway'};
 const flagFields = ['monitor_disabled', 'action_disable', 'force_down', 'dpinger_dont_add_static_route'];
-const optionalFields = ['description', 'weight', 'ipprotocol', 'monitor', 'gw_down_kill_states', ...flagFields, ...Object.keys(monitorDefaults)];
+const optionalFields = ['description', 'weight', 'ipprotocol', 'monitor', 'gw_down_kill_states', 'nonlocal', ...flagFields, ...Object.keys(monitorDefaults)];
 
 // The pinned editor in panels: Gateway and Monitoring open, the rarely changed thresholds and probe timing closed.
 const gatewaySections = () => [
-	{title: 'Gateway', fields: ['id', 'enabled', 'role', 'ipprotocol', 'name', 'address', 'weight', 'description']},
+	{title: 'Gateway', fields: ['id', 'enabled', 'role', 'ipprotocol', 'name', 'address', 'nonlocal', 'weight', 'description']},
 	{title: 'Monitoring', disclosure: true, open: true, fields: [
 		'monitor', 'monitor_disabled', 'action_disable', 'force_down', 'dpinger_dont_add_static_route', 'gw_down_kill_states']},
 	{title: 'Thresholds', disclosure: true, fields: ['latencylow', 'latencyhigh', 'losslow', 'losshigh'],
@@ -26,6 +26,7 @@ const gatewaySections = () => [
 
 const gatewayHelp = {
 	ipprotocol: 'Choose the Internet Protocol this gateway uses.',
+	nonlocal: 'Allows a gateway outside the interface subnet, as hosting and cloud providers with a /32 or /31 address need. A direct host route to the gateway is added.',
 	weight: 'Weight of this gateway when it is used in a gateway group (1 to 30).',
 	monitor: 'Alternative address probed instead of the gateway. Leave empty to probe the gateway itself.',
 	monitor_disabled: 'Considers this gateway always up and starts no probe.',
@@ -105,7 +106,7 @@ function editor(content, gateway, state, group, page, ops, api, signal, permissi
 		choiceLabels.ipprotocol = {inet: 'IPv4', inet6: 'IPv6'};
 		choiceLabels.gw_down_kill_states = Object.fromEntries(Object.entries(killModes).map(([value, text]) => [value, message(text)]));
 	}
-	const values = {[key]:options[0],enabled:true,description:'',...(gateway ? {weight:1,ipprotocol:row?.address?.includes(':') ? 'inet6' : 'inet',monitor:'',gw_down_kill_states:'',
+	const values = {[key]:options[0],enabled:true,description:'',...(gateway ? {weight:1,nonlocal:false,ipprotocol:row?.address?.includes(':') ? 'inet6' : 'inet',monitor:'',gw_down_kill_states:'',
 		...Object.fromEntries(flagFields.map(name => [name, false])),...monitorDefaults} : {}),...row,revision:state.revision};
 	const fieldEditors = {byName:{enabled(enabled) {
 		const holder = el('div'), input = el('input');

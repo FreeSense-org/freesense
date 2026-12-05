@@ -107,7 +107,8 @@ class CentralManagementTests(AdvancedBrowserCase):
     commands = {f"{API}/{name}": f"package.fleet.{name}" for name in ("check", "join", "resume", "cancel", "discard", "leave", "transport")}
     commands.update({f"{API}/origin-enable": "package.fleet.originEnable", f"{API}/origin-disable": "package.fleet.originDisable"})
     commands.update({f"{API}/{path}": f"package.fleet.{name}" for path, name in (("origin-enable-managed", "originEnableManaged"),
-        ("network-configure", "networkConfigure"), ("network-disable", "networkDisable"), ("dns-release", "dnsRelease"))})
+        ("network-configure", "networkConfigure"), ("network-disable", "networkDisable"), ("dns-release", "dnsRelease"),
+        ("replicas-enable", "replicasEnable"), ("replicas-disable", "replicasDisable"))})
     permissions = {"packages": True}
     name = "central-management"
 

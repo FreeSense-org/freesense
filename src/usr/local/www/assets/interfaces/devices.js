@@ -1,5 +1,5 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
-// Interfaces > VLANs, QinQs, LAGGs, Bridges, GIFs, GREs and VXLANs: one list and one editor, described by the page data
+// Interfaces > VLANs, QinQs, LAGGs, Wireless, Bridges, GIFs, GREs and VXLANs: one list and one editor, described by the page data
 // (columns, rows with what uses them, editor values and choices). A saved device is applied at once, as the pinned pages did.
 import {registerForm} from '../shared/commands.js';
 import {multiselectField, settingsForm} from '../shared/settings-form.js';
@@ -73,7 +73,7 @@ export async function render(ctx) {
 	const [state, registry] = await Promise.all([api.request('/api/v1' + page + ctx.subPath, {signal}), api.request('/api/v1/forms', {signal})]);
 	if (signal.aborted) return;
 	// Command names follow the singular word of the page: createVlan, editVlan, removeVlan.
-	const word = {VLAN: 'Vlan', QinQ: 'Qinq', LAGG: 'Lagg', bridge: 'Bridge', GIF: 'Gif', GRE: 'Gre', VXLAN: 'Vxlan'}[state.singular];
+	const word = {VLAN: 'Vlan', QinQ: 'Qinq', LAGG: 'Lagg', bridge: 'Bridge', GIF: 'Gif', GRE: 'Gre', VXLAN: 'Vxlan', 'Wireless Interface': 'Wireless'}[state.singular];
 	const ops = registry.operations;
 	if (!listing) {
 		const editing = state.id !== null;

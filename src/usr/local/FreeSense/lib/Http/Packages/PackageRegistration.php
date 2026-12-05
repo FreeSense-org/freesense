@@ -24,12 +24,14 @@ use InvalidArgumentException;
 final readonly class PackageRegistration {
 	/** Every top-level property a manifest may carry. */
 	private const array PROPERTIES = ['id', 'title', 'provider', 'pageGrant', 'area', 'operations', 'menu', 'menuTitle', 'menuGroup', 'pagePath', 'module',
-		'tab', 'fileDownload', 'fullAdminDownload', 'archiveName', 'queryFields', 'fullAdminQueryFields', 'serviceLabel', 'dashboardWidget'];
+		'tab', 'fileDownload', 'fullAdminDownload', 'archiveName', 'queryFields', 'fullAdminQueryFields', 'serviceLabel', 'dashboardWidget', 'logs', 'pfHook'];
 
 	private function __construct(public string $id, public string $title, private string $provider,
 		private string $grant, private string $area, public array $commands, public ?string $menu, public ?string $menuTitle,
 		public ?string $pagePath, public ?string $module, public ?array $widget, public bool $fileDownload, private ?string $archiveName,
-		public array $queryFields, public ?string $serviceLabel, public ?string $menuGroup = null, private ?array $tab = null, private bool $fullAdminDownload = false, private array $fullAdminQueryFields = []) {}
+		public array $queryFields, public ?string $serviceLabel, public ?string $menuGroup = null, private ?array $tab = null, private bool $fullAdminDownload = false, private array $fullAdminQueryFields = [],
+		/** The package's log on Status > System Logs > Packages: [label, file below /var/log] */ public ?array $logs = null,
+		/** The firewall hook the package declares (PackageHookDeclaration::parse), or null */ public ?array $pfHook = null) {}
 
 	/** @return array<string,self> */
 	public static function installed(string $prefix): array {
@@ -86,7 +88,7 @@ final readonly class PackageRegistration {
 	}
 
 	private static function read(string $id, string $file): self {
-		$doc = JsonInput::decode(file_get_contents($file, length: 16385), 16384);
+		$doc = JsonInput::decode(file_get_contents($file, length: 65537), 65536);
 		if (!($doc instanceof \stdClass) || ($doc->id ?? null) !== $id || !is_string($doc->title ?? null)
 				|| !preg_match('/\AFreeSense\\\\Packages\\\\[A-Z][A-Za-z0-9]*\\\\[A-Z][A-Za-z0-9]*\z/', $doc->provider ?? '')
 				|| !preg_match('/\Apage-[a-z0-9-]+\z/', $doc->pageGrant ?? '') || !preg_match('/\Apackages\.[a-z][a-z0-9.-]*\z/', $doc->area ?? '')
@@ -167,7 +169,7 @@ final readonly class PackageRegistration {
 				}
 				$fields[$name] = $descriptor;
 			}
-			if (($files > 0 && $definition->encoding !== 'multipart') || $files > 8 || count($fields) > 64) {
+			if (($files > 0 && $definition->encoding !== 'multipart') || $files > 8 || count($fields) > 128) {
 				throw new \RuntimeException('Invalid package request encoding or field count.');
 			}
 			$schema = ['path' => "/api/v1/packages/$id/" . $definition->path, 'method' => 'PUT', 'encoding' => $definition->encoding,
@@ -218,13 +220,28 @@ final readonly class PackageRegistration {
 			|| array_any($fullAdminQueryFields,static fn(mixed $key): bool => !is_string($key) || !isset($queryFields[$key]))) {
 			throw new \RuntimeException('Invalid privileged query field registration.');
 		}
+		$logs = null;
+		if (property_exists($doc, 'logs')) {
+			$l = $doc->logs;
+			// The log is a plain file below /var/log; the logs of the System and the firewall are read by their own pages.
+			if (!($l instanceof \stdClass) || array_diff(array_keys(get_object_vars($l)), ['label', 'file']) !== []
+				|| !is_string($l->label ?? null) || !preg_match('/\A[[:alnum:]][[:alnum:] .-]{0,47}\z/', $l->label)
+				|| !is_string($l->file ?? null) || !preg_match('/\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z/', $l->file)
+				|| in_array($l->file, [...array_map(static fn(\FreeSense\System\Logs\LogDefinition $log): string => basename($log->file), (new \FreeSense\System\Logs\LogCatalog())->all()),
+					basename((new \FreeSense\System\Logs\LogCatalog())->firewall->file)], true)) {
+				throw new \RuntimeException('Invalid package log registration.');
+			}
+			$logs = ['label' => $l->label, 'file' => $l->file];
+		}
+		// A package that asks the packet filter for tables or redirects declares them here; a bad declaration refuses the registration.
+		$pfHook = property_exists($doc, 'pfHook') ? \FreeSense\Firewall\Packages\PackageHookDeclaration::parse($id, $doc->pfHook) : null;
 		$serviceLabel = $doc->serviceLabel ?? null;
 		if (property_exists($doc, 'serviceLabel') && (!is_string($serviceLabel) || strlen($serviceLabel) > 96
 			|| !preg_match('/\S/u', $serviceLabel) || !\FreeSense\Validation\TextFormat::PrintableLine->accepts($serviceLabel))) {
 			throw new \RuntimeException('A package service label must be printable text of at most 96 bytes.');
 		}
 		return new self($id, $doc->title, $doc->provider, $doc->pageGrant, $doc->area, $commands, $doc->menu ?? null, $doc->menuTitle ?? null, $page,
-			$module, $widget, $fileDownload, $archiveName, $queryFields, $serviceLabel, $doc->menuGroup ?? null, $tab, $fullAdminDownload, $fullAdminQueryFields);
+			$module, $widget, $fileDownload, $archiveName, $queryFields, $serviceLabel, $doc->menuGroup ?? null, $tab, $fullAdminDownload, $fullAdminQueryFields, $logs, $pfHook);
 	}
 
 	public function query(string $raw): array {

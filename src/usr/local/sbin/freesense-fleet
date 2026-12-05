@@ -16,8 +16,9 @@ $configure = $op === 'network-configure' && $argc === 6 && in_array($argv[5],['m
 $suspend = $op === 'pause-changes' && $argc === 4 && preg_match('/\A(?:[1-9]|1[0-9]|2[0-4])\z/',$argv[2]) && preg_match('/\A[a-f0-9]{64}\z/',$argv[3]);
 $resumeChanges = $op === 'resume-changes' && $argc === 3 && preg_match('/\A[a-f0-9]{64}\z/',$argv[2]);
 $releaseUser = $op === 'users-release' && $argc === 3;
-if (!$configure && !$releaseUser && !$suspend && !$resumeChanges && ($argc !== 2 || !in_array($op,['change-status','health','catalog','automatic','status','request','request-managed','compare','resume','cancel','discard','leave','dns-release','time-release','users-enable','users-disable','backup-enable','backup-disable','network-disable','network-reconcile','prepare','transport','origin-enable','origin-enable-managed','origin-disable','origin-status','origin-reconcile'],true))) {
-	fwrite(STDERR,"Usage: freesense-fleet change-status|pause-changes HOURS REVISION (reason on stdin)|resume-changes REVISION|health|catalog|automatic|status|request|request-managed|compare|resume|cancel|discard|leave|dns-release|time-release|users-enable|users-disable|users-release NAME|backup-enable|backup-disable|prepare|transport|origin-enable|origin-enable-managed|origin-disable|origin-status|origin-reconcile|network-configure (direct|tailscale) LOCAL_IPV4 CONTROLLER_IPV4 (monitor|managed)|network-reconcile|network-disable\n");
+$exportCopies = $op === 'replicas-export' && $argc === 3 && preg_match('~\A/[A-Za-z0-9_./-]{1,200}\z~',$argv[2]) === 1;
+if (!$configure && !$releaseUser && !$exportCopies && !$suspend && !$resumeChanges && ($argc !== 2 || !in_array($op,['change-status','health','catalog','automatic','status','request','request-managed','compare','resume','cancel','discard','leave','dns-release','time-release','snmp-release','syslog-release','users-enable','users-disable','backup-enable','backup-disable','replicas-enable','replicas-disable','network-disable','network-reconcile','prepare','transport','origin-enable','origin-enable-managed','origin-disable','origin-status','origin-reconcile'],true))) {
+	fwrite(STDERR,"Usage: freesense-fleet change-status|pause-changes HOURS REVISION (reason on stdin)|resume-changes REVISION|health|catalog|automatic|status|request|request-managed|compare|resume|cancel|discard|leave|dns-release|time-release|snmp-release|syslog-release|users-enable|users-disable|users-release NAME|backup-enable|backup-disable|replicas-enable|replicas-disable|replicas-export PATH|prepare|transport|origin-enable|origin-enable-managed|origin-disable|origin-status|origin-reconcile|network-configure (direct|tailscale) LOCAL_IPV4 CONTROLLER_IPV4 (monitor|managed)|network-reconcile|network-disable\n");
 	exit(64);
 }
 try {
@@ -105,8 +106,28 @@ try {
 		});
 		exit;
 	}
+	if ($op === 'replicas-enable' || $op === 'replicas-disable') {
+		$store->withLockedDocument(static function ($doc) use ($op,$store): void {
+			$files = new FreeSense\Fleet\NodeFiles($store->directory);
+			if ($op === 'replicas-enable') FreeSense\Fleet\NodeReplicaVault::enable($files,$doc);
+			else FreeSense\Fleet\NodeReplicaVault::disable($files);
+		});
+		exit;
+	}
+	if ($exportCopies) {
+		echo (new FreeSense\Fleet\NodeReplicaVault(new FreeSense\Fleet\NodeFiles($store->directory)))->export($argv[2]), "\n";
+		exit;
+	}
 	if ($op === 'time-release') {
 		$store->editDocument(FreeSense\Fleet\NodeTimeTemplate::release(...));
+		exit;
+	}
+	if ($op === 'snmp-release') {
+		$store->editDocument(FreeSense\Fleet\NodeSnmpTemplate::release(...));
+		exit;
+	}
+	if ($op === 'syslog-release') {
+		$store->editDocument(FreeSense\Fleet\NodeSyslogTemplate::release(...));
 		exit;
 	}
 	if ($op === 'dns-release') {

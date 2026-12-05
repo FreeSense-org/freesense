@@ -166,12 +166,14 @@ final readonly class IngressLinks {
 				continue;
 			}
 			$family = $rule['family'] ?? 'inet';
-			if (!is_string($role) || !InterfaceBinding::validRole($role) || !is_string($family) || RuleFamily::tryFrom($family) === null) {
+			if (!is_string($role) || !InterfaceBinding::validRole($role) || !is_string($family) || (RuleFamily::tryFrom($family) === null && $family !== PolicyRule::DUAL)) {
 				throw new InvalidArgumentException('Invalid ordinary firewall interface or family.');
 			}
 			$needed[$role] ??= [];
 			if (($rule['action'] ?? null) === 'pass' && !isset($rule['gateway_group']) && !isset($rule['gateway'])) {
-				$needed[$role][$family] = true;
+				foreach ($family === PolicyRule::DUAL ? ['inet', 'inet6'] : [$family] as $each) {
+					$needed[$role][$each] = true;
+				}
 			}
 		}
 		return $needed;

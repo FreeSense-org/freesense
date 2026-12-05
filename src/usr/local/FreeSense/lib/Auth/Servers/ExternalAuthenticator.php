@@ -25,10 +25,14 @@ final readonly class ExternalAuthenticator {
 
 	/**
 	 * @param int $refreshSeconds how long an answer is reused (0: never); $now is the time the answer counts from
+	 * @param ?Closure(string,string):void $onChallenge called with the State and the prompt when a RADIUS server answers with an
+	 *        Access-Challenge; the caller keeps the State and tells the user (it may throw). Without it a challenge is a refusal.
+	 * @param ?string $state the State of an earlier challenge: then `$password` is the user's answer to it
 	 * @return list<string>|null the group names the server reports when the password is right, otherwise null
 	 */
-	public function authenticate(DOMDocument $document, AuthServer $server, string $username, string $password, int $refreshSeconds = 0, int $now = 0): ?array {
-		$cache = $refreshSeconds > 0 ? $this->cache : null;
+	public function authenticate(DOMDocument $document, AuthServer $server, string $username, string $password, int $refreshSeconds = 0, int $now = 0,
+		?Closure $onChallenge = null, ?string $state = null): ?array {
+		$cache = $refreshSeconds > 0 && $state === null ? $this->cache : null;
 		if ($cache?->unavailable($server, $username, $refreshSeconds, $now)) {
 			return null;
 		}
@@ -38,7 +42,8 @@ final readonly class ExternalAuthenticator {
 				$identity = $this->ldap->authenticate($server, $this->caPem($document, $server), $username, $password, $cached === null);
 				$groups = $identity === null ? null : ($cached ?? $identity->groups);
 			} else {
-				$reply = $this->radius->authenticate($server, $username, $password, $this->nas($document, $server));
+				$reply = $this->radius->authenticate($server, $username, $password, $this->nas($document, $server), $state);
+				if ($reply->challenge !== null && $onChallenge !== null) $onChallenge($reply->challenge['state'], $reply->challenge['prompt']);
 				$groups = $reply->accepted ? $reply->groups() : null;
 			}
 		} catch (LdapFailure | RadiusFailure $failure) {

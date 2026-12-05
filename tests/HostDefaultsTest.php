@@ -27,12 +27,23 @@ $blocks = $host->blocks(new DefaultRuleLogging());
 hostCheck(substr_count($blocks, "\n") === 16 && str_contains($blocks, "block drop in on ! em0 inet from (em0:network) to any label \"fs:antispoof\"\n")
 	&& str_contains($blocks, "block drop in inet from (em0) to any label \"fs:antispoof\"\n")
 		&& str_contains($blocks, "block drop in on em0 inet6 from (em0) to any label \"fs:antispoof\"\n")
-		&& str_contains($blocks, "block drop in quick inet from 169.254.0.0/16 to any label \"fs:linklocal4\"\n")
+		&& str_contains($blocks, "block drop in log quick inet from 169.254.0.0/16 to any label \"fs:linklocal4\"\n")
 	&& str_contains($blocks, "block drop quick inet6 proto udp from any to any port = 0 label \"fs:port0\"\n") && !str_contains($blocks, '{'), 'Blocks: ' . $blocks);
 $passes = $host->passes(new DefaultRuleLogging(pass: true));
 hostCheck($passes === "pass out log inet from (self) to any keep state allow-opts label \"fs:self-out\"\n"
 	. "pass out log inet6 from (self) to any keep state allow-opts label \"fs:self-out\"\n", 'Passes: ' . $passes);
 hostCheck(str_contains($host->blocks(new DefaultRuleLogging(block: true)), 'block drop in log quick inet from 169.254.0.0/16'), 'Block logging is not honoured.');
+// The pinned log switches silence the link-local and bogon blocks alone (System Logs > Settings, `nologlinklocal4`, `nologbogons`).
+$quiet = HostDefaults::fromDocument(ConfigurationDocument::parse(str_replace('</freesense>', '<syslog><nologlinklocal4/></syslog></freesense>', $base())));
+hostCheck($quiet->input['quiet'] === ['linklocal4'] && str_contains($quiet->blocks(new DefaultRuleLogging(block: true)), 'block drop in quick inet from 169.254.0.0/16')
+	&& str_contains($quiet->blocks(new DefaultRuleLogging(block: true)), 'block drop log quick inet proto tcp from any port = 0'), 'nologlinklocal4 is not honoured.');
+$both = HostDefaults::fromDocument(ConfigurationDocument::parse(str_replace('</freesense>', '<syslog><nologlinklocal4/><nologbogons/></syslog></freesense>', $base())));
+hostCheck($both->input['quiet'] === ['bogons', 'linklocal4'] && HostDefaults::fromInput($both->input)->input === $both->input, 'The quiet list does not survive the journal.');
+try {
+	HostDefaults::fromInput(['quiet' => ['port0']] + $host->input);
+	hostCheck(false, 'A tampered quiet list was accepted.');
+} catch (InvalidArgumentException) {
+}
 
 // Toggles: "Disable blocking of IPv4 link-local" (no_apipa_block) and Allow IPv6 off.
 $off = HostDefaults::fromDocument(ConfigurationDocument::parse($base('<no_apipa_block/>')));

@@ -3,9 +3,11 @@ declare(strict_types=1);
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 namespace FreeSense\System\Update;
 
-/** https only, verified certificate, no redirects, no cache, bounded answer, one deadline. No proxy support yet (pkg has its own). */
+use FreeSense\System\Misc\ProxySettings;
+
+/** https only, verified certificate, no redirects, no cache, bounded answer, one deadline. The saved proxy of Advanced > Miscellaneous is used when there is one. */
 final readonly class CurlReleaseFetcher implements ReleaseFetcher {
-	public function __construct(private int $seconds = 30) {}
+	public function __construct(private int $seconds = 30, private ?ProxySettings $proxy = null) {}
 
 	public function fetch(string $url, int $limit): string {
 		$failure = new UpdateRefused('The update server could not be reached.', UpdateRefused::NETWORK);
@@ -24,6 +26,9 @@ final readonly class CurlReleaseFetcher implements ReleaseFetcher {
 				$body .= $chunk;
 				return strlen($chunk);
 			}]);
+		if ($this->proxy !== null) {
+			curl_setopt_array($handle, $this->proxy->curlOptions());
+		}
 		$done = curl_exec($handle);
 		$code = (int)curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
 		if ($done === false || $code === 0) {

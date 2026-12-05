@@ -64,6 +64,7 @@ final class LeasePage {
 		}
 		$expiration = $lifetime === 4294967295 ? null : $start + $lifetime;
 		$identifier = null;
+		$description = null;
 		foreach ($reservations as $entry) {
 			if (($entry['ip-address'] ?? null) !== $row['ip-address']) continue;
 			if ($mac !== null && $mac === ($entry['hw-address'] ?? null)) {
@@ -71,9 +72,13 @@ final class LeasePage {
 			} elseif ($client !== null && $client === ($entry['client-id'] ?? null)) {
 				$identifier = ['clientId'=>$client];
 			}
-			if ($identifier !== null) break;
+			if ($identifier !== null) {
+				$text = $entry['user-context']['description'] ?? null;
+				$description = is_string($text) && $text !== '' && TextFormat::PrintableLine->accepts($text) ? $text : null;
+				break;
+			}
 		}
-		return ['address'=>$row['ip-address'], 'mac'=>$mac, 'hostname'=>$host, 'starts'=>$start, 'expires'=>$expiration,
+		return ['address'=>$row['ip-address'], 'mac'=>$mac, 'clientId'=>$client, 'hostname'=>$host, 'description'=>$description, 'starts'=>$start, 'expires'=>$expiration,
 			'state'=>match ($state) {0 => $expiration !== null && $expiration <= $now ? 'expired' : 'active',
 				1 => 'declined', 2 => 'reclaimed', 3 => 'released', default => 'unknown'},
 			'reserved'=>$identifier !== null] + ($includeReservation && $identifier !== null ? ['reservation'=>$identifier] : []);

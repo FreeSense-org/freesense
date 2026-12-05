@@ -246,7 +246,7 @@
             },
             {
                 "label": "Wireless",
-                "notPorted": true
+                "pageId": "interfaces-wireless"
             },
             {
                 "label": "QinQs",
@@ -292,7 +292,7 @@
             },
             {
                 "label": "All",
-                "notPorted": true
+                "pageId": "firewall-aliases-all"
             }
         ]
     },
@@ -409,7 +409,15 @@
         "items": [
             {
                 "label": "System",
-                "notPorted": true
+                "path": "/status/logs/system?log=system",
+                "grant": "systemLogs",
+                "related": [
+                    "/status/logs/system?log=gateways",
+                    "/status/logs/system?log=routing",
+                    "/status/logs/system?log=wireless",
+                    "/status/logs/system?log=gui",
+                    "/status/logs/system?log=boot"
+                ]
             },
             {
                 "label": "Firewall",
@@ -422,19 +430,28 @@
             },
             {
                 "label": "DHCP",
-                "notPorted": true
+                "path": "/status/logs/system?log=dhcp",
+                "grant": "systemLogs"
             },
             {
                 "label": "Authentication",
-                "notPorted": true
+                "path": "/status/logs/system?log=auth",
+                "grant": "systemLogs",
+                "related": [
+                    "/status/logs/system?log=portal-auth",
+                    "/status/logs/system?log=user-events",
+                    "/status/logs/system?log=account-changes"
+                ]
             },
             {
                 "label": "IPsec",
-                "notPorted": true
+                "path": "/status/logs/system?log=ipsec",
+                "grant": "systemLogs"
             },
             {
                 "label": "PPP",
-                "notPorted": true
+                "path": "/status/logs/system?log=ppp",
+                "grant": "systemLogs"
             },
             {
                 "label": "PPPoE/L2TP Server",
@@ -446,15 +463,18 @@
             },
             {
                 "label": "OpenVPN",
-                "notPorted": true
+                "path": "/status/logs/system?log=openvpn",
+                "grant": "systemLogs"
             },
             {
                 "label": "NTP",
-                "notPorted": true
+                "path": "/status/logs/system?log=ntp",
+                "grant": "systemLogs"
             },
             {
                 "label": "Packages",
-                "notPorted": true
+                "path": "/status/logs/packages",
+                "grant": "packageLogs"
             },
             {
                 "label": "Settings",
@@ -491,31 +511,37 @@
         "items": [
             {
                 "label": "General",
-                "notPorted": true
+                "path": "/status/logs/system?log=system",
+                "grant": "systemLogs"
             },
             {
                 "label": "Gateways",
-                "notPorted": true
+                "path": "/status/logs/system?log=gateways",
+                "grant": "systemLogs"
             },
             {
                 "label": "Routing",
-                "notPorted": true
+                "path": "/status/logs/system?log=routing",
+                "grant": "systemLogs"
             },
             {
                 "label": "DNS Resolver",
-                "notPorted": true
+                "pageId": "status-logs-resolver"
             },
             {
                 "label": "Wireless",
-                "notPorted": true
+                "path": "/status/logs/system?log=wireless",
+                "grant": "systemLogs"
             },
             {
                 "label": "GUI Service",
-                "notPorted": true
+                "path": "/status/logs/system?log=gui",
+                "grant": "systemLogs"
             },
             {
                 "label": "OS Boot",
-                "notPorted": true
+                "path": "/status/logs/system?log=boot",
+                "grant": "systemLogs"
             }
         ],
         "parent": "status-logs"
@@ -526,27 +552,33 @@
         "items": [
             {
                 "label": "General",
-                "notPorted": true
+                "path": "/status/logs/system?log=auth",
+                "grant": "systemLogs"
             },
             {
                 "label": "Captive Portal Auth",
-                "notPorted": true
+                "path": "/status/logs/system?log=portal-auth",
+                "grant": "systemLogs"
             },
             {
                 "label": "PPPoE Logins",
-                "notPorted": true
+                "path": "/status/logs/vpn?view=pppoe-logins",
+                "grant": "pppLogs"
             },
             {
                 "label": "L2TP Logins",
-                "notPorted": true
+                "path": "/status/logs/vpn?view=l2tp-logins",
+                "grant": "pppLogs"
             },
             {
                 "label": "OS User Events",
-                "notPorted": true
+                "path": "/status/logs/system?log=user-events",
+                "grant": "systemLogs"
             },
             {
                 "label": "OS Account Changes",
-                "notPorted": true
+                "path": "/status/logs/system?log=account-changes",
+                "grant": "systemLogs"
             }
         ],
         "parent": "status-logs"
@@ -557,19 +589,23 @@
         "items": [
             {
                 "label": "PPPoE Logins",
-                "notPorted": true
+                "path": "/status/logs/vpn?view=pppoe-logins",
+                "grant": "pppLogs"
             },
             {
                 "label": "PPPoE Service",
-                "notPorted": true
+                "path": "/status/logs/vpn?view=pppoe-service",
+                "grant": "pppLogs"
             },
             {
                 "label": "L2TP Logins",
-                "notPorted": true
+                "path": "/status/logs/vpn?view=l2tp-logins",
+                "grant": "pppLogs"
             },
             {
                 "label": "L2TP Service",
-                "notPorted": true
+                "path": "/status/logs/vpn?view=l2tp-service",
+                "grant": "pppLogs"
             }
         ],
         "parent": "status-logs"
@@ -596,11 +632,11 @@
         "items": [
             {
                 "label": "Traffic",
-                "notPorted": true
+                "pageId": "status-traffic-graph"
             },
             {
                 "label": "CPU Load",
-                "notPorted": true
+                "pageId": "status-cpu-load"
             }
         ]
     },
@@ -666,7 +702,8 @@
         "label": "Wireless",
         "items": [],
         "generated": "wireless",
-        "portedFor": []
+        "grant": "wirelessStatus",
+        "template": "/status/wireless?if={id}"
     },
     "services-dnsresolver": {
         "id": "services-dnsresolver",
@@ -825,19 +862,6 @@
         ],
         "condition": "dhcp-enabled"
     },
-    "services-dhcpv6-interfaces": {
-        "id": "services-dhcpv6-interfaces",
-        "label": "DHCPv6 Server",
-        "items": [
-            {
-                "label": "Settings",
-                "notPorted": true
-            }
-        ],
-        "generated": "ipv6-dhcp",
-        "portedFor": [],
-        "condition": "dhcpv6-enabled"
-    },
     "services-radvd-interfaces": {
         "id": "services-radvd-interfaces",
         "label": "Router Advertisement",
@@ -896,7 +920,8 @@
             },
             {
                 "label": "Wizards",
-                "notPorted": true
+                "pageId": "vpn-openvpn-wizard",
+                "icon": "fa-wand-magic-sparkles"
             }
         ]
     },

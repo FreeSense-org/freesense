@@ -427,14 +427,6 @@
                             ]
                         ],
                         "pageId": null
-                    },
-                    {
-                        "condition": "switch-platform",
-                        "id": "interfaces-switches",
-                        "label": "Switches",
-                        "icon": "fa-table-cells",
-                        "targets": [],
-                        "pageId": null
                     }
                 ]
             },
@@ -863,11 +855,11 @@
                 "icon": "fa-gauge-high",
                 "items": [
                     {
+                        "pageId": "status-filter-reload",
                         "id": "status-filter-reload",
                         "label": "Filter Reload",
                         "icon": "fa-arrows-rotate",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     },
                     {
                         "id": "status-gateways",
@@ -888,11 +880,11 @@
                         "pageId": null
                     },
                     {
+                        "pageId": "status-interfaces",
                         "id": "status-interfaces",
                         "label": "Interfaces",
                         "icon": "fa-ethernet",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     },
                     {
                         "pageId": "status-restapi",
@@ -916,12 +908,21 @@
                     },
                     {
                         "related": [
-                            "/status/logs/settings"
+                            "/status/logs/settings",
+                            "/status/logs/system",
+                            "/status/logs/packages",
+                            "/status/logs/resolver",
+                            "/status/logs/vpn"
                         ],
                         "id": "status-system-logs",
                         "label": "System Logs",
                         "icon": "fa-file-lines",
                         "targets": [
+                            [
+                                "/status/logs/system",
+                                "systemLogs",
+                                null
+                            ],
                             [
                                 "/status/logs/firewall",
                                 "firewallLogs",
@@ -935,6 +936,11 @@
                             [
                                 "/status/logs/firewall/summary",
                                 "firewallLogSummary",
+                                null
+                            ],
+                            [
+                                "/status/logs/packages",
+                                "packageLogs",
                                 null
                             ],
                             [
@@ -1003,11 +1009,11 @@
                     },
                     {
                         "condition": "wireless-present",
+                        "pageId": "status-wireless",
                         "id": "status-wireless",
                         "label": "Wireless",
                         "icon": "fa-wifi",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     }
                 ]
             },
@@ -1059,11 +1065,11 @@
                         "targets": []
                     },
                     {
+                        "pageId": "status-traffic-graph",
                         "id": "status-traffic-graph",
                         "label": "Traffic Graph",
                         "icon": "fa-chart-area",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     }
                 ]
             },
@@ -1293,13 +1299,6 @@
                 "icon": "fa-server",
                 "items": [
                     {
-                        "id": "diagnostics-authentication",
-                        "label": "Authentication",
-                        "icon": "fa-user-check",
-                        "targets": [],
-                        "pageId": null
-                    },
-                    {
                         "id": "diagnostics-backup-restore",
                         "label": "Backup & Restore",
                         "icon": "fa-clock-rotate-left",
@@ -1320,28 +1319,6 @@
                                 null
                             ]
                         ],
-                        "pageId": null
-                    },
-                    {
-                        "id": "diagnostics-command-prompt",
-                        "label": "Command Prompt",
-                        "icon": "fa-terminal",
-                        "targets": [],
-                        "pageId": null
-                    },
-                    {
-                        "id": "diagnostics-edit-file",
-                        "label": "Edit File",
-                        "icon": "fa-file-pen",
-                        "targets": [],
-                        "pageId": null
-                    },
-                    {
-                        "condition": "gmirror",
-                        "id": "diagnostics-geom-mirrors",
-                        "label": "GEOM Mirrors",
-                        "icon": "fa-clone",
-                        "targets": [],
                         "pageId": null
                     },
                     {
@@ -1378,25 +1355,25 @@
                 "icon": "fa-power-off",
                 "items": [
                     {
+                        "pageId": "diagnostics-factory-defaults",
                         "id": "diagnostics-factory-defaults",
                         "label": "Factory Defaults",
                         "icon": "fa-rotate-left",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     },
                     {
+                        "pageId": "diagnostics-halt",
                         "id": "diagnostics-halt-system",
                         "label": "Halt System",
                         "icon": "fa-power-off",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     },
                     {
+                        "pageId": "diagnostics-reboot",
                         "id": "diagnostics-reboot",
                         "label": "Reboot",
                         "icon": "fa-rotate",
-                        "targets": [],
-                        "pageId": null
+                        "targets": []
                     }
                 ]
             },

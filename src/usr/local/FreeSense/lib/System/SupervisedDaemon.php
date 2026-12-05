@@ -20,7 +20,7 @@ final readonly class SupervisedDaemon {
 		$this->lookup = new ProcessLookup($facts);
 	}
 
-	public function pid(): ?int {
+	public function pid(bool $configuredOnly = false): ?int {
 		clearstatcache(true, $this->pidfile);
 		if (!file_exists($this->pidfile)) {
 			return null;
@@ -44,11 +44,13 @@ final readonly class SupervisedDaemon {
 		$actual = $process['args'];
 		// An owner may name other argument vectors of the same service (a debug launch) so it can still stop that process.
 		$alternates = array_map(fn(array $arguments): array => [$this->binary, ...$arguments], $this->alternateArguments);
-		if ($actual !== [$this->binary, ...$this->arguments] && !in_array($actual, $alternates, true)
-			&& ($this->processTitle === null || $actual !== [$this->processTitle])) {
-			throw new RuntimeException('The process executable or arguments differ from the managed service.');
+		if ($actual === [$this->binary, ...$this->arguments] || ($this->processTitle !== null && $actual === [$this->processTitle])) {
+			return $pid;
 		}
-		return $pid;
+		if (in_array($actual, $alternates, true)) {
+			return $configuredOnly ? null : $pid;
+		}
+		throw new RuntimeException('The process executable or arguments differ from the managed service.');
 	}
 
 	/** Some daemons drop privileges and replace their complete argument vector after launching. */

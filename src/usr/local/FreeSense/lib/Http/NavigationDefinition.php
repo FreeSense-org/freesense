@@ -16,7 +16,7 @@ use InvalidArgumentException;
  */
 final readonly class NavigationDefinition {
 	/** Kinds of generated tab groups and the interface fact each one filters on. */
-	public const array GENERATED = ['rules', 'static', 'ipv6-dhcp', 'ipv6-ra', 'wireless'];
+	public const array GENERATED = ['rules', 'static', 'ipv6-ra', 'wireless'];
 
 	/** @var array<string,array<string,mixed>> group id > group */
 	public array $tabGroups;
@@ -57,7 +57,8 @@ final readonly class NavigationDefinition {
 						throw new InvalidArgumentException("The tab {$item['label']} of {$group['id']} names a path no page serves, or no grant.");
 					}
 					foreach ($item['related'] ?? [] as $related) {
-						if (!$knownPath($related)) {
+						// A related entry may name one view of a page (`/status/logs/system?log=boot`): the path is what must exist.
+						if (!$knownPath(explode('?', $related, 2)[0])) {
 							throw new InvalidArgumentException("The tab {$item['label']} of {$group['id']} lists the unknown related path $related.");
 						}
 					}
@@ -186,7 +187,6 @@ final readonly class NavigationDefinition {
 				// The DHCP server: enabled static internal interfaces, never the WAN or another uplink.
 				'static' => ($interface['ipv4'] ?? '') === 'static' && ($interface['prefix4'] ?? 0) < 31
 					&& $interface['id'] !== 'wan' && ($interface['unserved'] ?? false) !== true,
-				'ipv6-dhcp' => in_array($interface['ipv6'] ?? '', ['static', 'track6'], true),
 				'ipv6-ra' => in_array($interface['ipv6'] ?? '', ['static', 'track6', 'none'], true),
 				'wireless' => ($interface['wireless'] ?? false) === true,
 			};

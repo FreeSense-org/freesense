@@ -58,10 +58,11 @@ final readonly class RuleDescription {
 				throw new InvalidField('id', 'A described rule requires its saved identifier.');
 			}
 			$tracker = self::tracker($id);
-			if (isset($used[$tracker])) {
+			// The two halves of an IPv4+IPv6 rule are one saved rule and share its tracker, as in 1.2.
+			if (isset($used[$tracker]) && $used[$tracker] !== $id) {
 				throw new InvalidField('description', 'Two described rules have the same native tracker. Re-create one rule to give it a new identifier.');
 			}
-			$used[$tracker] = true;
+			$used[$tracker] = $id;
 			$map[$id] = $tracker;
 		}
 		return $map;

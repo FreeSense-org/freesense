@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: Apache-2.0
+# Certificates with "Renew automatically" on (System > Certificates): renewed once a third of their lifetime is left.
+35 2 * * * root /usr/local/sbin/freesense-cert renew-due >/dev/null 2>&1

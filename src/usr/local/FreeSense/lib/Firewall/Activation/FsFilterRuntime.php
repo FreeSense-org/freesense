@@ -19,6 +19,7 @@ use FreeSense\Network\Interfaces\InterfaceBinding;
 use FreeSense\Network\Diagnostics\SnapshotCollector;
 use FreeSense\System\CommandOutput;
 use FreeSense\System\Native\PfFacts;
+use FreeSense\Firewall\Packages\PackageHookDeclaration;
 use FreeSense\Firewall\Shaper\ShaperRuntime;
 use FreeSense\System\Native\SystemInfo;
 use FreeSense\Packages\WireGuard\WireGuardDevice;
@@ -149,7 +150,7 @@ final class FsFilterRuntime implements FsFirewallBackend {
 		$tables = [];
 		foreach ($listing as $row) {
 			$name = $row['name'] ?? null;
-			if (is_string($name) && ($row['anchor'] ?? '') === '' && (in_array($name, self::EXTERNAL_TABLES, true) || UrlTables::ownTable($name))) continue;
+			if (is_string($name) && ($row['anchor'] ?? '') === '' && (in_array($name, self::EXTERNAL_TABLES, true) || UrlTables::ownTable($name) || PackageHookDeclaration::ownTable($name))) continue;
 			// Allowed hostname tables inside the captive portal's anchors.
 			if (preg_match(CaptivePortalPolicy::ANCHOR, (string)($row['anchor'] ?? '')) === 1) continue;
 			if (!is_string($name) || ($row['anchor'] ?? '') !== '' || !FsFilterFingerprint::nativeName($name) || isset($tables[$name])) {
@@ -213,6 +214,10 @@ final class FsFilterRuntime implements FsFirewallBackend {
 				}
 				if ($candidate->urlTables() !== []) {
 					$this->preloadUrlTables($candidate);
+				}
+				// Establish the externally managed tables before activating rules that rely on them.
+				foreach ($candidate->packageHook?->tables() ?? [] as $table) {
+					$this->run(['-t', $table, '-T', 'add']);
 				}
 				// Limiters and ALTQ queues exist before the rules that name them; the PF fingerprint covers rules only.
 				$shaping = new ShaperRuntime($this->facts);
@@ -420,7 +425,9 @@ final class FsFilterRuntime implements FsFirewallBackend {
 	/** How many lines PF's verbose parser prints for a candidate: not its comments, nor the global options handled apart. */
 	public static function canonicalLineCount(SavedCandidate $candidate): int {
 		$options = preg_match_all('/^set (?!timeout src\.track )[^\n]*$/m', $candidate->text);
-		return substr_count($candidate->text, "\n") - $options - (int)($candidate->gatewayRoutes !== null)
+		$hook = $candidate->packageHook;
+		$expandedPorts = $hook === null ? 0 : $hook->nativeRedirectCount() - substr_count($hook->redirects(), "\n");
+		return substr_count($candidate->text, "\n") + $expandedPorts - $options - (int)($candidate->gatewayRoutes !== null)
 			- (int)($candidate->hostnames !== null) - (int)($candidate->sourceTrackingTimeout > 0) - (int)$candidate->logging->pass
 			- (int)($candidate->schedules !== null)
 			// Queue statements and the limiter digest are not part of the parser's -R -N output either.
@@ -477,7 +484,7 @@ final class FsFilterRuntime implements FsFirewallBackend {
 			}
 			$index++;
 		}
-		$redirects = substr_count($candidate->portal?->translation() ?? '', "\n") + substr_count($candidate->forwards?->redirects ?? '', "\n") + preg_match_all('/^(?:no )?rdr /m', $reflected);
+		$redirects = substr_count($candidate->portal?->translation() ?? '', "\n") + substr_count($candidate->forwards?->redirects ?? '', "\n") + ($candidate->packageHook?->nativeRedirectCount() ?? 0) + preg_match_all('/^(?:no )?rdr /m', $reflected);
 		for ($i = 0; $i < $redirects; $i++) {
 			$line = $lines[$index++] ?? '';
 			if (!str_starts_with($line, 'rdr ') && !str_starts_with($line, 'no rdr ')) {
@@ -517,7 +524,7 @@ final class FsFilterRuntime implements FsFirewallBackend {
 		$wan = $candidate->translation?->device;
 		$controlWan = $candidate->discovery?->wanDevice ?? $candidate->dhcpDevice;
 		if ($lan !== null || $wan !== null || $controlWan !== null || $candidate->forwards !== null || $candidate->ingress !== null
-			|| $candidate->management !== null || $candidate->oneToOne !== null) {
+			|| $candidate->management !== null || $candidate->oneToOne !== null || $candidate->packageHook !== null) {
 			$collector = new SnapshotCollector();
 			$interfaces = $collector->collect()->devices;
 			if ($lan !== null && !isset($interfaces[$lan])) {
@@ -544,6 +551,7 @@ final class FsFilterRuntime implements FsFirewallBackend {
 				WireGuardDevice::requirePreparedIngress();
 			}, $withdrawn);
 			$candidate->management?->requireDevices($interfaces);
+			$candidate->packageHook?->requireDevices($interfaces);
 		}
 	}
 

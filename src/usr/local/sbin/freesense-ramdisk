@@ -1,0 +1,39 @@
+#!/usr/local/bin/php
+<?php
+declare(strict_types=1);
+/* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
+use FreeSense\Config\ConfigurationStore;
+use FreeSense\System\LocalAdministrator;
+use FreeSense\System\Misc\RamDiskService;
+use FreeSense\System\Misc\RamDisks;
+
+/*
+ * RAM disks and the periodic backup of their state (System > Advanced > Miscellaneous).
+ *
+ *   freesense-ramdisk boot       mount /tmp and /var in memory and restore the saved state (rc script, early boot)
+ *   freesense-ramdisk shutdown   save the state of every configured set (rc script, stop)
+ *   freesense-ramdisk backup     save the sets that are due this hour (cron, hourly)
+ */
+require dirname(__DIR__) . '/FreeSense/autoload.php';
+if (!in_array($argv[1] ?? '', ['boot', 'shutdown', 'backup'], true) || $argc !== 2) {
+	fwrite(STDERR, "Usage: freesense-ramdisk boot|shutdown|backup\n");
+	exit(64);
+}
+try {
+	LocalAdministrator::requireFreeBsd();
+	if (posix_geteuid() !== 0) throw new RuntimeException('Only root can manage the RAM disks.');
+	umask(0077);
+	$directory = getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense';
+	if (!is_file($directory . '/config.xml')) exit(0);
+	$disks = RamDisks::fromDocument((new ConfigurationStore($directory))->document());
+	$service = RamDiskService::standard();
+	if ($argv[1] === 'boot') {
+		echo implode("\n", $service->boot($disks)), "\n";
+	} else {
+		$saved = $service->save($disks, $argv[1] === 'shutdown' ? $disks->configuredSets() : $disks->due(time()));
+		if ($saved !== []) echo 'Saved: ', implode(', ', $saved), "\n";
+	}
+} catch (Throwable $failure) {
+	fwrite(STDERR, (($failure instanceof RuntimeException || $failure instanceof DomainException) ? $failure->getMessage() : 'Cannot complete the RAM disk command.') . "\n");
+	exit(1);
+}

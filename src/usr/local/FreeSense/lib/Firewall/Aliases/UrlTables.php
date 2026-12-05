@@ -150,13 +150,21 @@ final readonly class UrlTables {
 		$aliases = UrlAliases::entries($doc);
 		if ($aliases === []) return [$records, $validated];
 		$drop = [];
-		foreach ($records as $index => $rule) {
+		$dropValidated = [];
+		// A record stored for IPv4 and IPv6 together has two validated halves.
+		$position = 0;
+		foreach (array_values($records) as $index => $rule) {
+			$width = ($rule['family'] ?? null) === \FreeSense\Firewall\PolicyRule::DUAL ? 2 : 1;
 			if (array_any(self::invertedPasses($rule), fn(string $name): bool => isset($aliases[$name]) && !$aliases[$name]->ports()
 				&& (!$this->stored($name) || $this->loadFailed($name)))) {
 				$drop[$index] = true;
+				for ($half = 0; $half < $width; ++$half) {
+					$dropValidated[$position + $half] = true;
+				}
 			}
+			$position += $width;
 		}
 		return $drop === [] ? [$records, $validated]
-			: [array_values(array_diff_key($records, $drop)), array_values(array_diff_key($validated, $drop))];
+			: [array_values(array_diff_key(array_values($records), $drop)), array_values(array_diff_key($validated, $dropValidated))];
 	}
 }

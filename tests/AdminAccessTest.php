@@ -72,13 +72,14 @@ checkAdmin(AdminAccessForm::Save->value === 'saveAdminAccess' && AdminAccessForm
 $server = ['CONTENT_TYPE'=>'application/json'];
 $body = static function (array $change = []) use ($document): array {
 	$view = AdminAccessConfig::view($document, 'video');
-	return array_diff_key($change + $view, ['webguiPort' => 1, 'lockoutInterface' => 1, 'loginProtection' => 1]);
+	return array_diff_key($change + $view, ['webguiPort' => 1, 'certificates' => 1, 'lockoutInterface' => 1, 'loginProtection' => 1]);
 };
 checkAdmin(FormInput::read($server, $schema, json_encode($body(), JSON_THROW_ON_ERROR)) !== [], 'The saved values are a valid request');
 foreach ([['pagenamefirst'=>'yes'], ['enablesshd'=>1], ['loginautocomplete'=>true], ['sshport'=>0], ['sshport'=>65536], ['sshport'=>'22'], ['sshdkeyonly'=>'maybe'],
 	['serialspeed'=>'1200'], ['primaryconsole'=>'both'], ['althostnames'=>['bad host']], ['althostnames'=>['a.test', 'a.test']], ['althostnames'=>'a.test'],
 	['sshguard_threshold'=>0], ['sshguard_blocktime'=>-5], ['sshguard_detection_time'=>31536001], ['sshguard_whitelist'=>['not-an-address']],
-	['sshguard_whitelist'=>['10.0.0.1/24']], ['webguiproto'=>'http'], ['webguiport'=>80], ['ssl-certref'=>'x'], ['roaming'=>true]] as $bad) {
+	['sshguard_whitelist'=>['10.0.0.1/24']], ['webguiproto'=>'http'], ['webguiport'=>0], ['webguiport'=>65536], ['webguiport'=>'443'], ['ssl-certref'=>"a
+b"], ['roaming'=>true]] as $bad) {
 	try {
 		FormInput::read($server, $schema, json_encode($body($bad), JSON_THROW_ON_ERROR));
 		throw new RuntimeException('Accepted invalid or unsupported field: ' . json_encode($bad));
@@ -235,7 +236,7 @@ try {
 		new SshGuardService($commandRuns(0), $root), new SerialConsoleService($root));
 	$console = new ConsoleFacts(static fn(): string => 'vidconsole');
 	$current = static function () use ($store, $console): array {
-		return array_diff_key(AdminAccessForm::page($store->document(), $console), ['webguiPort' => 1, 'lockoutInterface' => 1, 'loginProtection' => 1]);
+		return array_diff_key(AdminAccessForm::page($store->document(), $console), ['webguiPort' => 1, 'certificates' => 1, 'lockoutInterface' => 1, 'loginProtection' => 1]);
 	};
 	$raw = static fn(): string => (string)file_get_contents($directory . '/config.xml');
 	$stored = $raw();

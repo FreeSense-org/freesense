@@ -3,8 +3,11 @@ declare(strict_types=1);
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 namespace FreeSense\Management;
 
+use DOMDocument;
+use FreeSense\System\Certificates\ServerChain;
 use FreeSense\System\CommandOutput;
 use FreeSense\System\PrivateServiceState;
+use InvalidArgumentException;
 use RuntimeException;
 
 /**
@@ -23,6 +26,32 @@ final class WebUiCertificate {
 			self::retire($directory, $pair);
 		}
 		return ServerCertificate::forAddress($directory, $address, $create);
+	}
+
+	/**
+	 * The identity the WebUI presents: the certificate saved in System > Advanced > Admin Access (`webgui/ssl-certref`, from the
+	 * certificate manager, including ACME-issued ones) or, without one, the built-in self-signed certificate. A saved certificate
+	 * that cannot serve (no longer there, no private key, expired, key mismatch) falls back to the built-in one, so a bad choice
+	 * never takes the WebUI away; `$fallbackReason` then says why.
+	 *
+	 * @param ?string $fallbackReason set to the reason when the saved certificate was not used
+	 */
+	public static function select(string $directory, string $address, DOMDocument $document, bool $create = true, ?callable $expiring = null, ?string &$fallbackReason = null): ServerCertificate {
+		$fallbackReason = null;
+		$refid = ServerChain::webUiReference($document);
+		if ($refid !== '') {
+			$chain = ServerChain::find($document, $refid);
+			if ($chain === null) {
+				$fallbackReason = 'The selected certificate is no longer available.';
+			} else {
+				try {
+					return ServerCertificate::managed($directory, $refid, $chain['crt'], $chain['key']);
+				} catch (RuntimeException|InvalidArgumentException) {
+					$fallbackReason = 'The selected certificate has expired or its key does not match.';
+				}
+			}
+		}
+		return self::ensure($directory, $address, $create, $expiring);
 	}
 
 	/** Remove the old identity under the same lock that creation uses, so a reader never sees half of a pair. */

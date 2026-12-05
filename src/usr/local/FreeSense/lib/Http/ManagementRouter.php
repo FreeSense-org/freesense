@@ -56,6 +56,7 @@ use FreeSense\Auth\ApiIdentity;
 use FreeSense\System\SetupGuide\ManagementAddressGuard;
 use FreeSense\System\SetupGuide\SetupGuideMarker;
 use FreeSense\Auth\ApiPermission;
+use FreeSense\Config\ChangeAttribution;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Dhcp\StaticMappings;
 use FreeSense\Dns\ResolverOptions;
@@ -367,7 +368,7 @@ final readonly class ManagementRouter {
 				gatewayStatus: $identity->allows(ApiPermission::GatewayStatus), dashboard: $identity->allows(ApiPermission::Dashboard),
 				packagePages: array_values(array_map(static fn(PackageRegistration $item): array => $item->navigation(),
 					array_filter($visible, static fn(PackageRegistration $item): bool => $item->pagePath !== null))),
-					pages: PageCatalog::standard()->navigationFor($identity), menu: new DocumentMenuFacts($document, is_file('/var/run/gmirror_active')),
+					pages: PageCatalog::standard()->navigationFor($identity), menu: new DocumentMenuFacts($document),
 					setupGuide: self::setupGuide($store, $document, $identity)),
 			ManagementRoute::Ping => new ManagementResponse(200,['data'=>(new PingForm())->draft($document)]),
 			ManagementRoute::Traceroute => new ManagementResponse(200,['data'=>(new TracerouteForm())->draft($document)]),
@@ -378,6 +379,8 @@ final readonly class ManagementRouter {
 			ManagementRoute::KeyRecipients => \FreeSense\Http\Accounts\KeyRecipientView::read($document,$identity,$query),
 			ManagementRoute::AllKeyInventory, ManagementRoute::MyKeyInventory => new ManagementResponse(200, ['data'=>
 				(new \FreeSense\Auth\ApiKeyInventory($document,$identity,$route === ManagementRoute::AllKeyInventory,(new RestApiLastUsed($store->directory))->read()))->read((int)($query['page'] ?? 1),time(),$query)]),
+			ManagementRoute::OwnSessions => new ManagementResponse(200, ['data'=>(new \FreeSense\Auth\OwnSessions($document,$identity,
+				new \FreeSense\Auth\SessionKeys($store->directory,\FreeSense\Auth\SessionKeys::LIFETIME,\FreeSense\Auth\Servers\WebGuiAuthSettings::read($document)->idleSeconds())))->read(time())]),
 			ManagementRoute::PersonalKeys => new ManagementResponse(200, ['data'=>(new \FreeSense\Auth\PersonalApiKeys($document,$identity))->read(time())]),
 			ManagementRoute::SystemInfo => new ManagementResponse(200, [
 				'data'=>($this->systemStatus ?? new SystemStatus())->info($document,time(),filemtime($store->directory . '/config.xml') ?: null)]),
@@ -395,6 +398,7 @@ final readonly class ManagementRouter {
 			ManagementRoute::Language => LanguageView::read($this->translations->catalogues(),
 				$store->directory, $document, $identity, $query, $server),
 			ManagementRoute::Forms => $this->forms($identity, $visible, $document),
+			ManagementRoute::OpenApi => new ManagementResponse(200, \FreeSense\System\RestApi\OpenApiDocument::build(\FreeSense\System\RestApi\RestApiExplorer::endpoints($identity, $this->prefix))),
 			ManagementRoute::ConfigurationHistory => self::configurationHistory($store, $query, $identity->allows(ApiPermission::RestoreConfigurationHistory)),
 			ManagementRoute::GatewayHistory => GatewayStatusView::history($store,$document,$uri,$this->gatewayHistory),
 			ManagementRoute::GatewayGroupStatus => GatewayStatusView::groups($store,$server,$this->groupStatusReader),
@@ -414,6 +418,8 @@ final readonly class ManagementRouter {
 			ManagementRoute::SourceTracking => PfDiagnosticsView::sources($document, $uri, $this->pfReaders['sources'] ?? null),
 			ManagementRoute::FilterLog, ManagementRoute::LiveFilterLog => FilterLogView::snapshot($document, $uri, $identity, $route === ManagementRoute::LiveFilterLog),
 			ManagementRoute::DefaultRuleLogging => new ManagementResponse(200,['data'=>\FreeSense\Firewall\Automatic\DefaultRuleLogging::fromDocument($document)->draft()]),
+			ManagementRoute::LogPolicy => new ManagementResponse(200,['data'=>\FreeSense\System\Logs\LogPolicy::draft($document)
+				+ ['levels'=>\FreeSense\System\Logs\LogPolicy::LEVELS,'formats'=>\FreeSense\System\Logs\LogPolicy::FORMATS]]),
 			ManagementRoute::LogStorage => new ManagementResponse(200,['data'=>\FreeSense\Firewall\FilterLog\FilterLogRotation::draft($document)]),
 			ManagementRoute::LogDisplay => new ManagementResponse(200,['data'=>\FreeSense\Web\LogDisplay::draft($document)
 				+ ['descriptionChoices'=>\FreeSense\Web\LogDisplay::DESCRIPTIONS]]),
@@ -614,18 +620,29 @@ final readonly class ManagementRouter {
 	}
 
 	private function write(ConfigurationStore $store, string $commandId, SystemCommand|PackageRegistration $form, array $server,array $widgets): ManagementResponse {
+		try {
+			return $this->writeCommand($store, $commandId, $form, $server, $widgets);
+		} finally {
+			ChangeAttribution::end();
+		}
+	}
+
+	private function writeCommand(ConfigurationStore $store, string $commandId, SystemCommand|PackageRegistration $form, array $server,array $widgets): ManagementResponse {
 		$core = $form instanceof SystemCommand;
 		FormInput::requireCommand($server, $commandId);
 		// Validate against the same schema the client was given: choices such as certificates and interfaces come from the
 		// saved configuration (without it, an enum falls back to its empty list and refuses every real value).
 		$schema=$form instanceof DashboardForm ? $form->schema(null,$widgets) : ($core ? $form->schema($store->document()) : $form->commands[$commandId]);
 		$values = FormInput::read($server,$schema);
-		$authorize = static function (DOMDocument $doc) use ($server, $form, $core): ApiIdentity {
+		$authorize = static function (DOMDocument $doc) use ($server, $form, $core, $schema, $commandId): ApiIdentity {
 			$user = ApiIdentity::authenticate($doc, $server['HTTP_AUTHORIZATION'] ?? '', time());
 			if ($user === null || !$user->admitted($doc)
 				|| !($core ? $user->allows($form->permission()) : $form->allowed($user, true))) {
 				throw new FormError(403, 'forbidden', 'Access changed. Sign in again.');
 			}
+			// The configuration history names who saved this change and what it was (pinned revision username and description).
+			ChangeAttribution::begin($user->username . '@' . SignInRoutes::clientAddress($server),
+				is_string($schema['label'] ?? null) ? $schema['label'] : ChangeAttribution::sentence($commandId));
 			return $user;
 		};
 		if ($core) {

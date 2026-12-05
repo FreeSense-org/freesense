@@ -28,11 +28,15 @@ const USAGE = <<<TEXT
 Usage: freesense-install menu|guided [--repository URL] [--fingerprint HEX] [--root PATH] [--log FILE] [--plain] [--ascii] [--size COLSxROWS]
        freesense-install plan|install --config FILE [--root PATH] [--yes]
        freesense-install storage --disks da0[,da1,...] [--firmware uefi|bios] [--fs ufs|zfs]
-       [--layout stripe|mirror|raidz1|raidz2|raidz3] [--swap MIB] [--pool NAME] [--root PATH]
+       [--layout stripe|mirror|raid10|raidz1|raidz2|raidz3] [--swap MIB] [--pool NAME] [--root PATH]
+       [--esp MIB] [--4k yes|no] [--encrypt-swap yes|no] [--mirror-swap yes|no] [--passphrase-file FILE]
        [--phase plan|prepare|finalize|teardown] [--yes]
 
 plan prints every command of a whole installation from a configuration file. install runs it (erases the disks, needs --yes).
 The configuration file is JSON: storage, settings, repository, packages, console and admin_password (see planning/installer-2-0.md).
+
+--firmware both makes disks that boot in UEFI and BIOS machines. --layout mirror with --fs ufs mirrors the root with gmirror. A
+--passphrase-file turns on GELI disk encryption for ZFS: the file holds the passphrase, which geli reads on its standard input.
 
 Storage only. Phases: plan prints the commands (default), prepare partitions and formats and mounts, finalize writes the boot
 code after the packages are installed, teardown unmounts. Anything that changes a disk needs --yes.
@@ -285,7 +289,9 @@ if ($command === 'plan' || $command === 'install') {
 		fail(USAGE);
 	}
 	try {
-		$json = file_get_contents($options['config']);
+		$path = $options['config'];
+		$json = !str_contains($path, '://') && !is_link($path) && is_file($path)
+			? file_get_contents($path, length: InstallConfiguration::MAXIMUM_FILE_BYTES + 1) : false;
 		if (!is_string($json)) {
 			throw new RuntimeException('Cannot read the configuration file.');
 		}
@@ -317,7 +323,8 @@ if ($command === 'plan' || $command === 'install') {
 if ($command !== 'storage') {
 	fail(USAGE);
 }
-$options = ['firmware' => 'uefi', 'fs' => 'ufs', 'layout' => 'stripe', 'swap' => '0', 'pool' => 'zroot', 'root' => '/mnt', 'phase' => 'plan'];
+$options = ['firmware' => 'uefi', 'fs' => 'ufs', 'layout' => 'stripe', 'swap' => '0', 'pool' => 'zroot', 'root' => '/mnt', 'phase' => 'plan',
+	'esp' => (string)StorageRequest::DEFAULT_ESP_MEBIBYTES, '4k' => 'yes', 'encrypt-swap' => 'no', 'mirror-swap' => 'no'];
 $yes = false;
 while ($arguments !== []) {
 	$name = array_shift($arguments);
@@ -325,7 +332,7 @@ while ($arguments !== []) {
 		$yes = true;
 		continue;
 	}
-	if (!str_starts_with($name, '--') || !array_key_exists(substr($name, 2), $options + ['disks' => ''])) {
+	if (!str_starts_with($name, '--') || !array_key_exists(substr($name, 2), $options + ['disks' => '', 'passphrase-file' => ''])) {
 		fail(USAGE);
 	}
 	if ($arguments === []) {
@@ -334,8 +341,22 @@ while ($arguments !== []) {
 	$options[substr($name, 2)] = array_shift($arguments);
 }
 try {
-	if (!isset($options['disks']) || !ctype_digit($options['swap'])) {
+	if (!isset($options['disks']) || !ctype_digit($options['swap']) || !ctype_digit($options['esp'])) {
 		fail(USAGE);
+	}
+	foreach (['4k', 'encrypt-swap', 'mirror-swap'] as $flag) {
+		if (!in_array($options[$flag], ['yes', 'no'], true)) {
+			fail("--$flag is yes or no.");
+		}
+	}
+	$passphrase = null;
+	if (isset($options['passphrase-file'])) {
+		$text = !str_contains($options['passphrase-file'], '://') && !is_link($options['passphrase-file']) && is_file($options['passphrase-file'])
+			? file_get_contents($options['passphrase-file'], length: StorageRequest::MAXIMUM_PASSPHRASE_BYTES + 3) : false;
+		if ($text === false) {
+			fail('Cannot read the passphrase file.');
+		}
+		$passphrase = rtrim($text, "\r\n");
 	}
 	$disks = [];
 	foreach (explode(',', $options['disks']) as $disk) {
@@ -346,7 +367,8 @@ try {
 		}
 		$disks[$disk] = (int)$fields[2];
 	}
-	$plan = StoragePlan::for(new StorageRequest($disks, $options['firmware'], $options['fs'], $options['layout'], (int)$options['swap'], $options['pool']), $options['root']);
+	$plan = StoragePlan::for(new StorageRequest($disks, $options['firmware'], $options['fs'], $options['layout'], (int)$options['swap'], $options['pool'],
+		$passphrase !== null, $passphrase, $options['encrypt-swap'] === 'yes', $options['mirror-swap'] === 'yes', $options['4k'] === 'yes', (int)$options['esp']), $options['root']);
 	$phases = ['prepare' => $plan->prepare, 'finalize' => $plan->finalize, 'teardown' => $plan->teardown];
 	if ($options['phase'] === 'plan') {
 		foreach ($phases as $phase => $steps) {

@@ -102,6 +102,27 @@ final readonly class BogonTables {
 		return count($entries);
 	}
 
+	/**
+	 * Download one full list (Team Cymru, as 1.2 rc.update_bogons.sh), validate and store it. Loading it into the live table is
+	 * the caller's step. @return int the number of entries stored
+	 */
+	public function download(string $table): int {
+		self::requireTable($table);
+		$file = tempnam(sys_get_temp_dir(), 'fs-bogons-');
+		if ($file === false) {
+			throw new RuntimeException('The bogon list cannot be downloaded here.');
+		}
+		try {
+			$fetch = $this->run(['/usr/bin/fetch', '-q', '-T', '60', '-o', $file, self::URLS[$table]]);
+			if ($fetch->exitCode !== 0) {
+				throw new RuntimeException("The $table list could not be downloaded.");
+			}
+			return $this->store($table, (string)file_get_contents($file, length: 4194304));
+		} finally {
+			@unlink($file);
+		}
+	}
+
 	/** Whether an update is due for the interval (no successful update yet, or older than the interval). */
 	public function due(string $interval, int $now): bool {
 		$stamp = (int)trim((string)@file_get_contents($this->state . '/updated'));

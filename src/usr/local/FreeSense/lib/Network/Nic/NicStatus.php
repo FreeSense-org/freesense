@@ -27,6 +27,11 @@ final readonly class NicStatus {
 		private ?Dhcp6Lease $leases = null,
 	) {}
 
+	/** @return list<string> the roles of the enabled interfaces, in configured order */
+	public function names(): array {
+		return array_keys($this->assignments);
+	}
+
 	public function listing(array $only = [], ?InterfaceSnapshot $snapshot = null): array {
 		$selected = $only === [] ? $this->assignments : array_intersect_key($this->assignments, array_flip($only));
 		if ($selected === []) {

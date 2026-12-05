@@ -131,7 +131,7 @@ class CrashReporterBrowserTests(AdvancedBrowserCase):
     def test_no_menu_entry_but_direct_link(self):
         # The pinned 1.2 menu has no Crash Reporter entry; the page stays reachable by its path.
         self.sign_in("/overview")
-        self.page.locator('.shell-group > summary[title="Diagnostics"]').click()
+        # With no ported page left to show, the Diagnostics group is absent: the entry is missing everywhere in the menu.
         expect(self.page.get_by_role("link", name="Crash Reporter", exact=True)).to_have_count(0)
         self.page.goto(self.url + PAGE)
         self.page.get_by_label("API key", exact=True).fill("fixture-key")

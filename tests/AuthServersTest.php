@@ -21,6 +21,8 @@ use FreeSense\Auth\Servers\LdapConnection;
 use FreeSense\Auth\Servers\LdapEndpoint;
 use FreeSense\Auth\Servers\LdapFailure;
 use FreeSense\Auth\Servers\LdapTransport;
+use FreeSense\Auth\Servers\MsChap;
+use FreeSense\Auth\Servers\RadiusChallenges;
 use FreeSense\Auth\Servers\RadiusClient;
 use FreeSense\Auth\Servers\RadiusFailure;
 use FreeSense\Auth\Servers\RadiusTransport;
@@ -141,6 +143,13 @@ final class FakeRadius implements RadiusTransport {
 	public bool $silent = false;
 	public bool $wrongSecret = false;
 	public bool $challenge = false;
+	/** The text a user types to answer the challenge. */
+	public string $answer = 'token-123';
+	/** A wrong MS-CHAPv2 proof in the Access-Accept. */
+	public bool $badProof = false;
+	public bool $omitProof = false;
+	public bool $wrongIdent = false;
+	public bool $omitMac = false;
 	public bool $badMessageAuthenticator = false;
 	public int $calls = 0;
 	/** @var array<string,string> user => password */
@@ -183,17 +192,49 @@ final class FakeRadius implements RadiusTransport {
 			$id = $attributes[3][0][0];
 			$ok = isset($this->users[$user]) && substr($attributes[3][0], 1) === md5($id . $this->users[$user] . $attributes[60][0], true);
 		}
-		$code = $this->challenge ? 11 : ($ok ? 2 : 3);
-		$body = '';
-		if ($ok && !$this->challenge) {
+		$microsoft = [];
+		foreach ($attributes[26] ?? [] as $value) {
+			if (unpack('N', substr($value, 0, 4))[1] === 311) $microsoft[ord($value[4])] = substr($value, 6);
+		}
+		$extra = '';
+		if (isset($microsoft[1], $microsoft[11])) {
+			// MS-CHAPv1: ident, flags, 24 bytes LM, 24 bytes NT.
+			$nt = substr($microsoft[1], 26, 24);
+			$ok = isset($this->users[$user]) && $nt === MsChap::challengeResponse(substr($microsoft[11], 0, 8), MsChap::ntPasswordHash($this->users[$user]));
+		} elseif (isset($microsoft[25], $microsoft[11])) {
+			// MS-CHAPv2: ident, flags, 16-byte peer challenge, 8 reserved, 24-byte NT response.
+			$peer = substr($microsoft[25], 2, 16);
+			$nt = substr($microsoft[25], 26, 24);
+			$ok = isset($this->users[$user]) && $nt === MsChap::ntResponseV2($microsoft[11], $peer, $user, $this->users[$user]);
+			if ($ok && !$this->omitProof) {
+				$proof = MsChap::authenticatorResponse($this->users[$user], $nt, $peer, $microsoft[11], $user);
+				if ($this->badProof) $proof = 'S=' . str_repeat('0', 40);
+				$success = ($this->wrongIdent ? ~$microsoft[25][0] : $microsoft[25][0]) . $proof;
+				$extra = chr(26) . chr(2 + 6 + strlen($success)) . pack('N', 311) . chr(26) . chr(2 + strlen($success)) . $success;
+			}
+		}
+		$state = $attributes[24][0] ?? null;
+		if ($this->challenge && $state === null) {
+			// Only a correct password is challenged, as a token server does.
+			$code = $ok ? 11 : 3;
+			if ($ok) $extra = chr(24) . chr(2 + 5) . 'st-42' . chr(18) . chr(2 + 11) . 'Enter token';
+		} elseif ($this->challenge) {
+			$ok = $state === 'st-42' && isset($plain) && rtrim($plain, "\0") === $this->answer && isset($this->users[$user]);
+			$code = $ok ? 2 : 3;
+		} else {
+			$code = $ok ? 2 : 3;
+		}
+		$body = $extra;
+		$ok = $ok && $code === 2;
+		if ($ok) {
 			foreach ($this->classes as $class) $body .= chr(25) . chr(2 + strlen($class)) . $class;
 		}
-		$body .= chr(80) . chr(18) . str_repeat("\0", 16);
+		if (!$this->omitMac) $body .= chr(80) . chr(18) . str_repeat("\0", 16);
 		$length = 20 + strlen($body);
 		$head = pack('CCn', $code, $header['id'], $length);
 		$mac = hash_hmac('md5', $head . $authenticator . $body, $secret, true);
 		if ($this->badMessageAuthenticator) $mac = str_repeat("\x07", 16);
-		$body = substr($body, 0, -16) . $mac;
+		if (!$this->omitMac) $body = substr($body, 0, -16) . $mac;
 		$sign = $this->wrongSecret ? 'a-different-secret' : $secret;
 		return $head . md5($head . $authenticator . $body . $sign, true) . $body;
 	}
@@ -390,16 +431,52 @@ asCheck($radiusClient->authenticate($radiusServer, 'long', str_repeat('p', 40))-
 $chap = new AuthServer(['radius_protocol' => 'CHAP_MD5'] + $radiusServer->values);
 asCheck($radiusClient->authenticate($chap, 'alice', 'alice-pass')->accepted && !$radiusClient->authenticate($chap, 'alice', 'wrong')->accepted
 	&& isset($fakeRadius->seen[count($fakeRadius->seen) - 1][3]), 'CHAP-MD5 is accepted and rejected correctly.');
+$fakeRadius->omitMac = true;
+asThrows(fn() => $radiusClient->authenticate($radiusServer, 'alice', 'alice-pass'), RadiusFailure::class);
 $noMac = new AuthServer(['disable_radius_msg_auth' => ''] + $radiusServer->values);
 $radiusClient->authenticate($noMac, 'alice', 'alice-pass');
 asCheck(!isset($fakeRadius->seen[count($fakeRadius->seen) - 1][80]), 'The message authenticator can be turned off.');
+$fakeRadius->omitMac = false;
 $calls = $fakeRadius->calls;
-foreach (['MSCHAPv1', 'MSCHAPv2'] as $unsupported) {
-	$error = asThrows(fn() => $radiusClient->authenticate(new AuthServer(['radius_protocol' => $unsupported] + $radiusServer->values), 'alice', 'alice-pass'), RadiusFailure::class);
-	asCheck(str_contains($error->getMessage(), 'not supported') && $fakeRadius->calls === $calls, "$unsupported is refused without a request and without a PAP fallback.");
+$error = asThrows(fn() => $radiusClient->authenticate(new AuthServer(['radius_protocol' => 'EAP'] + $radiusServer->values), 'alice', 'alice-pass'), RadiusFailure::class);
+asCheck(str_contains($error->getMessage(), 'not supported') && $fakeRadius->calls === $calls, 'An unknown protocol is refused without a request and without a PAP fallback.');
+// MS-CHAP v1 and v2: the password never travels, the Microsoft attributes do, and the server's proof is checked.
+foreach (['MSCHAPv1' => [1, 11], 'MSCHAPv2' => [25, 11]] as $protocol => $types) {
+	$server = new AuthServer(['radius_protocol' => $protocol] + $radiusServer->values);
+	$reply = $radiusClient->authenticate($server, 'alice', 'alice-pass');
+	$sent = $fakeRadius->seen[count($fakeRadius->seen) - 1];
+	asCheck($reply->accepted && $reply->groups() === ['netops', 'staff'] && !isset($sent[2]) && !isset($sent[3]) && isset($sent[26]) && count($sent[26]) === 2
+		&& !str_contains(json_encode(array_map('bin2hex', $sent[26])), bin2hex('alice-pass')), "$protocol is accepted with the Microsoft attributes and no password.");
+	asCheck(strlen($sent[26][0]) - 6 === ($protocol === 'MSCHAPv1' ? 8 : 16), "$protocol sends the native challenge length.");
+	asCheck(!$radiusClient->authenticate($server, 'alice', 'wrong')->accepted && !$radiusClient->authenticate($server, 'nobody', 'x')->accepted, "$protocol rejects a wrong password and an unknown user.");
 }
+$v2 = new AuthServer(['radius_protocol' => 'MSCHAPv2'] + $radiusServer->values);
+$fakeRadius->badProof = true;
+$error = asThrows(fn() => $radiusClient->authenticate($v2, 'alice', 'alice-pass'), RadiusFailure::class);
+asCheck(str_contains($error->getMessage(), 'did not prove') && !str_contains($error->getMessage(), 'alice-pass'), 'A wrong MS-CHAPv2 proof of the server is refused.');
+$fakeRadius->badProof = false;
+foreach (['omitProof', 'wrongIdent'] as $problem) {
+	$fakeRadius->$problem = true;
+	asThrows(fn() => $radiusClient->authenticate($v2, 'alice', 'alice-pass'), RadiusFailure::class);
+	$fakeRadius->$problem = false;
+}
+// Access-Challenge: the reply carries State and prompt; the answer goes back as User-Password with that State.
+$fakeRadius->challenge = true;
+$first = $radiusClient->authenticate($radiusServer, 'alice', 'alice-pass');
+asCheck(!$first->accepted && $first->challenge === ['state' => 'st-42', 'prompt' => 'Enter token'], 'An Access-Challenge is returned with its State and prompt.');
+$answered = $radiusClient->authenticate($radiusServer, 'alice', 'token-123', [], $first->challenge['state']);
+$sentBack = $fakeRadius->seen[count($fakeRadius->seen) - 1];
+asCheck($answered->accepted && $answered->groups() === ['netops', 'staff'] && $sentBack[24] === ['st-42'], 'The right answer with the State is accepted.');
+asCheck(!$radiusClient->authenticate($radiusServer, 'alice', 'nope', [], 'st-42')->accepted && !$radiusClient->authenticate($radiusServer, 'alice', 'token-123', [], 'other')->accepted,
+	'A wrong answer or a wrong State is rejected.');
+$authenticated = new ExternalAuthenticator(new ConfiguredCaRefids(), new LdapClient(new FakeDirectory()), $radiusClient);
+$prompts = [];
+$groups = $authenticated->authenticate(ConfigurationDocument::parse('<freesense format="2.0"><system/></freesense>'), $radiusServer, 'alice', 'alice-pass', 0, 100,
+	static function (string $state, string $prompt) use (&$prompts): void { $prompts[] = [$state, $prompt]; });
+asCheck($groups === null && $prompts === [['st-42', 'Enter token']], 'The authenticator hands the challenge to its caller and gives no groups.');
+$fakeRadius->challenge = false;
 $failures = [
-	'silent' => ['did not answer', 'silent'], 'wrongSecret' => ['not signed with this shared secret', 'wrongSecret'], 'challenge' => ['Access-Challenge', 'challenge'],
+	'silent' => ['did not answer', 'silent'], 'wrongSecret' => ['not signed with this shared secret', 'wrongSecret'],
 	'badMessageAuthenticator' => ['message authenticator is wrong', 'badMessageAuthenticator'],
 ];
 foreach ($failures as $name => [$text, $flag]) {
@@ -674,7 +751,7 @@ try {
 	$signinLog = [];
 	$serviceFor = static function () use ($signinStore, $signinDir, $hasher, $external, $servers, &$signinLog): PasswordSignIn {
 		return new PasswordSignIn($signinStore, $hasher, new LoginThrottle($signinDir), new SessionKeys($signinDir),
-			static function (string $line) use (&$signinLog): void { $signinLog[] = $line; }, $external, $servers);
+			static function (string $line) use (&$signinLog): void { $signinLog[] = $line; }, $external, $servers, challenges: new RadiusChallenges($signinDir));
 	};
 	$service = $serviceFor();
 	$permissionOf = static fn(array $session): ApiIdentity => ApiIdentity::authenticate($signinStore->document(), 'Bearer ' . $session['token'], NOW);
@@ -686,14 +763,20 @@ try {
 	$stored = $signinStore->read();
 	asCheck(str_contains($stored, '<extgroups>["Staff","Net Ops, East"]</extgroups>') && !str_contains($stored, 'alice-pass'),
 		'The session keeps the group names and never the password.');
+	$promoted = $signinStore->document();
+	$alice = (new DOMXPath($promoted))->query('/freesense/system/user[name="alice"]')->item(0);
+	$alice->appendChild($promoted->createElement('priv', 'page-all'));
+	asCheck(ApiIdentity::authenticate($promoted, 'Bearer ' . $session['token'], NOW) === null, 'Promotion to a privileged local account ends its directory session.');
 	$bobSession = $service->login('bob', 'bob-pass', '203.0.113.6', NOW);
 	asCheck(!$permissionOf($bobSession)->allows(ApiPermission::UserManagerSettings), 'A group the directory does not report grants nothing.');
 	asCheck(refused(fn() => $service->login('alice', 'wrong', '203.0.113.7', NOW)) === 'invalid_credentials',
 		'A wrong directory password is refused (the random local password does not match).');
 	asCheck(refused(fn() => $service->login('ghost', 'ghost-pass', '203.0.113.8', NOW)) === 'invalid_credentials', 'A directory user without a local account gets no session.');
+	$adminOpens = $directory->opens;
 	asCheck(refused(fn() => $service->login('admin', 'dir-admin-pass', '203.0.113.9', NOW)) === 'invalid_credentials'
 		&& str_contains(implode("\n", $signinLog), 'privileged local account'), 'A directory answer never signs in a privileged local account.');
 	asCheck($service->login('admin', 'admin-local-pass', '203.0.113.10', NOW)['id'] !== '', 'A privileged account signs in with its local password.');
+	asCheck($directory->opens === $adminOpens, 'A local administrator password must never be offered to the directory.');
 	asCheck($service->login('ops', 'ops-local-pass', '203.0.113.11', NOW)['id'] !== '', 'The Local Database is the fallback when the directory refuses the user.');
 	$directory->down = true;
 	asCheck($service->login('ops', 'ops-local-pass', '203.0.113.12', NOW)['id'] !== ''
@@ -705,7 +788,7 @@ try {
 	asCheck($directory->emptyBinds === $emptyBefore, 'An empty password never reaches the directory.');
 	$opens = $directory->opens;
 	refused(fn() => $service->login('nobody', 'x', '203.0.113.15', NOW));
-	asCheck($directory->opens === $opens, 'An unknown local name is refused without asking the directory.');
+	asCheck($directory->opens > $opens, 'A name without a local account is asked of the directory (a directory-only user), and refused when the directory refuses it.');
 	// Local Database mode and RADIUS mode.
 	$signinStore->save(str_replace('<authmode>Corp LDAP</authmode>', '<authmode>Local Database</authmode>', $signinStore->read()));
 	$opens = $directory->opens;
@@ -716,6 +799,52 @@ try {
 	$radiusSession = $service->login('alice', 'alice-pass', '203.0.113.17', NOW);
 	asCheck($permissionOf($radiusSession)->allows(ApiPermission::UserManagerSettings)
 		&& str_contains($signinStore->read(), '"Net Ops, East","other"'), 'A RADIUS sign-in carries the Class groups; "OU=" is dropped.');
+	// A directory-only user: no local account, the privileges come from the remote groups the server reports.
+	$fakeRadius->users['carol'] = 'carol-pass';
+	$carol = $service->login('carol', 'carol-pass', '203.0.113.20', NOW);
+	$carolIdentity = $permissionOf($carol);
+	asCheck($carolIdentity->username === 'carol' && !$carolIdentity->localAccount && $carolIdentity->allows(ApiPermission::UserManagerSettings)
+		&& !$carolIdentity->allows(ApiPermission::AuthServers) && preg_match('#<external(/>|></external>)#', $signinStore->read()) === 1 && !str_contains($signinStore->read(), 'carol-pass'),
+		'A directory-only user signs in with the privileges of the remote groups and without a local account.');
+	$fakeRadius->classes = ['unmapped'];
+	asCheck(refused(fn() => $service->login('carol', 'carol-pass', '203.0.113.21', NOW)) === 'invalid_credentials',
+		'A directory-only user whose groups give no privilege gets no session.');
+	$fakeRadius->classes = ['OU=Net Ops, East;other'];
+	asCheck(refused(fn() => $service->login('carol', 'wrong', '203.0.113.22', NOW)) === 'invalid_credentials', 'A wrong directory password of a directory-only user is refused.');
+	$beforeTotp = $signinStore->read();
+	$signinStore->save(str_replace('<group><name>Net Ops, East</name>', '<group><totprequired/><name>Net Ops, East</name>', $beforeTotp));
+	asCheck(ApiIdentity::authenticate($signinStore->document(), 'Bearer ' . $carol['token'], NOW) === null
+		&& refused(fn() => $service->login('carol', 'carol-pass', '203.0.113.24', NOW)) === 'invalid_credentials',
+		'A directory-only identity cannot use a group that requires local TOTP, even with an existing session.');
+	$signinStore->save($beforeTotp);
+	$signinStore->save(str_replace('<system>', '<system><user><name>carol</name><scope>user</scope><uid>2050</uid><disabled/></user>', $signinStore->read()));
+	asCheck(ApiIdentity::authenticate($signinStore->document(), 'Bearer ' . $carol['token'], NOW) === null
+		&& refused(fn() => $service->login('carol', 'carol-pass', '203.0.113.23', NOW)) === 'invalid_credentials',
+		'A local account of the same name, even a disabled one, ends the directory-only session and blocks a new one.');
+	// A RADIUS Access-Challenge: the first answer asks the question, the next call of the same client answers it once.
+	$fakeRadius->users['dave'] = 'dave-pass';
+	$fakeRadius->challenge = true;
+	$askedBefore = $fakeRadius->calls;
+	$prompt = refused(fn() => $service->login('dave', 'dave-pass', '203.0.113.30', NOW));
+	asCheck($prompt === 'radius_challenge' && $fakeRadius->calls === $askedBefore + 1 && !str_contains($signinStore->read(), 'dave'), 'A challenge is shown to the user and creates no session.');
+	try {
+		$service->login('dave', 'dave-pass', '203.0.113.30', NOW);
+	} catch (SignInRefused $asked) {
+		asCheck($asked->getMessage() === 'Enter token' && $asked->status === 401, 'The prompt is the one the server sent.');
+	}
+	asCheck(refused(fn() => $service->login('dave', 'x', '203.0.113.31', NOW, 'token-123')) === 'invalid_credentials', 'An answer from another client address has nothing to answer.');
+	asCheck(refused(fn() => $service->login('dave', 'x', '203.0.113.30', NOW, 'wrong-token')) === 'invalid_credentials', 'A wrong answer is refused.');
+	refused(fn() => $service->login('dave', 'dave-pass', '203.0.113.30', NOW));
+	$challengeRecord = new RadiusChallenges($signinDir);
+	$oldServer = $servers->find($signinStore->document(), 'Corp RADIUS');
+	$newServer = new AuthServer(['host' => '192.0.2.99'] + $oldServer->values);
+	asCheck($challengeRecord->take('203.0.113.30', 'dave', $newServer, NOW) === null, 'A different server cannot receive a pending challenge.');
+	$daveSession = $service->login('dave', 'ignored', '203.0.113.30', NOW, 'token-123');
+	asCheck($permissionOf($daveSession)->username === 'dave', 'The right answer to the challenge signs the user in.');
+	refused(fn() => $service->login('dave', 'dave-pass', '203.0.113.30', NOW));
+	asCheck(refused(fn() => $service->login('dave', 'ignored', '203.0.113.30', NOW + RadiusChallenges::LIFETIME + 1, 'token-123')) === 'invalid_credentials',
+		'A late answer has expired.');
+	$fakeRadius->challenge = false;
 } finally {
 	asClean($signinDir);
 }

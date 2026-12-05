@@ -42,7 +42,8 @@ export function passwordSignIn({api, credentials, keyInput, open}) {
 		code.required = next !== 'password';
 		code.inputMode = next === 'enrol' ? 'numeric' : 'text';
 		enrolment.replaceChildren(...(next === 'enrol' ? [enrolmentBlock(data)] : []));
-		$('#sign-in-code-hint').textContent = translated(next === 'enrol'
+		// A RADIUS Access-Challenge shows the server's own question.
+		$('#sign-in-code-hint').textContent = data?.prompt ?? translated(next === 'enrol'
 			? 'Your account needs two-factor authentication. Set it up to continue.'
 			: 'Enter the 6-digit code from your authenticator app, or a recovery code.');
 		submit.textContent = translated(next === 'password' ? 'Sign in' : next === 'enrol' ? 'Confirm and sign in' : 'Verify');
@@ -87,6 +88,7 @@ export function passwordSignIn({api, credentials, keyInput, open}) {
 					body: step === 'password' ? {username, password} : {username, password, code: typed}});
 			} catch (error) {
 				if (error?.code === 'second_factor_required') { setStep('code'); return; }
+				if (error?.code === 'radius_challenge') { setStep('code', {prompt: error.message}); return; }
 				code.value = '';
 				if (step === 'password') { pass.value = ''; pass.focus(); }
 				else code.focus();

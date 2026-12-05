@@ -16,6 +16,11 @@ final class BackupFile {
 	private const string OLD_BEGIN = '---- BEGIN config.xml ----';
 	private const string OLD_END = '---- END config.xml ----';
 
+	/** Whether the bytes need a password: a 2.0 settings file or a 1.2 encrypted download. */
+	public static function isEncrypted(string $bytes): bool {
+		return SettingsBundle::isBundle($bytes) || str_starts_with(ltrim($bytes), self::OLD_BEGIN);
+	}
+
 	/** @param ?Closure(list<string>,string,string): ?string $openssl arguments, passphrase, input; null on failure */
 	public static function open(string $bytes, string $passphrase, ?Closure $openssl = null): string {
 		if (strlen($bytes) > self::MAX_BYTES) {

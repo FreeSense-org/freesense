@@ -14,11 +14,20 @@ use FreeSense\System\RestartingObserver;
 
 require dirname(__DIR__) . '/FreeSense/autoload.php';
 $operation = $argv[1] ?? '';
-if ($argc !== 2 || !in_array($operation, ['start','stop','watch','status','record'],true)) {
-	fwrite(STDERR,"Usage: freesense-gateway-monitor start|stop|status|record\n"); exit(64);
+if ($argc !== 2 || !in_array($operation, ['start','stop','watch','status','record','running'],true)) {
+	fwrite(STDERR,"Usage: freesense-gateway-monitor start|stop|status|record|running\n"); exit(64);
 }
 try {
 	LocalAdministrator::requireFreeBsd();
+	if ($operation === 'running') {
+		// The service list: is the owned supervisor alive? Absent state means it never ran.
+		$alive = !PrivateServiceState::absent(GatewayMonitor::DIRECTORY)
+			&& (new RestartingObserver(new PrivateServiceState(GatewayMonitor::DIRECTORY), 'freesense-gateway-observer', __FILE__))->pid() !== null;
+		echo $alive ? "Gateway monitor running.
+" : "Gateway monitor stopped.
+";
+		exit($alive ? 0 : 1);
+	}
 	$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
 	if ($operation === 'status') {
 		echo json_encode($store->withLockedDocument((new GatewayMonitor($store))->status(...)), JSON_THROW_ON_ERROR),"\n";

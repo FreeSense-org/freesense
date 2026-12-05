@@ -16,7 +16,7 @@ final class DeviceCatalog {
 	public static function kinds(): array {
 		$kinds = [];
 		// LAGGs come first (VLANs sit on them), bridges after the devices they can hold.
-		foreach ([new LaggKind(), new VlanKind(), new QinqKind(), new GifKind(), new GreKind(), new VxlanKind(), new BridgeKind()] as $kind) {
+		foreach ([new LaggKind(), new WirelessKind(), new VlanKind(), new QinqKind(), new GifKind(), new GreKind(), new VxlanKind(), new BridgeKind()] as $kind) {
 			$kinds[$kind->key()] = $kind;
 		}
 		return $kinds;

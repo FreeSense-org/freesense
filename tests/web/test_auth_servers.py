@@ -275,7 +275,7 @@ class AuthBrowserTests(AdvancedBrowserCase):
         dialog.get_by_label("Type", exact=True).select_option("radius")
         expect(dialog.get_by_role("heading", name="Add RADIUS server")).to_be_visible()
         self.assertEqual(options_of(dialog.get_by_label("Protocol", exact=True)),
-                         ["PAP", "MD5-CHAP", "MS-CHAPv1 (not supported yet)", "MS-CHAPv2 (not supported yet)"])
+                         ["PAP", "MD5-CHAP", "MS-CHAPv1", "MS-CHAPv2"])
         expect(dialog.get_by_label("Authentication port")).to_have_value("1812")
         dialog.get_by_label("Services offered").select_option("auth")
         expect(dialog.get_by_label("Accounting port")).to_be_hidden()

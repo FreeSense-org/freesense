@@ -14,21 +14,11 @@ export function redact(value, name = '') {
 	return typeof value === 'string' && secretName.test(name) && !keepName.test(name) && value !== '' ? '********' : value;
 }
 
-function downloadCatalog(endpoints) {
-	const paths = {};
-	for (const item of endpoints) {
-		const operations = paths[item.path] ??= {};
-		// A management URL can serve several commands of the same method. Keep each registered command's metadata.
-		const operation = operations[item.method.toLowerCase()] ??= {tags: [item.group], summary: item.summary,
-			responses: {default: {description: 'Management API response'}}, 'x-freesense-operations': []};
-		operation['x-freesense-operations'].push({id: item.id, grant: item.grant, fields: item.fields, query: item.query ?? []});
-	}
-	const spec = {openapi: '3.1.0', info: {title: 'FreeSense Management API', version: 'v1',
-		description: 'Permission-filtered route index. The extension records available metadata for each operation. Request and response schemas are not supplied.'},
-		security: [{bearerAuth: []}], components: {securitySchemes: {bearerAuth: {type: 'http', scheme: 'bearer'}}}, paths};
+async function downloadCatalog(api, signal) {
+	const spec = await api.openApi(signal);
 	const link = el('a');
 	link.download = 'openapi.json';
-	link.href = URL.createObjectURL(new Blob([JSON.stringify(spec, null, 2)], {type: 'application/json'}));
+	link.href = URL.createObjectURL(spec);
 	link.click();
 	setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
@@ -89,7 +79,16 @@ export async function render(ctx) {
 	const state = await api.request('/api/v1/system/rest-api/explorer', {signal});
 	if (signal.aborted) return;
 	const endpoints = state.endpoints;
-	const download = button(message('Download openapi.json'), () => downloadCatalog(endpoints));
+	const download = button(message('Download openapi.json'), async () => {
+		download.disabled = true;
+		try {
+			await downloadCatalog(api, signal);
+		} catch (error) {
+			if (!signal.aborted) root.prepend(banner(error.message, null, 'warn'));
+		} finally {
+			download.disabled = false;
+		}
+	});
 	download.prepend(icon('download'), ' ');
 	pageActions(signal, download);
 	const root = el('div');

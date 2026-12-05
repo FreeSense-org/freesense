@@ -26,10 +26,39 @@ final class DhcpLeaseView {
 		return ['path'=>self::PATH, 'encoding'=>'json', 'interfaces'=>(object)[], 'fields'=>self::FIELDS];
 	}
 
-	public static function snapshot(string $uri, ?Closure $read = null): ManagementResponse {
+	/**
+	 * @param ?Closure(): array<string,string> $neighbours the live ARP cache as address => lower-case MAC; null uses the kernel
+	 *        (only when the lease reader is the real one), so a test of the page never reads the host
+	 */
+	public static function snapshot(string $uri, ?Closure $read = null, ?Closure $neighbours = null): ManagementResponse {
+		$neighbours ??= $read === null ? self::arpCache(...) : null;
+		$page = $read ?? self::privatePage(...);
 		return DiagnosticSnapshot::read($uri, self::FIELDS, static fn(array $input): array => ScalarInput::query($input, self::FIELDS),
-			$read ?? self::privatePage(...),
+			static fn(array $values): array => self::withOnline($page($values), $neighbours),
 			'dhcp_leases_unavailable', 'The private DHCPv4 lease snapshot is unavailable. Refresh after checking the service.');
+	}
+
+	/** The 1.2 online/offline column: a lease is online when the ARP cache holds its address with the hardware address of the lease. */
+	private static function withOnline(array $page, ?Closure $neighbours): array {
+		try {
+			$cache = $neighbours === null || ($page['leases'] ?? []) === [] ? null : $neighbours();
+		} catch (\Throwable) {
+			$cache = null;
+		}
+		foreach ($page['leases'] ?? [] as $index => $lease) {
+			$mac = $lease['mac'] ?? null;
+			$page['leases'][$index]['online'] = $cache === null || $lease['state'] !== 'active' ? null
+				: ($mac !== null && ($cache[$lease['address']] ?? null) === strtolower($mac));
+		}
+		return $page;
+	}
+
+	private static function arpCache(): array {
+		$cache = [];
+		foreach ((new \FreeSense\Network\Diagnostics\NeighborTable('arp'))->entries() as $row) {
+			if ($row['mac'] !== null) $cache[$row['ip']] = $row['mac'];
+		}
+		return $cache;
 	}
 
 	/** Read a single exact address through the existing bounded, generation-checked lease reader. */
@@ -75,7 +104,11 @@ final class DhcpLeaseView {
 			return ['state'=>'stopped', 'leases'=>[], 'next'=>null];
 		}
 		$state = new PrivateServiceState($directory);
-		return $state->exclusive(static fn(): array =>
-			(new ServerService($state))->leases($values['after'] ?? null, $values['limit'] ?? LeasePage::DEFAULT_ROWS, $values['includeReservation'] ?? false));
+		return $state->exclusive(static function () use ($state, $values): array {
+			$service = new ServerService($state);
+			$page = $service->leases($values['after'] ?? null, $values['limit'] ?? LeasePage::DEFAULT_ROWS, $values['includeReservation'] ?? false);
+			// The Pools and High availability panels belong to the first page only.
+			return ($values['after'] ?? null) === null && $page['state'] === 'running' ? $page + $service->summary() : $page;
+		});
 	}
 }

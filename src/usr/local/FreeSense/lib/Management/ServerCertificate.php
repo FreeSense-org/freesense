@@ -5,6 +5,7 @@ namespace FreeSense\Management;
 
 use FreeSense\Network\IpLiteral;
 use FreeSense\System\CommandOutput;
+use FreeSense\System\Certificates\ServerChain;
 use FreeSense\System\PrivateServiceState;
 use RuntimeException;
 
@@ -48,6 +49,52 @@ final readonly class ServerCertificate {
 				throw new RuntimeException('Could not verify the TLS certificate fingerprint.');
 			}
 			return new self($cert, $key, strtolower(str_replace(':', '', $match[1])));
+		});
+	}
+
+	/**
+	 * A certificate of the certificate manager (chain and key) as the WebUI identity. It is written to its own private pair
+	 * directory named after the entry, so choosing another certificate changes the listener configuration and a renewed one
+	 * only replaces the files. Refused when the key does not belong to the certificate or the certificate has expired.
+	 */
+	public static function managed(string $directory, string $refid, string $chain, string $key): self {
+		if (preg_match('/\A[a-f0-9]{13}\z/', $refid) !== 1) {
+			throw new \InvalidArgumentException('A certificate reference is required.');
+		}
+		$problem = ServerChain::leafProblem($chain, time());
+		if ($problem !== null) throw new RuntimeException($problem);
+		$state = new PrivateServiceState($directory);
+		return $state->exclusive(static function () use ($directory, $refid, $chain, $key): self {
+			$pair = $directory . '/managed-' . $refid;
+			if (!is_dir($pair) && !@mkdir($pair, 0700) && !is_dir($pair)) {
+				throw new RuntimeException('Could not create the private TLS identity.');
+			}
+			if (is_link($pair) || realpath($pair) !== $pair || fileowner($pair) !== 0 || (fileperms($pair) & 0777) !== 0700) {
+				throw new RuntimeException('The private TLS identity is unavailable.');
+			}
+			foreach (['cert.pem' => $chain, 'key.pem' => $key] as $name => $contents) {
+				$path = "$pair/$name";
+				if (!is_file($path) || is_link($path) || file_get_contents($path) !== $contents) {
+					\FreeSense\Config\PrivateFile::replace($path, rtrim($contents) . "\n");
+				}
+			}
+			$cert = "$pair/cert.pem";
+			$private = "$pair/key.pem";
+			foreach ([$cert, $private] as $file) {
+				$stat = lstat($file);
+				if (!$stat || $stat['mode'] !== 0100600 || $stat['uid'] !== 0 || $stat['nlink'] !== 1) {
+					throw new RuntimeException('TLS material requires private root-owned files.');
+				}
+			}
+			if (!hash_equals(self::openssl(['x509', '-in', $cert, '-pubkey', '-noout']), self::openssl(['pkey', '-in', $private, '-pubout', '-passin', 'pass:']))) {
+				throw new RuntimeException('The TLS key differs from its certificate.');
+			}
+			self::openssl(['x509', '-in', $cert, '-checkend', '0', '-noout']);
+			$output = self::openssl(['x509', '-in', $cert, '-sha256', '-fingerprint', '-noout']);
+			if (!preg_match('/^sha256 Fingerprint=((?:[a-f0-9]{2}:){31}[a-f0-9]{2})$/iD', trim($output), $match)) {
+				throw new RuntimeException('Could not verify the TLS certificate fingerprint.');
+			}
+			return new self($cert, $private, strtolower(str_replace(':', '', $match[1])));
 		});
 	}
 

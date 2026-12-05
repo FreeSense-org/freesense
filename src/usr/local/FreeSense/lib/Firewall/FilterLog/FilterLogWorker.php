@@ -15,9 +15,11 @@ final class FilterLogWorker {
 	private int $last = 0;
 	private array $counts = FilterLogHeartbeat::ZERO;
 
-	public function __construct(private readonly Closure $emit) {}
+	/** @param bool $ignoreIpOptions the pinned `nologipoptions`: packets blocked for IP options (reason 8, `filterlog -r 8` in 1.2) are not logged */
+	public function __construct(private readonly Closure $emit, private readonly bool $ignoreIpOptions = false) {}
 
 	public function consume(string $frame, int $size, int $now): void {
+		if ($this->ignoreIpOptions && strlen($frame) > 3 && ord($frame[3]) === 8) return;
 		if ($this->last !== 0) {
 			$this->tokens = min(self::BURST, $this->tokens + max(0, $now - $this->last) * self::RATE / 1000000000);
 		}

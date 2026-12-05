@@ -14,7 +14,7 @@ use RuntimeException;
 final class GuidedInstaller {
 	public const string CONFIRM = 'INSTALL';
 	/** step method => heading, shown as "N of M  /  heading" like the 1.2 guided installer */
-	private const array STEPS = ['disks' => 'Choose storage', 'filesystem' => 'File system', 'swap' => 'Swap', 'identity' => 'Name and time zone',
+	private const array STEPS = ['disks' => 'Choose storage', 'filesystem' => 'File system', 'swap' => 'Swap', 'options' => 'Storage options', 'identity' => 'Name and time zone',
 		'wan' => 'WAN connection', 'lan' => 'LAN network', 'webui' => 'Web interface', 'console' => 'Console', 'password' => 'Administrator password',
 		'confirm' => 'Review installation'];
 
@@ -65,7 +65,27 @@ final class GuidedInstaller {
 	/** @return array<string, mixed> */
 	public function configuration(): array {
 		$storage = ['disks' => $this->a['disks'], 'firmware' => 'auto', 'filesystem' => $this->a['filesystem'], 'layout' => $this->a['layout'],
-			'swap' => $this->a['swap'], 'pool' => 'FreeSense'];
+			'swap' => $this->a['swap'], 'pool' => $this->a['pool'] ?? 'FreeSense'];
+		if (($this->a['scheme'] ?? 'auto') !== 'auto') {
+			$storage['firmware'] = $this->a['scheme'];
+		}
+		if (($this->a['esp'] ?? StorageRequest::DEFAULT_ESP_MEBIBYTES) !== StorageRequest::DEFAULT_ESP_MEBIBYTES) {
+			$storage['esp'] = $this->a['esp'];
+		}
+		foreach (['encrypt_swap', 'mirror_swap'] as $flag) {
+			if ($this->a[$flag] ?? false) {
+				$storage[$flag] = true;
+			}
+		}
+		if ($this->a['force_4k'] ?? true) {
+			// The default; written only when turned off so the file stays short.
+		} else {
+			$storage['force_4k'] = false;
+		}
+		if ($this->a['encrypt'] ?? false) {
+			$storage['encrypt'] = true;
+			$storage['passphrase'] = $this->a['passphrase'];
+		}
 		if ($this->restoreXml !== null) {
 			return ['storage' => $storage, 'restore_configuration' => $this->restoreXml, 'repository' => $this->repository, 'console' => $this->a['console']];
 		}
@@ -108,11 +128,16 @@ final class GuidedInstaller {
 		$options = ['zfs-stripe' => 'ZFS, no redundancy, with boot environments' . ($count > 1 ? ' (disks are striped)' : '')];
 		if ($count === 1) {
 			$options['ufs'] = 'UFS, one disk, simple and light';
+		} else {
+			$options['ufs-mirror'] = 'UFS mirror (gmirror), every disk holds a full copy';
 		}
-		foreach (['mirror' => 2, 'raidz1' => 3, 'raidz2' => 4, 'raidz3' => 5] as $layout => $minimum) {
-			if ($count >= $minimum) {
-				$options["zfs-$layout"] = "ZFS $layout" . ($layout === 'mirror' ? ', every disk holds a full copy'
-					: ', survives ' . substr($layout, -1) . ' failed disk' . (substr($layout, -1) === '1' ? '' : 's'));
+		foreach (['mirror' => 2, 'raid10' => 4, 'raidz1' => 3, 'raidz2' => 4, 'raidz3' => 5] as $layout => $minimum) {
+			if ($count >= $minimum && ($layout !== 'raid10' || $count % 2 === 0)) {
+				$options["zfs-$layout"] = "ZFS $layout" . match ($layout) {
+					'mirror' => ', every disk holds a full copy',
+					'raid10' => ', striped mirrors of two disks each',
+					default => ', survives ' . substr($layout, -1) . ' failed disk' . (substr($layout, -1) === '1' ? '' : 's'),
+				};
 			}
 		}
 		$default = $count >= 2 ? ($count >= 3 ? 'zfs-raidz1' : 'zfs-mirror') : 'zfs-stripe';
@@ -120,7 +145,7 @@ final class GuidedInstaller {
 		if ($choice === null) {
 			return 'back';
 		}
-		$this->a['filesystem'] = $choice === 'ufs' ? 'ufs' : 'zfs';
+		$this->a['filesystem'] = str_starts_with($choice, 'ufs') ? 'ufs' : 'zfs';
 		$this->a['layout'] = $choice === 'ufs' ? 'stripe' : substr($choice, 4);
 		return 'next';
 	}
@@ -135,6 +160,8 @@ final class GuidedInstaller {
 				$this->t->say('Enter a whole number.');
 				continue;
 			}
+			// Swap protection is asked again in the storage options, so a changed size starts from none.
+			unset($this->a['encrypt_swap'], $this->a['mirror_swap']);
 			try {
 				$this->storageRequest((int)$answer);
 			} catch (InvalidArgumentException $error) {
@@ -143,6 +170,107 @@ final class GuidedInstaller {
 			}
 			$this->a['swap'] = (int)$answer;
 			return 'next';
+		}
+	}
+
+	/** Defaults are the safe ordinary install; the custom path offers every option the 1.2 installer had. */
+	private function options(): string {
+		$this->a += ['encrypt' => false, 'passphrase' => null, 'encrypt_swap' => false, 'mirror_swap' => false, 'force_4k' => true, 'scheme' => 'auto',
+			'pool' => 'FreeSense', 'esp' => StorageRequest::DEFAULT_ESP_MEBIBYTES];
+		$mode = $this->t->choose('Storage options', ['defaults' => 'Defaults: no disk encryption, 4 KiB sectors, boot as this machine did',
+			'custom' => 'Choose disk encryption, swap protection, pool name and boot scheme'], 'defaults');
+		if ($mode === null) {
+			return 'back';
+		}
+		$zfs = $this->a['filesystem'] === 'zfs';
+		$many = count($this->a['disks']) > 1;
+		$swap = $this->a['swap'] > 0;
+		$chosen = ['encrypt' => false, 'passphrase' => null, 'encrypt_swap' => false, 'mirror_swap' => false, 'force_4k' => true, 'scheme' => 'auto',
+			'pool' => 'FreeSense', 'esp' => StorageRequest::DEFAULT_ESP_MEBIBYTES];
+		if ($mode === 'custom') {
+			if ($zfs) {
+				$encrypt = $this->t->choose('Disk encryption', ['no' => 'None', 'yes' => 'GELI (AES-XTS 256): the passphrase is asked at every boot'], 'no');
+				if ($encrypt === null) {
+					return 'back';
+				}
+				if ($encrypt === 'yes') {
+					$chosen['encrypt'] = true;
+					$chosen['passphrase'] = $this->passphrase();
+					if ($chosen['passphrase'] === null) {
+						return 'back';
+					}
+				}
+			}
+			if ($swap) {
+				$protect = $this->t->choose('Swap protection', ['no' => 'Plain swap', 'yes' => 'Encrypt swap with a new random key at every boot (no crash dumps)'],
+					$chosen['encrypt'] ? 'yes' : 'no');
+				if ($protect === null) {
+					return 'back';
+				}
+				$chosen['encrypt_swap'] = $protect === 'yes';
+				if ($many) {
+					$mirror = $this->t->choose('Swap on several disks', ['no' => 'Swap on the first disk only', 'yes' => 'Swap on every disk, mirrored (gmirror)'], 'no');
+					if ($mirror === null) {
+						return 'back';
+					}
+					$chosen['mirror_swap'] = $mirror === 'yes';
+				}
+			}
+			$scheme = $this->t->choose('Boot scheme', ['auto' => 'As this machine booted (' . strtoupper($this->probe->firmware()) . ')',
+				'both' => 'UEFI and BIOS (the disks boot in either kind of machine)', 'uefi' => 'UEFI only', 'bios' => 'BIOS only'], 'auto');
+			if ($scheme === null) {
+				return 'back';
+			}
+			$chosen['scheme'] = $scheme;
+			if ($zfs) {
+				$pool = $this->t->ask('ZFS pool name', 'FreeSense');
+				$fourK = $pool === null ? null : $this->t->choose('ZFS sector size', ['yes' => '4 KiB sectors (ashift=12, fits modern disks)', 'no' => 'Let ZFS detect the sector size'], 'yes');
+				if ($pool === null || $fourK === null) {
+					return 'back';
+				}
+				$chosen['pool'] = $pool;
+				$chosen['force_4k'] = $fourK === 'yes';
+			}
+			if ($scheme !== 'bios' && ($scheme !== 'auto' || $this->probe->firmware() === 'uefi')) {
+				$esp = $this->t->ask('EFI partition size in MiB', (string)StorageRequest::DEFAULT_ESP_MEBIBYTES);
+				if ($esp === null) {
+					return 'back';
+				}
+				$chosen['esp'] = ctype_digit($esp) ? (int)$esp : -1;
+			}
+		}
+		$before = $this->a;
+		$this->a = $chosen + $this->a;
+		try {
+			$this->storageRequest($this->a['swap']);
+		} catch (InvalidArgumentException $error) {
+			$this->a = $before;
+			$this->t->say($error->getMessage());
+			return $this->options();
+		}
+		return 'next';
+	}
+
+	private function passphrase(): ?string {
+		while (true) {
+			$one = $this->t->askHidden('Disk passphrase (' . StorageRequest::MINIMUM_PASSPHRASE_BYTES . ' to ' . StorageRequest::MAXIMUM_PASSPHRASE_BYTES
+				. ' printable ASCII characters). Without it the data cannot be recovered');
+			if ($one === null) {
+				return null;
+			}
+			if (strlen($one) < StorageRequest::MINIMUM_PASSPHRASE_BYTES || strlen($one) > StorageRequest::MAXIMUM_PASSPHRASE_BYTES || preg_match('/\A[\x20-\x7e]+\z/D', $one) !== 1) {
+				$this->t->say('The passphrase must be ' . StorageRequest::MINIMUM_PASSPHRASE_BYTES . ' to ' . StorageRequest::MAXIMUM_PASSPHRASE_BYTES . ' printable ASCII characters.');
+				continue;
+			}
+			$two = $this->t->askHidden('Type it again');
+			if ($two === null) {
+				continue;
+			}
+			if (!hash_equals($one, $two)) {
+				$this->t->say('The two passphrases differ.');
+				continue;
+			}
+			return $one;
 		}
 	}
 
@@ -324,8 +452,11 @@ final class GuidedInstaller {
 		$s = $this->restoreXml === null ? $this->settings() : null;
 		$this->t->say("\nSummary");
 		$this->t->say('  Disks       ' . implode(', ', $this->a['disks']));
-		$this->t->say('  File system ' . ($this->a['filesystem'] === 'ufs' ? 'UFS' : 'ZFS ' . $this->a['layout']) . ', swap '
-			. ($this->a['swap'] === 0 ? 'none' : $this->a['swap'] . ' MiB'));
+		$this->t->say('  File system ' . ($this->a['filesystem'] === 'ufs' ? 'UFS' . ($this->a['layout'] === 'mirror' ? ' mirror' : '') : 'ZFS ' . $this->a['layout'])
+			. ', swap ' . ($this->a['swap'] === 0 ? 'none' : $this->a['swap'] . ' MiB' . ($this->a['encrypt_swap'] ?? false ? ', encrypted' : '')
+			. ($this->a['mirror_swap'] ?? false ? ', mirrored' : '')));
+		$this->t->say('  Protection  ' . ($this->a['encrypt'] ?? false ? 'GELI encryption, the passphrase is asked at every boot' : 'no disk encryption')
+			. ', boot scheme ' . ($this->a['scheme'] ?? 'auto'));
 		if ($s === null) {
 			$this->t->say('  Settings    restored from the saved configuration of ' . InstallConfiguration::restoredName($this->restoreXml));
 			$this->t->say('  Console     ' . $this->a['console']);
@@ -392,6 +523,9 @@ final class GuidedInstaller {
 		foreach ($this->a['disks'] as $name) {
 			$sizes[$name] = $disks[$name]['bytes'] ?? throw new RuntimeException("Disk $name disappeared.");
 		}
-		return new StorageRequest($sizes, $this->probe->firmware(), $this->a['filesystem'], $this->a['layout'], $swap, 'FreeSense');
+		$scheme = $this->a['scheme'] ?? 'auto';
+		return new StorageRequest($sizes, $scheme === 'auto' ? $this->probe->firmware() : $scheme, $this->a['filesystem'], $this->a['layout'], $swap,
+			$this->a['pool'] ?? 'FreeSense', $this->a['encrypt'] ?? false, $this->a['passphrase'] ?? null, $this->a['encrypt_swap'] ?? false,
+			$this->a['mirror_swap'] ?? false, $this->a['force_4k'] ?? true, $this->a['esp'] ?? StorageRequest::DEFAULT_ESP_MEBIBYTES);
 	}
 }

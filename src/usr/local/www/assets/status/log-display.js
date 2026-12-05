@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
-import {style, el} from '../shared/ui.js';
+import {style, el, errorOutput} from '../shared/ui.js';
 import {settingsForm} from '../shared/settings-form.js';
+import {registerForm} from '../shared/commands.js';
 import {message as translated, formatNumber} from '../shared/language.js';
 
 export async function logDisplayPage(content, api, signal, permissions, saved) {
@@ -41,6 +42,34 @@ export async function logDisplayPage(content, api, signal, permissions, saved) {
 		list.append(el('dt',translated('Default block')),el('dd',logging.logdefaultblock ? 'Logged' : 'Silent'),
 			el('dt',translated('Default passes')),el('dd',logging.logdefaultpass ? 'Logged' : 'Silent'));
 		content.append(list);
+	}
+	const policyForm = registry.operations.saveLogPolicy;
+	if (policyForm) {
+		const policy = await api.request('/api/v1/logs/settings/policy',{signal});
+		if (signal.aborted) return;
+		settingsForm(content,{operation:'saveLogPolicy',descriptor:policyForm,values:policy,title:'Log policy',
+			submit:'Save log policy',api,signal,saved:() => saved('Log policy saved.'),sections:[
+				{title:'Messages',fields:['default_log_level','format'],
+					help:'Messages below the default level are not written. Per-log settings keep their own display and rotation choices.'},
+				{title:'Packets and events',fields:['logbogons','logprivatenets','loglinklocal4','logipoptions','lognginx','logconfigchanges'],
+					help:'Firewall rule logging for bogon, private and link-local blocks applies at the next firewall activation. IP option logging applies when the firewall log collector restarts.'},
+				{title:'Storage',fields:['disablelocallogging'],help:'This disables local files managed here. Base system logs and services with their own logging rules continue to write.'},
+			]});
+	}
+	const resetForm = registry.operations.resetLogFiles;
+	if (resetForm) {
+		const form = el('form');
+		const submit = el('button',translated('Reset log files'));
+		submit.type = 'submit';
+		style(submit,'button.danger');
+		form.append(submit,errorOutput());
+		content.append(el('h2',translated('Reset log files')),el('p',translated('Removes every entry of the system logs and the firewall log, with their rotated files. This cannot be undone.')),form);
+		registerForm(form,{descriptor:resetForm,signal,
+			confirmation:() => translated('Reset all log files? Every log entry and rotated log file is removed. This cannot be undone.'),
+			async execute(body) {
+				await api.request(resetForm.path,{method:resetForm.method,command:'resetLogFiles',body,signal});
+				if (!signal.aborted) saved('The log files have been reset.');
+			}});
 	}
 	const disclosure = el('details');
 	disclosure.append(el('summary',translated('Storage and rotation')));

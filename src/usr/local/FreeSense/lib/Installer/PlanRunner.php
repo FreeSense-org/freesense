@@ -11,11 +11,12 @@ use RuntimeException;
 final class PlanRunner {
 	/** @var list<string> */
 	private array $log = [];
-	/** @var Closure(list<string>): array{0: int, 1: string} */
+	/** @var Closure(list<string>, ?string): array{0: int, 1: string} */
 	private Closure $execute;
 
 	/**
-	 * @param ?Closure(list<string>): array{0: int, 1: string} $execute returns the exit code and the combined output of one command
+	 * @param ?Closure(list<string>, ?string): array{0: int, 1: string} $execute returns the exit code and the combined output of one command;
+	 *        the second argument is the text for its standard input, if the step has any
 	 * @param ?Closure(string): void $report receives each step label before it runs
 	 */
 	public function __construct(?Closure $execute = null, private ?Closure $report = null) {
@@ -28,8 +29,8 @@ final class PlanRunner {
 			if ($this->report !== null) {
 				($this->report)($step->label);
 			}
-			[$code, $output] = ($this->execute)($step->argv);
-			$this->log[] = '$ ' . $step->line() . ($output === '' ? '' : "\n" . rtrim($output)) . ($code === 0 ? '' : "\n[exit $code]");
+			[$code, $output] = ($this->execute)($step->argv, $step->input);
+			$this->log[] = '$ ' . $step->line() . ($step->input !== null || $output === '' ? '' : "\n" . rtrim($output)) . ($code === 0 ? '' : "\n[exit $code]");
 			if ($code !== 0 && !$step->optional) {
 				throw new RuntimeException("The step \"{$step->label}\" failed with exit code $code.");
 			}
@@ -41,10 +42,16 @@ final class PlanRunner {
 	}
 
 	/** @return array{0: int, 1: string} */
-	private static function system(array $argv): array {
-		$process = proc_open($argv, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes);
+	private static function system(array $argv, #[\SensitiveParameter] ?string $input = null): array {
+		$stdin = $input === null ? ['file', '/dev/null', 'r'] : ['pipe', 'r'];
+		$process = proc_open($argv, [0 => $stdin, 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes);
 		if ($process === false) {
 			return [127, 'cannot start ' . $argv[0]];
+		}
+		if ($input !== null) {
+			// A passphrase is short, so the pipe takes it in one write; closing it ends the input.
+			fwrite($pipes[0], $input);
+			fclose($pipes[0]);
 		}
 		$output = (string)stream_get_contents($pipes[1]);
 		fclose($pipes[1]);

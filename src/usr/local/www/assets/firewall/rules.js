@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 import {addButton, style, badge, button, choices, countLabel, el, emptyState, errorOutput, formActions, formCancel, hint, iconButton, labeled, modal,
-	panel, rowActions, tableWrap, toolbar, toolbarFill} from '../shared/ui.js';
+	note, panel, rowActions, tableWrap, toolbar, toolbarFill} from '../shared/ui.js';
 import {message} from '../shared/language.js';
 import {disjointBroadcastLinks, protocolHasPorts, registerForm} from '../shared/commands.js';
 import {icon} from '../shared/icons.js';
@@ -110,6 +110,17 @@ function ruleEditor(raw, spec, index) {
 	aliases.id = 'rule-address-aliases';
 	for (const vip of spec.virtualIps ?? []) aliases.append(new Option([vip.role.toUpperCase(), vip.description].filter(Boolean).join(' · '), vip.address));
 	for (const name of spec.aliasNames ?? []) aliases.append(new Option('@' + name, '@' + name));
+	// The interface selectors of 1.2: the firewall itself, the network or the address of an interface, interface group networks and the client pools.
+	aliases.append(new Option(message('This firewall'), 'self'));
+	for (const role of spec.ingressRoles ?? []) {
+		if (/^(wan|lan|opt[1-9][0-9]*)$/.test(role)) {
+			aliases.append(new Option(role.toUpperCase() + ' ' + message('subnets'), 'network:' + role), new Option(role.toUpperCase() + ' ' + message('address'), 'address:' + role));
+		} else if (role === 'pppoe' || role === 'l2tp') {
+			aliases.append(new Option(role === 'pppoe' ? message('PPPoE clients') : message('L2TP clients'), 'clients:' + role));
+		} else if (Object.hasOwn(spec.groupNames ?? {}, role)) {
+			aliases.append(new Option(spec.groupNames[role] + ' ' + message('subnets'), 'network:' + role));
+		}
+	}
 	const row = el('div');
 	row.className = 'rule-editor';
 	row.setAttribute('role', 'group');
@@ -133,7 +144,7 @@ function ruleEditor(raw, spec, index) {
 		if (def.type === 'enum') {
 			control = choices(def, raw[name] ?? ({protocol: 'any', family: 'inet', traffic: 'transit', direction: 'any'}[name] ?? ''));
 			if (name === 'family') {
-				for (const option of control.options) option.textContent = option.value === 'inet6' ? 'IPv6' : 'IPv4';
+				for (const option of control.options) option.textContent = {inet6: 'IPv6', inet46: message('IPv4+IPv6')}[option.value] ?? 'IPv4';
 			}
 			if (name === 'traffic') {
 				const labels = {floating: 'Floating rule', transit: 'Forward through the firewall', 'local-in': 'Receive on the firewall', 'local-out': 'Send from the firewall',
@@ -282,7 +293,7 @@ function ruleEditor(raw, spec, index) {
 			}
 			const needsGateway = transit && inputs.enabled.checked && inputs.action.value === 'pass'
 				&& spec.ingressRoles?.includes(inputs.interface.value)
-				&& !spec.ingressPassRoles?.[inputs.family.value]?.includes(inputs.interface.value);
+				&& (inputs.family.value === 'inet46' ? ['inet', 'inet6'] : [inputs.family.value]).some(family => !spec.ingressPassRoles?.[family]?.includes(inputs.interface.value));
 			const dhcp = transit && inputs.action.value === 'pass' && inputs.family.value === 'inet'
 				&& spec.dynamicReturnRoles?.includes(inputs.interface.value);
 			const groupPass = transit && inputs.action.value === 'pass' && inputs.interface.value.startsWith('group:');
@@ -454,6 +465,31 @@ function ruleEditor(raw, spec, index) {
 		for (const input of [inputs.family, inputs.action, inputs.traffic, inputs.direction, nat64]) input?.addEventListener('change', refresh);
 		queueMicrotask(refresh);
 	}
+	// IPv4+IPv6 as one rule (the server refuses what cannot hold in both families, with the reason): warn while the rule is edited.
+	const dualNote = note('', 'warn');
+	dualNote.hidden = true;
+	inputs.family.parentElement.after(dualNote);
+	const selectorInBothFamilies = value => value === '' || value === 'any' || value.startsWith('@') || /^(?:network|address):[A-Za-z0-9_.-]+$/.test(value);
+	const dualChanged = () => {
+		const problems = [];
+		if (inputs.family.value === 'inet46') {
+			const traffic = inputs.traffic?.value ?? 'transit';
+			if (traffic !== 'transit' && traffic !== 'floating') problems.push(message('An IPv4+IPv6 rule cannot be a receive, send or broadcast rule of the firewall itself.'));
+			if (gateway && !gateway.disabled && gateway.value) problems.push(message('An IPv4+IPv6 rule cannot use a gateway or gateway group: the gateway belongs to one address family.'));
+			if (nat64?.checked) problems.push(message('An IPv4+IPv6 rule cannot use NAT64.'));
+			if (traffic === 'transit' || traffic === 'floating') {
+				const literal = ['source', 'destination'].some(side => !inputs[side].parentElement.hidden && !selectorInBothFamilies(inputs[side].value.trim()));
+				if (literal) problems.push(message('An IPv4+IPv6 rule cannot match a literal address or network: use any, an @alias or an interface selector.'));
+			}
+		}
+		dualNote.hidden = problems.length === 0;
+		dualNote.textContent = problems.join(' ');
+	};
+	for (const input of [inputs.family, inputs.traffic, inputs.source, inputs.destination, gateway, nat64]) {
+		input?.addEventListener('change', dualChanged);
+		input?.addEventListener('input', dualChanged);
+	}
+	queueMicrotask(dualChanged);
 	// An option that does not apply to the action or protocol is hidden and not saved.
 	const optionsChanged = () => {
 		const direction = inputs.traffic?.value ?? 'transit';
@@ -583,7 +619,7 @@ function port(rule, side) {
 }
 
 function protocolText(rule) {
-	const family = rule.family === 'inet6' ? 'IPv6' : 'IPv4';
+	const family = {inet6: 'IPv6', inet46: 'IPv4+IPv6'}[rule.family] ?? 'IPv4';
 	const protocol = rule.protocol && rule.protocol !== 'any' ? rule.protocol.toUpperCase() : '*';
 	return family + ' ' + protocol + (rule.protocol === 'icmp' && rule.icmp_types?.length ? ' (' + rule.icmp_types.join(', ') + ')' : '');
 }

@@ -61,10 +61,12 @@ wire(DefaultGatewayRoute::targets($doc,$confirmed,[$group=>['members'=>[],'paths
 // 2. Guards: a selected group cannot be removed or change family; a DHCP owner refuses a selection; foreign names are refused.
 wireRefused(fn() => GatewayGroups::remove($doc,$groupRevision(),$group),'id');
 wireRefused(fn() => GatewayGroups::save($doc,$groupRevision(),$group,['name'=>'Failover','members'=>[['gateway'=>'wan6','tier'=>1]]]),'members');
-$dhcp = ConfigurationDocument::parse(str_replace('<ipaddr>198.51.100.1</ipaddr><subnet>24</subnet><upstream4>198.51.100.254</upstream4>','<upstream4>dhcp</upstream4>',$xml));
+$dhcp = ConfigurationDocument::parse(str_replace('<ipaddr>198.51.100.1</ipaddr><subnet>24</subnet><upstream4>198.51.100.254</upstream4>','<ipaddr>dhcp</ipaddr><upstream4>dhcp</upstream4>',$xml));
 StaticRouting::saveGateway($dhcp,StaticRouting::draft($dhcp)['revision'],null,['name'=>'OPT_GW','role'=>'opt1','address'=>'203.0.113.254','enabled'=>true]);
-wire(DefaultGatewaySelection::dhcpOwnsIpv4($dhcp) && !DefaultGatewaySelection::dhcpOwnsIpv4($doc),'DHCP ownership detection.');
-wireRefused(fn() => StaticRouting::saveDefaults($dhcp,StaticRouting::draft($dhcp)['revision'],['defaultgw4'=>'OPT_GW']),'defaultgw4');
+// A DHCP WAN accepts a selected gateway; every DHCP client then takes its address only (dual DHCP WAN failover).
+StaticRouting::saveDefaults($dhcp,StaticRouting::draft($dhcp)['revision'],['defaultgw4'=>'OPT_GW']);
+wire(DefaultGatewaySelection::owned($dhcp,4) === 'OPT_GW','A DHCP WAN keeps a selected default gateway.');
+StaticRouting::saveDefaults($dhcp,StaticRouting::draft($dhcp)['revision'],['defaultgw4'=>'']);
 wire(DefaultGatewaySelection::owned($doc,4) === 'Failover' && DefaultGatewaySelection::owned($doc,6) === null,'Owned selection.');
 wireThrows(fn() => DefaultGatewaySelection::owned(ConfigurationDocument::parse(
 	str_replace('</freesense>','<gateways><defaultgw4>WAN_DHCP</defaultgw4></gateways></freesense>',$xml)),4));
@@ -74,7 +76,7 @@ wire(WanAddress::validatedSettings($doc)[3] === '198.51.100.254','A static WAN w
 wireThrows(fn() => WanAddress::validatedSettings(ConfigurationDocument::parse(
 	str_replace('</freesense>','<gateways><defaultgw4>WAN_DHCP</defaultgw4></gateways></freesense>',$xml))));
 $dhcpSelected = ConfigurationDocument::parse(str_replace('</freesense>','<gateways><defaultgw4>OPT_GW</defaultgw4></gateways></freesense>',$dhcp->saveXML()));
-wireThrows(fn() => WanAddress::validatedSettings($dhcpSelected));
+wire(WanAddress::validatedSettings($dhcpSelected)[3] === 'dhcp','A DHCP WAN with a selected default gateway is valid.');
 $facts = new FakeNetworkFacts();
 $connected = [['destination'=>'198.51.100.0','prefix'=>24,'gateway'=>'link#2','flags'=>['U'],'interface'=>'em1'],
 	['destination'=>'203.0.113.0','prefix'=>24,'gateway'=>'link#3','flags'=>['U'],'interface'=>'em2'],
@@ -140,6 +142,9 @@ try {
 	wire($route->reconcile($doc,time())[4] === 'failed' && $default['interface'] === 'em1','A refused change is reported, never assumed.');
 	$exit = 0;
 	wire($route->reconcile($doc,time())[4] === 'changed' && $default['interface'] === 'em2','The next reconcile retries.');
+	$calls = [];
+	wire($route->reconcile($dhcp,time())[4] === 'unavailable' && is_file($ownedFile) && $calls === [],
+		'Automatic waits for the DHCP WAN lease before handing back an owned route.');
 	StaticRouting::saveDefaults($doc,$revision(),['defaultgw4'=>'']);
 	$calls = [];
 	wire($route->reconcile($doc,time())[4] === 'restored' && $calls === [

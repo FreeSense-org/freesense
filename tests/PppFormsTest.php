@@ -75,6 +75,13 @@ try {
 	formCheck($read(PppForm::PATH)['body']['data']['rows'] === [], 'Remove deletes the unassigned link.');
 	formCheck($read(PppForm::PATH . '/edit/7')['status'] === 404, 'An unknown PPP is 404.');
 
+	// Connect and Disconnect of one interface (Status > Interfaces): only an interface that uses PPP, behind the manage grant.
+	formRefused(fn() => PppForm::ConnectLink->execute($store, ['role' => 'lan'], $deny), 403);
+	formRefused(fn() => PppForm::ConnectLink->execute($store, ['role' => 'lan'], $allow), 422, 'role');
+	formRefused(fn() => PppForm::DisconnectLink->execute($store, ['role' => 'opt1'], $allow), 422, 'role');
+	formCheck(PppForm::ConnectLink->path() === '/api/v1/interfaces/ppps/connect' && PppForm::DisconnectLink->path() === '/api/v1/interfaces/ppps/disconnect'
+		&& PppForm::DisconnectLink->permission() === PppForm::Apply->permission(), 'The per-interface PPP commands share the apply grant.');
+
 	// PPPoE server and L2TP through their forms.
 	$servers = PppoeServerForm::listing($store->document())->packet()['body']['data'];
 	formCheck(array_keys($servers['interfaces']) === ['wan', 'lan', 'opt1'], 'Server interface choices.');

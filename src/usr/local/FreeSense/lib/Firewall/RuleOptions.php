@@ -207,7 +207,7 @@ final readonly class RuleOptions {
 		}
 		if (isset($values['state_timeout'])) {
 			// The timeout PF applies to an established connection of this protocol (1.2).
-			$timeout = match ($protocol) { 'tcp' => ['tcp.established'], 'udp' => ['udp.multiple'],
+			$timeout = match ($protocol) { 'tcp', 'sctp' => ['tcp.established'], 'udp' => ['udp.multiple'],
 				'any' => ['tcp.established', 'udp.multiple', 'other.multiple'], default => ['other.multiple'] };
 			foreach ($timeout as $word) {
 				$options[] = "$word {$values['state_timeout']}";

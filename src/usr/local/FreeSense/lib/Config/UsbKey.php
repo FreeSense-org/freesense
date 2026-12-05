@@ -188,6 +188,9 @@ final class UsbKey {
 		if (preg_match('#\A(?:' . preg_quote(self::FOLDER, '#') . '/)?[A-Za-z0-9][A-Za-z0-9._ -]{0,100}\.(?:fsc|xml)\z#D', $path) !== 1) {
 			throw new InvalidArgumentException('Invalid settings file name.');
 		}
+		if (str_contains($path, '/') && is_link($directory . '/' . self::FOLDER)) {
+			throw new InvalidArgumentException('Invalid settings file name.');
+		}
 		return $directory . '/' . $path;
 	}
 

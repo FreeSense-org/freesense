@@ -81,8 +81,6 @@ final class CaptivePortalConverter implements SectionConverter {
 				if ($server === 'Local Database') continue;
 				if (!isset($servers[$server])) {
 					$context->warn("Captive Portal zone \"$name\": authentication server \"$server\" does not exist; those sign-ins are refused.");
-				} elseif (str_starts_with(ImportContext::text($servers[$server], 'radius_protocol'), 'MSCHAP')) {
-					$context->warn("Captive Portal zone \"$name\": server \"$server\" uses MS-CHAP, which 2.0 cannot send yet; choose PAP or MD5-CHAP.");
 				}
 			}
 		}

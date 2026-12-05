@@ -64,6 +64,8 @@ final readonly class CoreRoutes implements FeatureRoutes {
 			'/assets/shared/live-chart.js' => ManagementRoute::LiveChartScript,
 			'/assets/shared/apply-changes.js' => ManagementRoute::ApplyChangesScript,
 			'/assets/shared/record-list.js' => ManagementRoute::RecordListScript,
+			'/assets/shared/service-actions.js' => ManagementRoute::ServiceActionsScript,
+			'/assets/shared/services-widget.js' => ManagementRoute::ServicesWidgetScript,
 			'/assets/shared/live-chart.css' => ManagementRoute::LiveChartStyles,
 			'/assets/third-party/uplot/uPlot.esm.js' => ManagementRoute::UplotScript,
 			'/assets/third-party/uplot/uPlot.min.css' => ManagementRoute::UplotStyles,
@@ -71,6 +73,7 @@ final readonly class CoreRoutes implements FeatureRoutes {
 			'/assets/shared/language.js' => ManagementRoute::LanguageScript,
 			'/api/v1/session' => ManagementRoute::Identity,
 			'/api/v1/forms' => ManagementRoute::Forms,
+			\FreeSense\System\RestApi\OpenApiDocument::PATH => ManagementRoute::OpenApi,
 			ManagementRoute::LIVE_TICKET_PATH => ManagementRoute::LiveTicket,
 		];
 	}
@@ -129,6 +132,8 @@ final readonly class CoreRoutes implements FeatureRoutes {
 			[ManagementRoute::LiveChartScript, 'www/assets/shared/live-chart.js', 'text/javascript'],
 			[ManagementRoute::ApplyChangesScript, 'www/assets/shared/apply-changes.js', 'text/javascript'],
 			[ManagementRoute::RecordListScript, 'www/assets/shared/record-list.js', 'text/javascript'],
+			[ManagementRoute::ServiceActionsScript, 'www/assets/shared/service-actions.js', 'text/javascript'],
+			[ManagementRoute::ServicesWidgetScript, 'www/assets/shared/services-widget.js', 'text/javascript'],
 			[ManagementRoute::LiveChartStyles, 'www/assets/shared/live-chart.css', 'text/css'],
 			[ManagementRoute::UplotScript, 'www/assets/third-party/uplot/uPlot.esm.js', 'text/javascript'],
 			[ManagementRoute::UplotStyles, 'www/assets/third-party/uplot/uPlot.min.css', 'text/css'],
@@ -152,9 +157,9 @@ final readonly class CoreRoutes implements FeatureRoutes {
 				ManagementRoute::RobotoBold, ManagementRoute::RobotoItalic, ManagementRoute::FontAwesomeSolid, ManagementRoute::FontAwesomeRegular,
 				ManagementRoute::FontAwesomeBrands, ManagementRoute::UiScript, ManagementRoute::FieldTypesScript, ManagementRoute::ProgressScript,
 				ManagementRoute::SelectScript, ManagementRoute::NotifyScript, ManagementRoute::LiveScript, ManagementRoute::LiveChartScript,
-				ManagementRoute::ApplyChangesScript, ManagementRoute::RecordListScript, ManagementRoute::UplotScript, ManagementRoute::UplotStyles, ManagementRoute::LiveChartStyles,
+				ManagementRoute::ApplyChangesScript, ManagementRoute::RecordListScript, ManagementRoute::ServiceActionsScript, ManagementRoute::ServicesWidgetScript, ManagementRoute::UplotScript, ManagementRoute::UplotStyles, ManagementRoute::LiveChartStyles,
 				ManagementRoute::NavigationScript, ManagementRoute::LanguageScript, ManagementRoute::Script,
-				ManagementRoute::CommandsScript, ManagementRoute::FormatsScript, ManagementRoute::Forms, ManagementRoute::PackageDownload,
+				ManagementRoute::CommandsScript, ManagementRoute::FormatsScript, ManagementRoute::Forms, ManagementRoute::OpenApi, ManagementRoute::PackageDownload,
 				ManagementRoute::SettingsFormScript, ManagementRoute::DiagnosticFiltersScript],
 			[ApiPermission::Interfaces, ManagementRoute::LiveTicket],
 		];

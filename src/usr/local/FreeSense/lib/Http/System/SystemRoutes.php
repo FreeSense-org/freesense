@@ -17,6 +17,7 @@ final readonly class SystemRoutes implements FeatureRoutes {
 			\FreeSense\System\SystemStatus::LIVE => ManagementRoute::SystemMetrics,
 			'/assets/status/system.js' => ManagementRoute::SystemWidgetScript,
 			'/assets/status/storage.js' => ManagementRoute::StorageWidgetScript,
+			'/assets/status/dashboard-widgets.js' => ManagementRoute::DashboardWidgetsScript,
 			NoticeView::PATH => ManagementRoute::Notices,
 			NoticeView::COUNT_PATH => ManagementRoute::NoticeCount,
 			'/status/services' => ManagementRoute::Shell,
@@ -36,6 +37,7 @@ final readonly class SystemRoutes implements FeatureRoutes {
 		return [
 			[ManagementRoute::SystemWidgetScript, 'www/assets/status/system.js','text/javascript'],
 			[ManagementRoute::StorageWidgetScript, 'www/assets/status/storage.js','text/javascript'],
+			[ManagementRoute::DashboardWidgetsScript, 'www/assets/status/dashboard-widgets.js','text/javascript'],
 			[ManagementRoute::ServiceInventoryScript, 'www/assets/status/services.js','text/javascript'],
 			[ManagementRoute::CentralManagementScript, 'www/assets/system/central-management.js','text/javascript'],
 		];
@@ -45,7 +47,7 @@ final readonly class SystemRoutes implements FeatureRoutes {
 	public function grants(): array {
 		return [
 			[ApiPermission::SystemStatus, ManagementRoute::SystemInfo, ManagementRoute::SystemMetrics],
-			[null, ManagementRoute::SystemWidgetScript, ManagementRoute::StorageWidgetScript, ManagementRoute::ServiceInventoryScript, ManagementRoute::CentralManagementScript],
+			[null, ManagementRoute::SystemWidgetScript, ManagementRoute::StorageWidgetScript, ManagementRoute::DashboardWidgetsScript, ManagementRoute::ServiceInventoryScript, ManagementRoute::CentralManagementScript],
 			[ApiPermission::Notices, ManagementRoute::Notices, ManagementRoute::NoticeCount],
 			[ApiPermission::ServiceInventory, ManagementRoute::ServiceInventory],
 		];

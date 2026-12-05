@@ -6,6 +6,9 @@ namespace FreeSense\System;
 use DOMDocument;
 use DOMXPath;
 use FreeSense\Config\SystemIdentity;
+use FreeSense\System\Hardware\CpuSecurity;
+use FreeSense\System\Hardware\ThermalSensors;
+use FreeSense\System\Native\PfFacts;
 use FreeSense\System\Native\SystemFacts;
 use FreeSense\System\Native\SystemInfo;
 use RuntimeException;
@@ -70,7 +73,8 @@ final readonly class SystemStatus {
 				'vendor'=>$this->environment('smbios.bios.vendor'), 'version'=>$this->environment('smbios.bios.version'),
 				'date'=>$this->environment('smbios.bios.reldate')], static fn($value):bool=>$value !== null),
 			'dns_servers'=>\FreeSense\Dns\SystemNameServers::observed($this->etc.'/resolv.conf'), 'config_changed'=>$changed,
-			'timezone'=>in_array($timezone,\DateTimeZone::listIdentifiers(\DateTimeZone::ALL_WITH_BC),true) ? $timezone : null];
+			'timezone'=>in_array($timezone,\DateTimeZone::listIdentifiers(\DateTimeZone::ALL_WITH_BC),true) ? $timezone : null,
+			'temperature'=>(new ThermalSensors($this->facts))->hottest(), 'cpu_security'=>(new CpuSecurity($this->facts))->read()];
 	}
 
 	private static function memory(array $values): ?array {
@@ -98,6 +102,26 @@ final readonly class SystemStatus {
 		return ['total_bytes'=>$total*$page,'used_bytes'=>$used*$page];
 	}
 
+	/** Pf state table size and limit for the System widget; null when the packet filter cannot be read. @return ?array{count:int,limit:?int} */
+	private function states(): ?array {
+		if (!$this->facts instanceof PfFacts) return null;
+		try {
+			$count = $this->facts->pfStatus()['states'] ?? null;
+			$limit = null;
+			foreach ($this->facts->pfLimits() as $row) if (($row['name'] ?? '') === 'states') $limit = $row['limit'];
+		} catch (RuntimeException) {
+			return null;
+		}
+		return is_int($count) && $count >= 0 ? ['count'=>$count,'limit'=>is_int($limit) ? $limit : null] : null;
+	}
+
+	/** Mbuf clusters in use and their limit. @return ?array{clusters:int,limit:?int} */
+	private function mbufs(): ?array {
+		$current = $this->facts->sysctlOrNull('vm.uma.mbuf_cluster.stats.current');
+		$limit = $this->facts->sysctlOrNull('kern.ipc.nmbclusters');
+		return is_int($current) && $current >= 0 ? ['clusters'=>$current,'limit'=>is_int($limit) ? $limit : null] : null;
+	}
+
 	/** Memory, swap and load averages without CPU ticks, for callers that keep their own CPU sample. @return array{memory:?array,swap:?array,load:?array} */
 	public function resources(): array {
 		$values = $this->kernel(self::METRICS);
@@ -110,8 +134,8 @@ final readonly class SystemStatus {
 		return ['memory'=>self::memory($values),'swap'=>$this->swap(),'load'=>$load];
 	}
 
-	public function live(int $now): array {
-		$values = $this->kernel(self::METRICS);
+	/** The CPU usage since the previous sample (null readings for the first sample or when the ticks cannot be read). @return array{usage:?float,user:?float,system:?float,interrupt:?float,cores:list<?float>} */
+	public function cpu(int $now): array {
 		$boot = KernelBoot::identity($this->facts->sysctlOrNull('kern.boottime'));
 		$ticks = $this->facts->sysctlOrNull('kern.cp_times');
 		$usage = null;
@@ -119,14 +143,20 @@ final readonly class SystemStatus {
 			try { $usage = (new CpuUsage($this->runtime))->observe(is_array($ticks) ? implode(' ', $ticks) : '', $boot, $now); }
 			catch (RuntimeException) { /* Report other readings if the private CPU sample cannot be kept. */ }
 		}
+		return $usage ?? ['usage'=>null,'user'=>null,'system'=>null,'interrupt'=>null,'cores'=>[]];
+	}
+
+	public function live(int $now): array {
+		$values = $this->kernel(self::METRICS);
+		$usage = $this->cpu($now);
 		try {
 			$average = $this->facts->loadAverage();
 			$load = [$average['one'],$average['five'],$average['fifteen']];
 		} catch (RuntimeException) {
 			$load = null;
 		}
-		return ['cpu'=>($usage ?? ['usage'=>null,'user'=>null,'system'=>null,'interrupt'=>null,'cores'=>[]]) + [
+		return ['cpu'=>$usage + [
 			'load'=>$load,'freq_mhz'=>self::count($values['dev.cpu.0.freq'] ?? null)], 'memory'=>self::memory($values),
-			'swap'=>$this->swap(), 'time'=>gmdate('c',$now)];
+			'swap'=>$this->swap(), 'thermal'=>(new ThermalSensors($this->facts))->read(), 'states'=>$this->states(), 'mbufs'=>$this->mbufs(), 'time'=>gmdate('c',$now)];
 	}
 }

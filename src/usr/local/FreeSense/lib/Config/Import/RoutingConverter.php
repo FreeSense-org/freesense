@@ -25,7 +25,7 @@ use DomainException;
  * (ImportedRouting). Runs after the interfaces and before the rules.
  */
 final class RoutingConverter implements SectionConverter {
-	private const array KNOWN = ['interface', 'gateway', 'name', 'weight', 'ipprotocol', 'descr', 'disabled', 'monitor', 'monitor_disable',
+	private const array KNOWN = ['interface', 'gateway', 'name', 'weight', 'ipprotocol', 'descr', 'disabled', 'nonlocalgateway', 'monitor', 'monitor_disable',
 		'action_disable', 'force_down', 'dpinger_dont_add_static_route', 'gw_down_kill_states', 'defaultgw', 'latencylow', 'latencyhigh',
 		'losslow', 'losshigh', 'interval', 'loss_interval', 'time_period', 'alert_interval', 'data_payload'];
 	private const array NUMBERS = ['latencylow', 'latencyhigh', 'losslow', 'losshigh', 'interval', 'loss_interval', 'time_period',
@@ -85,6 +85,9 @@ final class RoutingConverter implements SectionConverter {
 			$row['description'] = ImportContext::plain(ImportContext::text($item, 'descr'), 128);
 		}
 		$row += self::monitoring($item);
+		if (ImportContext::has($item, 'nonlocalgateway')) {
+			$row['nonlocal'] = true;
+		}
 		try {
 			$stored = RouteGateway::row($row);
 			$node = $this->record($context, 'gateway', $stored);

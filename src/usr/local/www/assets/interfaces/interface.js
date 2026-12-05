@@ -6,10 +6,12 @@
 import {applyChanges} from '../shared/apply-changes.js';
 import {settingsForm} from '../shared/settings-form.js';
 import {icon} from '../shared/icons.js';
-import {el, hint, labeled, panel} from '../shared/ui.js';
+import {notify} from '../shared/notify.js';
+import {actions, button, el, hint, labeled, panel} from '../shared/ui.js';
 import {facts, table} from '../shared/page-parts.js';
 import {ipv6Panels, ipv6Sections, ipv6Values} from './interface-ipv6.js';
 import {dhcpSections, linkEditors, linkNames, linkPanels, linkSection, linkValues} from './interface-link.js';
+import {wirelessPanels} from './interface-wireless.js';
 import {message as translated} from '../shared/language.js';
 
 const page = '/interfaces/settings';
@@ -198,6 +200,23 @@ function settings(target, state, descriptor, ctx, role, operations = {}) {
 	staticBox.after(...['Link Settings', 'DHCP Client Configuration', 'Protocol timing', 'Lease Requirements and Requests'].map(title => boxes[title]));
 	const dhcpType = linkPanels(form, state, boxes, statusFacts(state),
 		ctx.permissions?.nicSettings ? link('Offload settings (NIC Settings)', '/interfaces/nic-settings') : null);
+	// Release / Renew (Status > Interfaces in 1.2) of the saved DHCPv4 client of this interface, for an operator who may control it.
+	const renew = operations.renewDhcp4Client, release = operations.releaseDhcp4Client;
+	if (boxes['DHCP Client Configuration'] && renew && release && state.type === 'dhcp') {
+		const act = (descriptor, command, done) => async () => {
+			try {
+				const receipt = await ctx.api.request(descriptor.path, {method: descriptor.method, command, body: {role: state.role ?? role}, signal: ctx.signal});
+				if (ctx.message) ctx.message(receipt.message ?? done); else notify(receipt.message ?? done);
+			} catch (error) {
+				notify(error.message ?? 'The DHCP client could not do this now.', {kind: 'error'});
+			}
+		};
+		const row = actions();
+		row.classList.add('justify-content-end');
+		row.dataset.dhcp4Actions = '';
+		row.append(button(translated('Release'), act(release, 'releaseDhcp4Client', 'Released.')), button(translated('Renew'), act(renew, 'renewDhcp4Client', 'Renewed.')));
+		boxes['DHCP Client Configuration'].append(row);
+	}
 	const pppBox = boxes['PPP Configuration'];
 	const sync = () => {
 		if (pppBox) {
@@ -212,6 +231,7 @@ function settings(target, state, descriptor, ctx, role, operations = {}) {
 	};
 	type.addEventListener('change', sync);
 	sync();
+	wirelessPanels(target, state, ctx, operations);
 	if (state.usage.length) {
 		target.append(hint(translated('Used by: ') + state.usage.map(use => use.area + (use.count > 1 ? ' (' + use.count + ')' : '')).join(', ') + '.'));
 	}

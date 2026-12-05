@@ -29,10 +29,10 @@ FLAGS = ["generalSetup", "advancedNetwork", "advancedPerformance", "gatewayLoadB
          "advancedNotifications", "adminAccess", "restApi", "updateSettings", "crashReporter", "virtualIps", "assignments", "wan", "resolver",
          "gateways", "staticRoutes", "gatewayGroups", "userManager", "groupManager", "userManagerSettings", "authServers", "ownPassword", "allApiKeys", "ownApiKeys", "packages",
          "nicSettings", "interfaceGroups", "aliases", "portForwards", "oneToOne", "nat", "npt", "firewall", "configurationHistory", "states",
-         "sourceTracking", "resetStates", "backup", "firewallLogs", "liveFirewallLogs", "firewallLogSummary", "logDisplay", "gatewayStatus",
+         "sourceTracking", "resetStates", "backup", "firewallLogs", "liveFirewallLogs", "firewallLogSummary", "logDisplay", "systemLogs", "packageLogs", "gatewayStatus",
          "gatewayGroupStatus", "dnsAccessLists", "dnsAdvanced", "dhcp", "dhcpSettings", "routerAdvertisement", "packagesInstalled", "packagesAvailable",
          "packageRepositories", "packageInstall", "systemUpdate",
-         "vlans", "bridges", "laggs", "qinqs", "ppps", "gres", "gifs", "vxlans"]
+         "vlans", "bridges", "laggs", "wireless", "qinqs", "ppps", "gres", "gifs", "vxlans"]
 
 # page path > (tab strips: aria-label > visible tab names, current tab of the last strip)
 ADVANCED = ["Admin Access", "Firewall & NAT", "Networking", "Performance", "Miscellaneous", "System Tunables", "Notifications"]
@@ -87,7 +87,7 @@ STRIPS = {
     "/services/dhcp/lan": ("DHCP Server", ["Settings", "Office LAN", "Guests"], "Office LAN"),
     "/services/router-advertisement/lan": ("Router Advertisement", ["WAN", "Office LAN", "Guests"], "Office LAN"),
 }
-PAGES = {"/overview", "/dashboard", *STRIPS}
+PAGES = {"/overview", "/dashboard", "/firewall/aliases/all", *STRIPS}
 
 
 POLISH = Path(__file__).resolve().parents[5] / "test-lab/freesense20-ui/base/polish"
@@ -139,13 +139,13 @@ class NavigationBrowserTests(AdvancedBrowserCase):
                 self.assertEqual(last["current"], [current])
                 self.page.goto("about:blank")
 
-    def test_interfaces_strip_has_the_twelve_members_with_unported_ones_greyed(self):
+    def test_interfaces_strip_has_the_twelve_members(self):
         self.sign_in("/interfaces/assignments")
         expect(self.page.locator("[data-page-tabs] a").first).to_be_visible()
         strip = self.strips()[0]
         self.assertEqual(strip["tabs"], ["Interface Assignments", "NIC Settings", "Interface Groups", "VLANs", "Bridges", "LAGGs",
                                          "Wireless", "QinQs", "PPPs", "GREs", "GIFs", "VXLANs"])
-        self.assertEqual(strip["disabled"], ["Wireless"])
+        self.assertEqual(strip["disabled"], [])
 
     def test_log_pages_show_the_top_strip_and_the_firewall_second_level(self):
         self.sign_in("/status/logs/firewall/live")
@@ -166,13 +166,13 @@ class NavigationBrowserTests(AdvancedBrowserCase):
     # ---- Behaviour ---------------------------------------------------------------------------------------------------
 
     def test_greyed_tab_is_not_a_link_and_does_nothing(self):
-        self.sign_in("/interfaces/assignments")
-        settings = self.page.locator("[data-page-tabs] a", has_text="Wireless")
+        self.sign_in("/services/router-advertisement/lan")
+        settings = self.page.locator("[data-page-tabs] a", has_text="Guests")
         expect(settings).to_have_attribute("aria-disabled", "true")
         expect(settings).to_have_attribute("title", "Not ported yet")
         self.assertIsNone(settings.get_attribute("href"))
         settings.click(force=True)
-        self.assertEqual(self.page.url, self.url + "/interfaces/assignments")
+        self.assertEqual(self.page.url, self.url + "/services/router-advertisement/lan")
 
     def test_clicking_a_tab_opens_its_page_and_moves_the_marker(self):
         self.sign_in("/system/routing/gateways")

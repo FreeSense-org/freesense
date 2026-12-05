@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
+# Periodic backup of the RRD, DHCP and log state while the RAM disks are on (System > Advanced > Miscellaneous). The job decides each
+# hour which sets are due from the saved periods.
+0 * * * * root /usr/local/sbin/freesense-ramdisk backup >/dev/null 2>&1

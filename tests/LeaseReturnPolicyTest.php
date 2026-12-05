@@ -147,6 +147,19 @@ try {
 	$policy->replace($new['revision'], $rows);
 	$independent = SavedCandidate::fromDocument($store->document(), observe: $never);
 	checkReturn($independent->leaseTuple === null && $independent->closedLeasePolicy() === $independent, 'Disabled or IPv6 WAN rule required a lease.');
+	$dual = ['family' => 'inet46'] + $wan;
+	$policy->replace($policy->read()['revision'], [['family' => 'inet46'] + $base, $dual, $wan]);
+	$doc = $store->document();
+	$both = SavedCandidate::fromDocument($doc, lease: $lease);
+	$closed = $both->closedLeasePolicy();
+	checkReturn(array_column($closed->rules, 'action') === ['pass', 'block', 'pass', 'block']
+		&& array_map(static fn(array $row): string => $row['family'] ?? 'inet', $closed->rules) === ['inet46', 'inet', 'inet6', 'inet'],
+		'Withdrawal closed the wrong half or shifted later records.');
+	$replay = SavedCandidate::fromInput($closed->ruleRevision, $closed->natRevision, $closed->input());
+	checkReturn($replay->text === $closed->text && $replay->rules === $closed->rules && $replay->input() === $closed->input(),
+		'The dual WAN withdrawal changed during replay.');
+	checkReturn(str_contains(SavedCandidate::previewRules($doc, $both->rules, static fn() => $lease), $both->leaseLabel),
+		'The preview changed the approved lease label for a dual rule.');
 	echo "Managed WAN drafts, observed return generation, selective closure, idempotent renewal and immutable reconstruction passed.\n";
 } finally {
 	foreach (array_diff(scandir($root), ['.', '..']) as $file) {

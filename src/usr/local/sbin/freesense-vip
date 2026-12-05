@@ -4,8 +4,11 @@ declare(strict_types=1);
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Config\JsonInput;
+use FreeSense\Network\VirtualIp\CarpTransition;
 use FreeSense\Network\VirtualIp\VirtualIps;
 use FreeSense\Network\VirtualIp\VirtualIpService;
+use FreeSense\Notifications\Dispatcher;
+use FreeSense\Notifications\Severity;
 use FreeSense\System\LocalAdministrator;
 
 require dirname(__DIR__) . '/FreeSense/autoload.php';
@@ -22,6 +25,28 @@ if ($command === 'carp') {
 	}
 	openlog('freesense-carp', LOG_PID, LOG_DAEMON);
 	syslog(LOG_NOTICE, "HA cluster member ({$argv[2]}) has resumed CARP state \"{$argv[3]}\".");
+	// MASTER and BACKUP are reported once by CarpTransition after matching the configured address.
+	if ($argv[3] === 'INIT' && is_executable('/usr/local/sbin/freesense-notice')) {
+		try {
+			\FreeSense\System\CommandOutput::read(['/usr/local/sbin/freesense-notice', 'send', 'info', 'carp',
+				"CARP address {$argv[2]} is now " . strtolower($argv[3]), "HA cluster member ({$argv[2]}) has resumed CARP state \"{$argv[3]}\"."]);
+		} catch (Throwable) {
+			// A notice that cannot be raised must not delay the services that follow the address.
+		}
+	}
+	// PPP links on the CARP address follow its role, and the administrator is told (the rest of rc.carpmaster and rc.carpbackup).
+	[$vhid, $device] = explode('@', $argv[2], 2);
+	try {
+		$store = new ConfigurationStore(getenv('FREESENSE_CONFIG_DIR') ?: '/cf/conf/freesense');
+		$notify = static function (Severity $severity, string $subject, string $body) use ($store): void {
+			Dispatcher::standard($store)->send($severity, $subject, $body, 'carp', '/status/carp');
+		};
+		foreach ((new CarpTransition($store, $notify))->handle((int)$vhid, $device, $argv[3]) as $action) {
+			syslog(LOG_NOTICE, "CARP transition: $action");
+		}
+	} catch (Throwable) {
+		syslog(LOG_WARNING, 'CARP transition: the PPP links and the notice could not follow the state change.');
+	}
 	// VXLAN tunnels sent from a CARP address go up or down with it.
 	foreach ([['freesense-devices', 'apply'], ['freesense-openvpn', 'apply'], ['freesense-ipsec', 'apply'], ['freesense-dhcp-relay', 'apply']] as [$service, $action]) {
 		if (is_executable("/usr/local/sbin/$service")) {

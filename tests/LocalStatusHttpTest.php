@@ -105,7 +105,7 @@ try {
 	expectHttp($cli('restore', $fwConfig)[0] === 0 && $request($url, $key)[0] === 403 && $request($nat, $key)[0] === 403
 		&& $state($who)['permissions'] === ['interfaces' => false, 'firewall' => true, 'nat' => false, 'packages' => false, 'wan' => false,
 			'resolver' => false, 'dhcp' => false, 'ipv6' => false, 'aliases' => false, 'aliasEditor' => false, 'portForwards' => false,
-			'portForwardEditor' => false]
+			'portForwardEditor' => false, 'easyRule' => true]
 		&& $state($rules)['rules'] === [] && $state($rules)['outbound_nat'] === null, 'Firewall rules exposed separately protected data.');
 	$fwConfig = str_replace(['</user>', 'firewall.rules:write</scopes>'],
 		['<priv>page-firewall-nat-outbound</priv></user>', 'firewall.rules:write firewall.nat:read</scopes>'], $fwConfig);

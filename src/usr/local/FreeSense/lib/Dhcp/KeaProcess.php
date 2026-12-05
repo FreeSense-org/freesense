@@ -179,6 +179,11 @@ final readonly class KeaProcess {
 		return $this->control(['command' => 'lease4-get-page', 'arguments' => ['from' => $cursor, 'limit' => $limit]], 524288);
 	}
 
+	/** The server and high availability status (`status-get`). */
+	public function status(): array {
+		return $this->control(['command' => 'status-get'], 65536);
+	}
+
 	/** All DHCPv4 leases for lease registration (Dhcp\LeaseRegistration). */
 	public function leaseAll(): array {
 		$reply = $this->control(['command' => 'lease4-get-all'], 4194304);

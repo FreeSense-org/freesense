@@ -61,7 +61,7 @@ foreach (['wan', 'opt2', 'opt3', 'opt4'] as $role) {
 
 // Two scopes, each with its own pool, options, lifetimes and mappings, in one server.
 $dhcpd = '<dhcpd>' . $scope('opt1', '198.51.100.20', '198.51.100.40', '<defaultleasetime>600</defaultleasetime>'
-	. '<staticmap><id>' . str_repeat('b', 32) . '</id><mac>02:00:00:00:00:02</mac><address>198.51.100.5</address></staticmap>')
+	. '<staticmap><id>' . str_repeat('b', 32) . '</id><mac>02:00:00:00:00:02</mac><address>198.51.100.5</address><description>Floor printer</description></staticmap>')
 	. $scope('lan', '192.0.2.10', '192.0.2.20', '<dnsserver>192.0.2.53</dnsserver>') . '</dhcpd>';
 $resolver = '<unbound><enable/><active_interface>opt1</active_interface></unbound>';
 $config = ServerConfig::fromSaved($parse($dhcpd . $resolver));
@@ -74,6 +74,7 @@ scopesCheck($options(0) === ['routers' => '192.0.2.1', 'domain-name-servers' => 
 	&& $options(1) === ['routers' => '198.51.100.1', 'domain-name-servers' => '198.51.100.1'], 'Each interface hands out its own router and DNS.');
 scopesCheck(!isset($kea['subnet4'][0]['reservations']) && $kea['subnet4'][1]['reservations'][0]['ip-address'] === '198.51.100.5'
 	&& $kea['host-reservation-identifiers'] === ['hw-address', 'client-id'], 'Mappings stay on their interface.');
+scopesCheck($kea['subnet4'][1]['reservations'][0]['user-context'] === ['description' => 'Floor printer'], 'The description of a mapping travels with its reservation to the lease page.');
 scopesCheck($config->listeners() === [['interface' => 'lan', 'device' => 'em1', 'address' => '192.0.2.1', 'id' => 1],
 	['interface' => 'opt1', 'device' => 'em1.10', 'address' => '198.51.100.1', 'id' => 2]], 'Listeners follow the scopes.');
 

@@ -11,7 +11,9 @@ use FreeSense\Fleet\NodeFiles;
 use FreeSense\Fleet\NodeJoin;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Fleet\FactorySeed;
+use FreeSense\Http\FileAttachment;
 use FreeSense\Http\Packages\ConfirmedPackagePage;
+use FreeSense\Http\Packages\PackageArchiveReader;
 use FreeSense\Http\Packages\PackageRefused;
 use FreeSense\Firewall\Activation\SavedCandidate;
 use FreeSense\Fleet\NodeCallback;
@@ -20,7 +22,7 @@ use FreeSense\Fleet\NodeTransport;
 use FreeSense\System\Native\SystemInfo;
 use FreeSense\Validation\InvalidField;
 
-final readonly class Status implements ConfirmedPackagePage {
+final readonly class Status implements ConfirmedPackagePage, PackageArchiveReader {
 	private ConfigurationStore $store;
 
 	/** $controller replaces the pinned TLS client in tests. */
@@ -52,6 +54,7 @@ final readonly class Status implements ConfirmedPackagePage {
 					$claim['userConsentRevision'] = \FreeSense\Fleet\NodeUsers::consentRevision($files,$doc);
 					$claim['userAccess'] = \FreeSense\Fleet\NodeUsers::enabled($files,$doc);
 					$claim['backupExport'] = \FreeSense\Fleet\NodeBackup::enabled($files,$doc);
+					$claim['replicaCopies'] = \FreeSense\Fleet\NodeReplicaVault::enabled($files,$doc);
 					$dns = NodeDnsTemplate::snapshot($doc,$member['public']['node']);
 					if ($dns['owner'] !== null) $claim += ['dnsOwner'=>$dns['owner'],'dnsRevision'=>$dns['revision'],'dnsConflict'=>$dns['conflict']];
 				}
@@ -70,6 +73,19 @@ final readonly class Status implements ConfirmedPackagePage {
 		} catch (\Throwable) {
 			return ['state'=>'needs attention'];
 		}
+	}
+
+	/** The opaque controller copies held here, as one recovery archive for a replacement controller. Only while the local consent stands. */
+	public function archive(): FileAttachment {
+		$files = new NodeFiles($this->store->directory);
+		if (!\FreeSense\Fleet\NodeReplicaVault::enabled($files,$this->store->document())) throw new \RuntimeException('Controller copies are not allowed on this firewall.');
+		$path = $this->store->directory . '/replicas-export.tmp';
+		(new \FreeSense\Fleet\NodeReplicaVault($files))->export($path);
+		$stream = fopen($path,'rb');
+		$size = filesize($path);
+		unlink($path);
+		if ($stream === false || $size === false) throw new \RuntimeException('Could not prepare the recovery archive.');
+		return new FileAttachment('fleet-controller-copies.json',$size,$stream,true);
 	}
 
 	public static function consoleSummary(string $directory): ?string {
@@ -101,6 +117,12 @@ final readonly class Status implements ConfirmedPackagePage {
 					if ($member === null || $member['public']['role'] !== 'managed' || !isset($fields['revision'])
 						|| NodeDnsTemplate::snapshot($doc,$member['public']['node'])['revision'] !== $fields['revision']) throw new \InvalidArgumentException('Review the current DNS ownership before releasing it.');
 					NodeDnsTemplate::release($doc);
+					break;
+				case 'replicasEnable':
+				case 'replicasDisable':
+					$files = new NodeFiles($this->store->directory);
+					if ($operation === 'replicasEnable') \FreeSense\Fleet\NodeReplicaVault::enable($files,$doc);
+					else \FreeSense\Fleet\NodeReplicaVault::disable($files);
 					break;
 				case 'originEnableManaged':
 					(new NodeTransport($this->store,NodeTransport::ORIGIN_RUN))->enableOrigin($doc,true);

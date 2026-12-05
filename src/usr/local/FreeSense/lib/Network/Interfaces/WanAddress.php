@@ -124,7 +124,8 @@ final readonly class WanAddress {
 			$table = new IpDefaultRoute($this->command, facts: $this->facts);
 			$route = $table->current();
 			$dhcp = $runtime->dhcpRunning($device);
-			// A selected default gateway (static WAN only) owns the default route; WanAddress then only provides the first one.
+			// A selected default gateway or group owns the default route (DefaultGatewayRoute, which the gateway monitor keeps
+			// current as DHCP leases come and go); WanAddress then only provides the first one on a static WAN.
 			$selected = DefaultGatewaySelection::owned($doc, 4) !== null;
 			if (!$selected && $route !== null && ($route['device'] !== $device || ($prefix === null ? !$dhcp : $route['gateway'] !== $gateway))) {
 				throw new RuntimeException('Another IPv4 default route is already active. It was preserved.');
@@ -138,19 +139,25 @@ final readonly class WanAddress {
 				$stage, $dhcp, $client);
 			if ($prefix === null) {
 				$route = $table->current();
-				if ($route !== null && $route['device'] !== $device) {
+				if (!$selected && $route !== null && $route['device'] !== $device) {
 					throw new RuntimeException('The IPv4 default route does not use the selected DHCP uplink.');
 				}
 				$devices = $this->collector->collect()->devices;
 				$observed = Dhcp4ClientSettings::withoutAlias($doc, 'wan', $devices[$device]['inet'] ?? []);
-				if ($route === null || count($observed) !== 1 || $observed[0]['prefix'] === null) {
+				if (($route === null && !$selected) || count($observed) !== 1 || $observed[0]['prefix'] === null) {
 					return 'WAN DHCP client started. Still waiting for an IPv4 address and default route.';
 				}
 				self::checkLiveSubnets($devices, $device, $observed[0]['address'], $observed[0]['prefix']);
+				if ($selected && ($route === null || $route['device'] !== $device)) {
+					return 'WAN DHCP address observed. The default route follows the selected default gateway.';
+				}
 				self::checkGateway($observed[0]['address'], (string)$observed[0]['prefix'], $route['gateway']);
 				return 'WAN DHCP IPv4 address and default route observed.';
 			}
 			if ($route === null) {
+				if ($prefix === '32') {
+					$table->addHostRoute($gateway, $device);
+				}
 				$table->addOnLink($gateway, $device);
 			}
 			if ($selected) {
@@ -180,7 +187,7 @@ final readonly class WanAddress {
 		}
 		$table = new IpDefaultRoute($command, facts: $facts);
 		$route = $table->current();
-		$selected = $prefix !== null && DefaultGatewaySelection::owned($doc, 4) !== null;
+		$selected = DefaultGatewaySelection::owned($doc, 4) !== null;
 		if ($route === null || (!$selected && $route['device'] !== $device) || count($inet) !== 1 || ($inet[0]['prefix'] ?? null) === null) {
 			throw new RuntimeException('IPv4 forwarding requires the configured WAN address and default route.');
 		}
@@ -189,6 +196,10 @@ final readonly class WanAddress {
 			if ((isset($devices[$device]['status']) && $devices[$device]['status'] !== 'active')
 				|| $command(['/usr/sbin/service', 'dhclient', 'onestatus', $device])->exitCode !== 0) {
 				throw new RuntimeException('The configured WAN DHCP client and link must be active.');
+			}
+			if ($selected && $route['device'] !== $device) {
+				// The selected gateway or group currently routes through another uplink: no lease gateway to confirm here.
+				return null;
 			}
 			self::checkGateway($inet[0]['address'], (string)$inet[0]['prefix'], $route['gateway']);
 			$table->requireOnLink($route['gateway'], $device);
@@ -242,7 +253,13 @@ final readonly class WanAddress {
 		if ($gateway === null || $gateway === $address || filter_var($gateway, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
 			throw new InvalidArgumentException('Enter a different usable WAN IPv4 gateway on the same link.');
 		}
-		if (LanAddress::network("$address/$prefix") !== LanAddress::network("$gateway/$prefix")) {
+		// A /32 address (hosting and cloud WANs) has no other host on its subnet: its gateway is non-local and gets a host route.
+		if ($prefix === '32') {
+			$first = (int)explode('.', $gateway, 2)[0];
+			if ($first === 0 || $first === 127 || $first >= 224) {
+				throw new InvalidArgumentException('Enter a different usable WAN IPv4 gateway on the same link.');
+			}
+		} elseif (LanAddress::network("$address/$prefix") !== LanAddress::network("$gateway/$prefix")) {
 			throw new InvalidArgumentException('The IPv4 gateway must be on the WAN subnet.');
 		}
 	}
@@ -253,10 +270,7 @@ final readonly class WanAddress {
 		if ($path->query('/freesense/interfaces/wan/gateway')->length > 0) {
 			throw new InvalidArgumentException('Another IPv4 gateway selection is configured.');
 		}
-		// A selected default gateway coexists with a static WAN; a DHCP lease would replace the route the selection owns.
-		if (DefaultGatewaySelection::owned($doc, 4) !== null && $prefix === null) {
-			throw new InvalidArgumentException('A DHCP WAN owns the IPv4 default route. Set the default gateway to Automatic first.');
-		}
+		DefaultGatewaySelection::owned($doc, 4);
 		foreach ($path->query('/freesense/interfaces/*[not(self::wan)]/ipaddr') as $field) {
 			if ($prefix !== null && filter_var($field->textContent, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
 				$otherPrefix = $path->query('../subnet', $field);

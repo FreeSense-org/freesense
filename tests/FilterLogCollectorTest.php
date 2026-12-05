@@ -9,6 +9,7 @@ use FreeSense\Firewall\FilterLog\FilterLogWorker;
 use FreeSense\System\PrivateServiceState;
 
 require dirname(__DIR__) . '/src/usr/local/FreeSense/autoload.php';
+require_once __DIR__ . '/FakeProcessFacts.php';
 
 function expectLog(bool $ok, string $message): void {
 	if (!$ok) {
@@ -136,6 +137,23 @@ try {
 	flock($beat, LOCK_EX);
 	expectLog(FilterLogHeartbeat::read($directory)['state'] === 'unavailable', 'Reader waited on a writer.');
 	flock($beat, LOCK_UN);
+	$facts = new FakeProcessFacts();
+	$service = new FilterLogService($facts, directory: $directory);
+	$quietService = new FilterLogService($facts, ignoreIpOptions: true, directory: $directory);
+	$binary = realpath(PHP_BINARY);
+	$facts->process(getmypid(), basename($binary), ['path' => $binary, 'args' => [$binary, '/usr/local/libexec/freesense-filterlog-decode', '--ignore-ip-options'], 'user' => '_pflogd']);
+	$facts->process(17, 'tcpdump', ['path' => '/usr/sbin/tcpdump', 'args' => ['/usr/sbin/tcpdump', '-n', '-p', '-U', '--immediate-mode', '-s', '384', '-i', 'pflog0', '-Z', '_pflogd', '-w', '-']]);
+	foreach (['decoder' => getmypid(), 'capture' => 17] as $child => $pid) {
+		$record = "$directory/$child/child.pid";
+		file_put_contents($record, (string)$pid);
+		$facts->pidfiles[$record] = ['pid' => $pid, 'locked' => true, 'uid' => 0];
+	}
+	expectLog($service->running() && !$service->running(configuredOnly: true) && $quietService->running(configuredOnly: true),
+		'The service must recognise the owned decoder across a settings change and restart it for the new mode.');
+	foreach (['decoder', 'capture'] as $child) {
+		unlink("$directory/$child/child.pid");
+		rmdir("$directory/$child");
+	}
 	FilterLogHeartbeat::write($beat, false, $worker->counts());
 	expectLog(FilterLogHeartbeat::read($directory)['state'] === 'unavailable', 'Closed capture still live.');
 	fclose($beat);

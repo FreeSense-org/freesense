@@ -7,6 +7,7 @@ use DOMDocument;
 use FreeSense\Firewall\Automatic\CaptivePortalPolicy;
 use FreeSense\Firewall\Automatic\IpsecPolicy;
 use FreeSense\Firewall\Automatic\OpenVpnPolicy;
+use FreeSense\Firewall\Automatic\PackageHook;
 use FreeSense\Firewall\Automatic\ServicePermits;
 
 /**
@@ -20,8 +21,10 @@ final readonly class ServiceRules {
 	/** IPsec permits, enc0 pass and NAT, plus the VPN networks that policy routing leaves out. */
 	public const string IPSEC = 'ipsec';
 	public const string PORTAL = 'captive_portal';
+	/** The blocks and transparent redirects Optional Packages declare (PackageHook), as the operator enabled them. */
+	public const string PACKAGE_HOOK = 'package_hook';
 	/** The compiler inputs these parts live in. */
-	private const array INPUTS = ['services', 'ipsec', 'openvpn', 'captive_portal'];
+	private const array INPUTS = ['services', 'ipsec', 'openvpn', 'captive_portal', 'package_hook'];
 
 	/** The confirmed candidate with the saved rules of the named services; the same object when they are already in it. */
 	public static function saved(DOMDocument $doc, SavedCandidate $confirmed, string ...$parts): SavedCandidate {
@@ -49,6 +52,9 @@ final readonly class ServiceRules {
 		}
 		if (in_array(self::PORTAL, $parts, true)) {
 			$next['captive_portal'] = CaptivePortalPolicy::fromDocument($doc)?->input;
+		}
+		if (in_array(self::PACKAGE_HOOK, $parts, true)) {
+			$next['package_hook'] = PackageHook::fromDocument($doc)?->input;
 		}
 		return $confirmed->withServiceInput($next);
 	}

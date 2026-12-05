@@ -2,6 +2,7 @@
 declare(strict_types=1);
 /* Copyright (c) 2026 The FreeSense Project. SPDX-License-Identifier: Apache-2.0 */
 
+use FreeSense\Config\ChangeAttribution;
 use FreeSense\Config\ConfigurationStore;
 use FreeSense\Console\ApplianceConsole;
 use FreeSense\Network\Diagnostics\SnapshotCollector;
@@ -38,6 +39,10 @@ try {
 	}
 	verifyConsole($store->read() === $original && $stops === 0, 'refusals preserve all state');
 	verifyConsole($console->handle('lan em0') === 'Saved LAN assignment: em0 (configuration only).', 'successful assignment');
+	// The assignment is its own action in the history: the console login and what was done.
+	$note = json_decode((string)file_get_contents($dir . '/config-revision.json'), true);
+	verifyConsole(is_array($note) && preg_match('/\A[A-Za-z0-9._-]+@console\z/', (string)$note['user']) === 1 && $note['description'] === 'Assign the LAN interface em0'
+		&& ChangeAttribution::current() === null, 'the LAN assignment is attributed to the console and the attribution ends');
 	$doc = $store->document();
 	$x = new DOMXPath($doc);
 	verifyConsole($x->evaluate('string(/freesense/interfaces/lan/if)') === 'em0'
@@ -55,7 +60,7 @@ try {
 	$console->handle('POWER OFF');
 	verifyConsole($stops === 1, 'confirmed shutdown');
 } finally {
-	foreach (['config.xml', 'config.lock', 'config-history.json'] as $file) {
+	foreach (['config.xml', 'config.lock', 'config-history.json', 'config-revision.json'] as $file) {
 		if (file_exists($dir . '/' . $file)) {
 			unlink($dir . '/' . $file);
 		}

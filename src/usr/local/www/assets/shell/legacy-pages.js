@@ -236,13 +236,13 @@ async function dnsResolver(ctx, edit, permissions) {
 		content.append(
 			node(
 			'p',
-			'Enter an IP address for each upstream. For TLS certificate name verification, use address#hostname. Leave the list empty to resolve names from the DNS root servers. DNSSEC validates answers from the default upstreams. Domain overrides exempt their suffixes from validation. Apply the changes to update the running resolver.',
+			'Enter an IP address for each upstream. For TLS certificate name verification, use address#hostname. Enable Forwarding Mode to also use the System DNS servers, including those learned from WAN DHCP or PPP when General Setup allows the override. Leave the list empty and the mode off to resolve names from the DNS root servers. DNSSEC validates answers from the default upstreams. Domain overrides exempt their suffixes from validation. Apply the changes to update the running resolver.',
 			'quiet'));
-		settingsForm(content, {operation: 'saveDnsForwarders', descriptor, values: state, alwaysSubmit: ['tls'], title: 'Upstream servers', submit: 'Save forwarders',
+		settingsForm(content, {operation: 'saveDnsForwarders', descriptor, values: state, alwaysSubmit: ['tls', 'system'], title: 'Upstream servers', submit: 'Save forwarders',
 			api, signal, saved: () => showPage(false, 'Forwarders saved.')});
 	} else {
 		const section = node('section');
-		section.append(node('h2', 'Saved upstream servers'), facts([['Upstream transport', state.tls ? 'DNS over TLS' : 'Plain DNS']]));
+		section.append(node('h2', 'Saved upstream servers'), facts([['Forwarding mode', translated(state.system ? 'Enabled' : 'Disabled')], ['Upstream transport', state.tls ? 'DNS over TLS' : 'Plain DNS']]));
 		const list = node('ol');
 		for (const address of state.forwarders) list.append(node('li', address));
 		section.append(list.children.length ? list : node('p', 'No upstream servers: names are resolved from the DNS root servers.', 'quiet'));

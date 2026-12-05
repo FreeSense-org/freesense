@@ -39,10 +39,12 @@ function linksEditor(state, typeOf) {
 			if (rows.length >= spec.maxItems) return;
 			const port = el('select');
 			const fill = () => {
-				const list = typeOf() === 'ppp' ? state.ports.modem : state.ports.network;
+				const modem = typeOf() === 'ppp';
+				const list = modem ? state.ports.modem : state.ports.network;
+				const carp = modem ? [] : (state.ports.carp ?? []);
 				const current = port.value || value.port || '';
-				port.replaceChildren(...list.map(name => new Option(name, name)));
-				if (current && !list.includes(current)) port.add(new Option(current + ' (not present)', current));
+				port.replaceChildren(...list.map(name => new Option(name, name)), ...carp.map(vip => new Option(`CARP ${vip.address} (${vip.role} VHID ${vip.vhid})`, vip.value)));
+				if (current && !list.includes(current) && !carp.some(vip => vip.value === current)) port.add(new Option(current + ' (not present)', current));
 				port.value = current || list[0] || '';
 			};
 			fill();
@@ -226,6 +228,19 @@ export async function render(ctx) {
 			const state_ = !row.usedBy ? badge('Not assigned') : status ? badge({up: 'Connected', connecting: 'Connecting', stopped: 'Stopped'}[status.state] ?? 'Unavailable',
 				status.state === 'up' ? 'pass' : status.state === 'connecting' ? 'warn' : 'neutral') : badge(translated('Assigned to {name}', {name: row.usedBy.toUpperCase()}));
 			const actions = rowActions();
+			if (row.usedBy && ops.connectPppLink && ops.disconnectPppLink) {
+				// Status > Interfaces "Connect"/"Disconnect" of one PPP interface.
+				const act = (descriptor, command, done) => async () => {
+					try {
+						const receipt = await api.request(descriptor.path, {method: descriptor.method, command, body: {role: row.usedBy}, signal});
+						if (!signal.aborted) await reload(receipt.message ?? done);
+					} catch (error) {
+						if (!signal.aborted) await reload(error.message ?? 'The PPP link could not do this now.');
+					}
+				};
+				actions.append(iconButton('play', 'Connect ' + row.device, act(ops.connectPppLink, 'connectPppLink', 'Connected.')),
+					iconButton('stop', 'Disconnect ' + row.device, act(ops.disconnectPppLink, 'disconnectPppLink', 'Disconnected.')));
+			}
 			if (ops.editPpp || ctx.permissions.pppEditor) actions.append(iconButton('edit', 'Edit ' + row.device, () => open(row)));
 			if (ops.removePpp) actions.append(deleteForm(row, state, ops.removePpp, api, signal, reload));
 			body.push([row.device, row.typeLabel, ports, row.descr, state_, actions]);

@@ -40,14 +40,14 @@ final readonly class DefaultGatewayRoute {
 	 * is kept). Automatic families are absent.
 	 * @param array $confirmed the active generation of the static route receipt
 	 * @param array<string,array> $decisions group decisions keyed by group id, each with `members` and `paths`
-	 * @return array<int,?array{gateway:string,device:string,scoped:string}>
+	 * @return array<int,?array{gateway:string,device:string,scoped:string,nonlocal?:true}>
 	 */
 	public static function targets(DOMDocument $doc, array $confirmed, array $decisions): array {
 		$result = [];
 		foreach (DefaultGatewaySelection::read($doc) as $key=>$name) {
 			if ($name === '') continue;
 			$family = array_search($key, DefaultGatewaySelection::KEYS, true);
-			$result[$family] = self::named($name, $family, $confirmed) ?? self::group($doc, $name, $family, $decisions);
+			$result[$family] = self::named($name, $family, $confirmed) ?? self::group($doc, $name, $family, $decisions, $confirmed);
 		}
 		return $result;
 	}
@@ -56,29 +56,30 @@ final readonly class DefaultGatewayRoute {
 		foreach ($confirmed['definitions']['gateways'] ?? [] as $row) {
 			if ($row['name'] !== $name) continue;
 			$link = $confirmed['gateways'][$row['id']] ?? null;
-			if (!$row['enabled'] || $link === null || IpLiteral::parse($link['gateway'])?->version() !== $family) return null;
-			return self::path($link['gateway'], $link['device']);
+			if (!$row['enabled'] || $link === null || !DynamicGateway::resolved($link) || IpLiteral::parse($link['gateway'])?->version() !== $family) return null;
+			return self::path($link['gateway'], $link['device'], ($link['nonlocal'] ?? false) === true);
 		}
 		return null;
 	}
 
-	private static function group(DOMDocument $doc, string $name, int $family, array $decisions): ?array {
+	private static function group(DOMDocument $doc, string $name, int $family, array $decisions, array $confirmed): ?array {
 		foreach (GatewayGroups::entries($doc) as $id=>$group) {
 			if ($group->name !== $name) continue;
 			$decision = $decisions[$id] ?? null;
 			foreach ($decision['members'] ?? [] as $member) {
 				$path = $decision['paths'][$member] ?? null;
-				if ($path === null) continue;
+				if ($path === null || !DynamicGateway::resolved($path)) continue;
 				$address = explode('%', $path['gateway'], 2)[0];
-				if (IpLiteral::parse($address)?->version() === $family) return self::path($address, $path['device']);
+				if (IpLiteral::parse($address)?->version() === $family) return self::path($address, $path['device'], ($confirmed['gateways'][$member]['nonlocal'] ?? false) === true);
 			}
 			return null;
 		}
 		return null;
 	}
 
-	private static function path(string $gateway, string $device): array {
-		return ['gateway'=>$gateway, 'device'=>$device, 'scoped'=>str_starts_with($gateway, 'fe80:') ? "$gateway%$device" : $gateway];
+	private static function path(string $gateway, string $device, bool $nonlocal = false): array {
+		return ['gateway'=>$gateway, 'device'=>$device, 'scoped'=>str_starts_with($gateway, 'fe80:') ? "$gateway%$device" : $gateway]
+			+ ($nonlocal ? ['nonlocal'=>true] : []);
 	}
 
 	/**
@@ -124,6 +125,9 @@ final readonly class DefaultGatewayRoute {
 
 	private function point(IpDefaultRoute $table, array $target, int $family, array &$owned): string {
 		$expected = ['gateway'=>$target['gateway'], 'device'=>$target['device']];
+		if (($target['nonlocal'] ?? false) === true) {
+			$table->addHostRoute($target['scoped'], $target['device']);
+		}
 		$current = $table->current();
 		if ($current === $expected) {
 			if (isset($owned[$family])) $owned[$family] = $expected;
@@ -145,8 +149,15 @@ final readonly class DefaultGatewayRoute {
 			unset($owned[$family]);
 			return 'automatic';
 		}
+		if (!RouteGateway::validAddress($builtin['address'])) {
+			// A DHCP or PPP gateway with no current lease or peer retains its name only.
+			return 'unavailable';
+		}
 		$device = InterfaceBinding::forRole($doc, 'wan')->device;
-		$target = self::path($builtin['address'], $device);
+		$target = self::path($builtin['address'], $device, ($family === 4 && (RoutingLinks::fromDocument($doc)->links['wan'][4]['prefix'] ?? 0) === 32));
+		if (isset($target['nonlocal'])) {
+			$table->addHostRoute($target['scoped'], $device);
+		}
 		if (!$table->replace($target['scoped'], $device, true) || $table->current() !== ['gateway'=>$target['gateway'], 'device'=>$device]) {
 			// The record stays, so the next reconcile tries again.
 			throw new RuntimeException('The WAN default route could not be restored.');

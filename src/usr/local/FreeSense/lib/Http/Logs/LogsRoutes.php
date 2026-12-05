@@ -22,6 +22,7 @@ final readonly class LogsRoutes implements FeatureRoutes {
 			LogDisplayForm::PATH => ManagementRoute::LogDisplay,
 			DefaultRuleLogForm::PATH => ManagementRoute::DefaultRuleLogging,
 			LogStorageForm::PATH => ManagementRoute::LogStorage,
+			LogPolicyForm::PATH => ManagementRoute::LogPolicy,
 			RemoteSyslogForm::PATH => ManagementRoute::RemoteSyslog,
 			RemoteSyslogActivationForm::PATH => ManagementRoute::RemoteSyslogActivation,
 			'/assets/status/remote-syslog.js' => ManagementRoute::RemoteSyslogScript,
@@ -54,7 +55,7 @@ final readonly class LogsRoutes implements FeatureRoutes {
 			[ApiPermission::LiveFirewallLogs, ManagementRoute::LiveFilterLog],
 			[ApiPermission::FirewallLogSummary, ManagementRoute::FilterLogSummary],
 			[ApiPermission::FirewallLogs, ManagementRoute::FilterLog],
-			[ApiPermission::LogDisplay, ManagementRoute::LogDisplay, ManagementRoute::LogStorage, ManagementRoute::DefaultRuleLogging,
+			[ApiPermission::LogDisplay, ManagementRoute::LogDisplay, ManagementRoute::LogStorage, ManagementRoute::LogPolicy, ManagementRoute::DefaultRuleLogging,
 				ManagementRoute::RemoteSyslog, ManagementRoute::RemoteSyslogActivation],
 			[null, ManagementRoute::LogDisplayScript, ManagementRoute::RemoteSyslogScript, ManagementRoute::FilterLogScript,
 				ManagementRoute::FilterLogSummaryScript],
@@ -69,6 +70,10 @@ final readonly class LogsRoutes implements FeatureRoutes {
 			'saveDefaultRuleLogging' => new DefaultRuleLogForm(),
 			RemoteSyslogForm::OPERATION => new RemoteSyslogForm(),
 			RemoteSyslogActivationForm::OPERATION => new RemoteSyslogActivationForm(),
+			LogPolicyForm::OPERATION => new LogPolicyForm(),
+			LogOverridesForm::OPERATION => new LogOverridesForm(),
+			ClearLogForm::Clear->value => ClearLogForm::Clear,
+			ClearLogForm::Reset->value => ClearLogForm::Reset,
 		];
 	}
 }

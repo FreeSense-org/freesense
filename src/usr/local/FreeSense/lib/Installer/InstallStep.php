@@ -6,10 +6,13 @@ namespace FreeSense\Installer;
 
 use InvalidArgumentException;
 
-/* One external command with a label for the progress display. Optional steps may fail without stopping the install. */
+/*
+ * One external command with a label for the progress display. Optional steps may fail without stopping the install.
+ * A step may carry text for the command's standard input (the disk passphrase for geli): it is never part of line(), the log or the plan output.
+ */
 final readonly class InstallStep {
 	/** @param list<string> $argv absolute-path-free command words, run without a shell */
-	public function __construct(public string $label, public array $argv, public bool $optional = false) {
+	public function __construct(public string $label, public array $argv, public bool $optional = false, #[\SensitiveParameter] public ?string $input = null) {
 		if ($argv === [] || $label === '') {
 			throw new InvalidArgumentException('An install step needs a label and a command.');
 		}

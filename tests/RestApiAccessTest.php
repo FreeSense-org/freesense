@@ -146,8 +146,9 @@ $grants = static fn(string $header): ApiIdentity => ApiIdentity::authenticate($s
 $operator = $grants($sessions['operator']);
 $allowed = array_values(array_filter(ApiPermission::cases(), static fn(ApiPermission $p): bool => $operator->allows($p)));
 foreach ($allowed as $permission) {
-	// Interface status, and what every account may keep for itself: its appearance and its second factor.
-	ok(in_array($permission, [ApiPermission::Interfaces, ApiPermission::EditOwnAppearance, ApiPermission::OwnTwoFactor], true), "The session was widened to {$permission->value}.");
+	// Interface status with its connection control (one page privilege, as in 1.2), and what every account may keep for itself:
+	// its appearance and its second factor.
+	ok(in_array($permission, [ApiPermission::Interfaces, ApiPermission::ControlInterfaces, ApiPermission::EditOwnAppearance, ApiPermission::OwnTwoFactor], true), "The session was widened to {$permission->value}.");
 }
 ok(array_values(array_filter(ApiPermission::cases(), static fn(ApiPermission $p): bool => $grants($sessions['nobody2'])->allows($p)))
 	=== [ApiPermission::EditOwnAppearance, ApiPermission::OwnTwoFactor], 'An account without privileges can change only its own appearance and second factor.');
@@ -170,6 +171,9 @@ foreach (['/api/v1/system/rest-api/settings', '/api/v1/system/rest-api/listeners
 	'/api/v1/system/rest-api/explorer'] as $path) {
 	ok($call('GET', $path, $sessions['apiadmin'])[0] === 200, "The settings privilege opens $path.");
 }
+[$openStatus, $openBody] = $call('GET', '/api/v1/openapi.json', $sessions['apiadmin']);
+ok($openStatus === 200 && ($openBody['openapi'] ?? '') === '3.1.0' && isset(((array)$openBody['paths'])['/api/v1/system/rest-api/explorer']), 'The OpenAPI document lists the readable endpoints.');
+ok($call('GET', '/api/v1/openapi.json', 'Bearer fsk_' . str_repeat('0', 12) . '_' . str_repeat('a', 43))[0] === 401, 'The OpenAPI document needs a credential.');
 ok($call('GET', '/api/v1/system/rest-api/my-keys', $sessions['apiadmin'])[0] === 403, 'Own API keys need REST API access.');
 ok($call('GET', '/api/v1/system/rest-api/my-keys', $sessions['automation'])[0] === 200, 'An account with REST API access has its key page.');
 

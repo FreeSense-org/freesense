@@ -102,6 +102,39 @@ final readonly class ServerService {
 		return LeasePage::read($this->process->leasePage($after ?? 'start', $limit + 1), $subnets, $after, $limit, time(), $includeReservation);
 	}
 
+	/**
+	 * The Pools and High availability parts of the lease status page. Each part is empty when its source cannot be read, so a
+	 * missing high availability hook or an oversized lease table never hides the leases themselves.
+	 *
+	 * @return array{pools:list<array<string,mixed>>,ha:list<array<string,mixed>>}
+	 */
+	public function summary(): array {
+		$summary = ['pools' => [], 'ha' => []];
+		if (!$this->running()) return $summary;
+		$receipt = $this->receipt();
+		$config = json_decode($receipt['config'], true, flags: JSON_THROW_ON_ERROR)['Dhcp4'];
+		$roles = array_column($receipt['scopes'], 'interface', 'id');
+		$subnets = array_map(static fn(array $subnet): array => $subnet + ['role' => $roles[$subnet['id']] ?? null], $config['subnet4'] ?? []);
+		try {
+			$summary['pools'] = PoolUtilisation::rows($subnets, $this->process->leaseAll(), time());
+		} catch (Throwable) {
+		}
+		foreach ($config['hooks-libraries'] ?? [] as $hook) {
+			$ha = is_array($hook) && is_array($hook['parameters']['high-availability'][0] ?? null) ? $hook['parameters']['high-availability'][0] : null;
+			if ($ha === null) continue;
+			$names = ['local' => (string)($ha['this-server-name'] ?? '')];
+			foreach ($ha['peers'] ?? [] as $peer) {
+				if (is_array($peer) && ($peer['name'] ?? null) !== $names['local']) $names['remote'] = (string)($peer['name'] ?? '');
+			}
+			try {
+				$summary['ha'] = HaStatus::nodes($this->process->status(), is_int($ha['heartbeat-delay'] ?? null) ? $ha['heartbeat-delay'] : 10000, $names);
+			} catch (Throwable) {
+			}
+			break;
+		}
+		return $summary;
+	}
+
 	/** Raw leases of the verified running server; empty when stopped. */
 	public function rawLeases(): array {
 		return $this->running() ? $this->process->leaseAll() : [];

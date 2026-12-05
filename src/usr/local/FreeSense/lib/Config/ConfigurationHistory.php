@@ -58,19 +58,27 @@ final class ConfigurationHistory {
 			}
 			ConfigurationDocument::parse($entry->xml);
 			$entry = get_object_vars($entry);
+			// An attribution that does not verify is dropped, the backup itself stays usable.
+			$note = ['user' => $entry['user'] ?? null, 'description' => $entry['description'] ?? null];
+			unset($entry['user'], $entry['description']);
+			if (ChangeAttribution::valid($note)) $entry += $note;
 		}
 		unset($entry);
 		return new self($entries, $limit);
 	}
 
-	public function remember(string $xml): ?string {
+	/** @param array{user:string,description:string}|null $note who made this configuration and what they did */
+	public function remember(string $xml, ?array $note = null): ?string {
 		$limit = $this->limit ?? self::DEFAULT_LIMIT;
 		if ($limit === 0) {
 			return null;
 		}
 		$hash = hash('sha256', $xml);
+		$known = array_values(array_filter($this->entries, static fn(array $entry): bool => $entry['sha256'] === $hash))[0] ?? [];
 		$entries = array_filter($this->entries, static fn(array $entry): bool => $entry['sha256'] !== $hash);
-		array_unshift($entries, ['sha256' => $hash, 'time' => time(), 'xml' => $xml]);
+		if ($note !== null && !ChangeAttribution::valid($note)) $note = null;
+		$note ??= isset($known['user']) ? ['user' => $known['user'], 'description' => $known['description']] : null;
+		array_unshift($entries, ['sha256' => $hash, 'time' => time(), 'xml' => $xml] + ($note ?? []));
 		return $this->encode(array_slice($entries, 0, $limit + 1), $this->limit);
 	}
 
@@ -111,6 +119,15 @@ final class ConfigurationHistory {
 		$result = [];
 		foreach ($this->previous($current) as $id => $entry) {
 			$result[$id] = gmdate('Y-m-d H:i:s \U\T\C', $entry['time']);
+		}
+		return $result;
+	}
+
+	/** The attribution of each visible revision that has one: id => [user, description]. */
+	public function notes(string $current): array {
+		$result = [];
+		foreach ($this->previous($current) as $id => $entry) {
+			if (isset($entry['user'])) $result[$id] = ['user' => $entry['user'], 'description' => $entry['description']];
 		}
 		return $result;
 	}

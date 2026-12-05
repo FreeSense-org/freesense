@@ -5,8 +5,10 @@ namespace FreeSense\System\Admin;
 
 use DOMDocument;
 use DomainException;
+use FreeSense\Firewall\Aliases\PortRange;
 use FreeSense\Management\WebUiSettings;
 use FreeSense\Notifications\ConfigSection;
+use FreeSense\System\Certificates\ServerChain;
 use FreeSense\System\Ssh\SerialConsoleSettings;
 use FreeSense\System\Ssh\SshdSettings;
 use FreeSense\System\Ssh\SshGuardSettings;
@@ -17,7 +19,7 @@ use FreeSense\Validation\TextFormat;
  * Everything System > Advanced > Admin Access owns in the configuration, under the pinned 1.2 element names. Saving
  * validates every value first and writes only the elements whose value changed; the dropped options of the pinned page
  * (protocol, redirect, OCSP, worker count, login autocomplete, referer check, roaming) and every other section stay exactly
- * as they were. The TCP port and certificate of the paired HTTPS listener belong to console option 3 and are only reported.
+ * as they were. The TCP port (kept in `lan_webui/port`) and the certificate (`webgui/ssl-certref`) of the WebUI listener are chosen here as in 1.2; the form applies a port change through the confirmed firewall permit.
  */
 final class AdminAccessConfig {
 	public const int MAX_NAMES = 32;
@@ -41,6 +43,8 @@ final class AdminAccessConfig {
 			$values[$field] = $sections[$section ?? '']->flag($element);
 		}
 		$values['althostnames'] = self::words($sections['webgui']->text('althostnames'));
+		$values['webguiport'] = self::listenerPort($document);
+		$values['ssl-certref'] = ServerChain::webUiReference($document);
 		$values['sshport'] = self::number($sections['ssh']->text('port'), SshdSettings::DEFAULT_PORT, 65535);
 		$authentication = $sections['ssh']->text('sshdkeyonly');
 		$values['sshdkeyonly'] = in_array($authentication, SshdSettings::AUTHENTICATION, true) ? $authentication : SshdSettings::PASSWORD_OR_KEY;
@@ -121,6 +125,9 @@ final class AdminAccessConfig {
 				$writer->section($section)->setFlag($element, $after[$field]);
 			}
 		}
+		if ($after['ssl-certref'] !== $before['ssl-certref']) {
+			$writer->section('webgui')->setOrRemove('ssl-certref', $after['ssl-certref']);
+		}
 		if ($after['althostnames'] !== $before['althostnames']) {
 			$writer->section('webgui')->setOrRemove('althostnames', implode(' ', $after['althostnames']));
 		}
@@ -163,9 +170,19 @@ final class AdminAccessConfig {
 			if (!TextFormat::NetworkHost->accepts($name)) throw new InvalidField('althostnames', 'Alternate hostname ' . $name . ' is not a valid hostname or address.');
 		}
 		$after['althostnames'] = $names;
+		$webPort = $fields['webguiport'] ?? $before['webguiport'];
+		if (!is_int($webPort) || !PortRange::validPort($webPort)) throw new InvalidField('webguiport', 'A valid port number must be specified.');
+		$after['webguiport'] = $webPort;
+		$certificate = $fields['ssl-certref'] ?? $before['ssl-certref'];
+		if (!is_string($certificate)) throw new InvalidField('ssl-certref', 'Choose a certificate.');
+		if ($certificate !== '' && $certificate !== $before['ssl-certref']) {
+			$problem = ServerChain::problem($document, $certificate, time());
+			if ($problem !== null) throw new InvalidField('ssl-certref', $problem);
+		}
+		$after['ssl-certref'] = $certificate;
 		$port = $fields['sshport'] ?? $before['sshport'];
 		if (!is_int($port) || $port < 1 || $port > 65535) throw new InvalidField('sshport', 'A valid port number must be specified.');
-		if ($port === self::listenerPort($document)) throw new InvalidField('sshport', 'The secure shell port must differ from the webConfigurator port.');
+		if ($port === $webPort) throw new InvalidField('sshport', 'The secure shell port must differ from the webConfigurator port.');
 		$after['sshport'] = $port;
 		$mode = $fields['sshdkeyonly'] ?? $before['sshdkeyonly'];
 		if (!in_array($mode, SshdSettings::AUTHENTICATION, true)) throw new InvalidField('sshdkeyonly', 'Choose one of the listed authentication methods.');

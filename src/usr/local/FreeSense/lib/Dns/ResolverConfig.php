@@ -109,12 +109,50 @@ final readonly class ResolverConfig {
 			$zone = [$domain, $settings->listener->zoneType];
 		}
 		return new self($listeners, $automatic, $answers ? ResolverClientNetworks::allowed($doc, $settings->listen, $interfaces, $ipv6) : [],
-			$outgoing, $refuse, $loopback6, [...$own, ...DhcpRegistration::records($doc, $settings->hosts)], $settings->forwarders,
+			$outgoing, $refuse, $loopback6, [...$own, ...DhcpRegistration::records($doc, $settings->hosts)], self::upstreams($doc, $settings, $interfaces),
 			$settings->zones, $settings->tls, $settings->options, $settings->accessRules, $settings->dnssec, $ipv6,
 			\FreeSense\Dhcp\LeaseRegistration::wanted($doc), \FreeSense\Vpn\OpenVpn\ClientRegistration::wanted($doc),
 			!(new DOMXPath($doc))->evaluate('boolean(/freesense/system/webgui/nodnsrebindcheck)'), $settings->listener,
 			$settings->listener->tls ? $settings->listener->material($doc) : [], $zone, self::dns64($doc, $settings, $interfaces, $ipv6),
 			ResolverCustomOptions::lines($settings->customOptions));
+	}
+
+	/**
+	 * The upstreams of the root forward zone: the saved forwarders and, in forwarding mode, the System DNS servers (the saved
+	 * ones and those learned from WAN DHCP/PPP or a VPN while "DNS Server Override" allows it). A learned server that is this
+	 * firewall itself, scoped, or not a unicast address is skipped rather than refused: the lease decides it, not the operator.
+	 * @return list<string>
+	 */
+	public static function upstreams(DOMDocument $doc, ResolverSettings $settings, InterfaceSnapshot $interfaces, string $root = ''): array {
+		$servers = $settings->forwarders;
+		if (!$settings->forwardSystem) {
+			return $servers;
+		}
+		$known = array_map(static fn(string $endpoint): string => explode('#', $endpoint, 2)[0], $servers);
+		$local = [];
+		foreach ($interfaces->devices as $device) {
+			foreach ([...$device['inet'], ...$device['inet6']] as $entry) {
+				$local[] = inet_ntop(inet_pton(explode('%', $entry['address'], 2)[0]));
+			}
+		}
+		$names = [];
+		try {
+			foreach (\FreeSense\System\GeneralSettings::fromDocument($doc)->dnsServers as $entry) {
+				$names[$entry->address] = $entry->hostname;
+			}
+		} catch (\Throwable) {
+			// Unreadable General Setup: no TLS names.
+		}
+		foreach (Forwarder\ForwarderConfig::systemServers($doc, $root) as $address) {
+			$server = str_contains($address, '%') ? null : SystemNameServers::address($address);
+			if ($server === null || str_starts_with($server, '127.') || $server === '::1' || in_array($server, $known, true) || in_array($server, $local, true)) {
+				continue;
+			}
+			$identity = $settings->tls ? ($names[$address] ?? null) : null;
+			$servers[] = $server . ($identity !== null && \FreeSense\Validation\TextFormat::Hostname->accepts($identity) ? '#' . strtolower($identity) : '');
+			$known[] = $server;
+		}
+		return $servers;
 	}
 
 	/**

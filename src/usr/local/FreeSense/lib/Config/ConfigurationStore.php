@@ -83,6 +83,8 @@ final readonly class ConfigurationStore
 			return [
 				'current' => gmdate('Y-m-d H:i:s \U\T\C', filemtime($this->path())),
 				'revisions' => (object)$history->descriptions($current),
+				'notes' => (object)$history->notes($current),
+				'currentNote' => $this->revisionNote($current),
 				'format' => ConfigurationDocument::FORMAT,
 				'currentBytes' => strlen($current),
 				'revisionBytes' => (object)$history->sizes($current),
@@ -257,6 +259,40 @@ final readonly class ConfigurationStore
 		}
 	}
 
+	/** The attribution recorded for exactly this configuration text, if any. */
+	private function revisionNote(string $xml): ?array
+	{
+		$file = $this->directory . '/config-revision.json';
+		try {
+			$stored = file_exists($file) && !is_link($file) ? PrivateFile::read($file, 4096) : null;
+			$record = $stored === null ? null : json_decode($stored, true, 4, JSON_THROW_ON_ERROR);
+		} catch (\Throwable) {
+			return null;
+		}
+		$note = is_array($record) ? ['user' => $record['user'] ?? null, 'description' => $record['description'] ?? null] : null;
+		return is_array($record) && ($record['sha256'] ?? null) === hash('sha256', $xml) && ChangeAttribution::valid($note) ? $note : null;
+	}
+
+	/** Note who made the configuration just written; best effort, a failure never loses the change itself. */
+	private function recordRevision(string $xml): void
+	{
+		$file = $this->directory . '/config-revision.json';
+		try {
+			$note = ChangeAttribution::current();
+			if ($note === null) {
+				if (file_exists($file) || is_link($file)) unlink($file);
+				return;
+			}
+			PrivateFile::replace($file, json_encode(['sha256' => hash('sha256', $xml)] + $note, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+			// "Configuration changes" of the log settings (pinned `syslog/logconfigchanges`): one system log line per change.
+			if (\FreeSense\System\Logs\LogPolicy::logsConfigChanges(ConfigurationDocument::parse($xml)) && openlog('freesense-config', LOG_PID, LOG_USER)) {
+				syslog(LOG_NOTICE, 'Configuration changed by ' . $note['user'] . ': ' . $note['description']);
+				closelog();
+			}
+		} catch (\Throwable) {
+		}
+	}
+
 	private function replace(string $xml): void
 	{
 		if (file_exists($this->path())) {
@@ -270,10 +306,11 @@ final readonly class ConfigurationStore
 			} catch (InvalidArgumentException) {
 				$previous = null;
 			}
-			if ($previous !== null && ($history = $this->history()->remember($previous)) !== null) {
+			if ($previous !== null && ($history = $this->history()->remember($previous, $this->revisionNote($previous))) !== null) {
 				PrivateFile::replace($this->directory . '/config-history.json', $history);
 			}
 		}
 		PrivateFile::replace($this->path(), $xml);
+		$this->recordRevision($xml);
 	}
 }

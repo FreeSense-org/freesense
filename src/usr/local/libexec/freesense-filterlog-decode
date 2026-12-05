@@ -5,14 +5,14 @@ declare(strict_types=1);
 use FreeSense\Firewall\FilterLog\FilterLogWorker;
 
 require dirname(__DIR__) . '/FreeSense/autoload.php';
-if ($argc !== 1) {
+if ($argc > 2 || ($argc === 2 && $argv[1] !== '--ignore-ip-options')) {
 	exit(64);
 }
 try {
 	if (!openlog('filterlog', LOG_PID | LOG_NDELAY, LOG_LOCAL0)) {
 		exit(1);
 	}
-	(new FilterLogWorker(static fn(string $line): bool => syslog(LOG_INFO, $line)))->run(STDIN, STDOUT);
+	(new FilterLogWorker(static fn(string $line): bool => syslog(LOG_INFO, $line), $argc === 2))->run(STDIN, STDOUT);
 } catch (Throwable) {
 	exit(1);
 } finally {

@@ -15,6 +15,9 @@ enum RuleFamily: string {
 		if ($value === 'any' || InterfaceSelectors::stored($value) || InterfaceSelectors::native($value)) {
 			return true;
 		}
+		if (InterfaceSelectors::ruleOnly($value)) {
+			return !(InterfaceSelectors::ipv4Only($value) && $this === self::Ipv6);
+		}
 		if (is_string($value) && str_starts_with($value, '@')) {
 			return AddressAliases::validName(substr($value, 1));
 		}

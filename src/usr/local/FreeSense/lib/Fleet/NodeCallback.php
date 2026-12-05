@@ -19,6 +19,9 @@ final readonly class NodeCallback {
 	public const string BACKUP_PATH = '/api/v1/packages/fleet-backup';
 	public const string TIME_PATH = '/api/v1/packages/fleet-time';
 	public const string DNS_PATH = '/api/v1/packages/fleet-dns';
+	public const string SNMP_PATH = '/api/v1/packages/fleet-snmp';
+	public const string SYSLOG_PATH = '/api/v1/packages/fleet-syslog';
+	public const string VAULT_PATH = '/api/v1/packages/fleet-vault';
 	public const int PORT = 8444;
 	public const string PATH = '/api/v1/packages/fleet-heartbeat';
 

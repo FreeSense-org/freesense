@@ -10,7 +10,7 @@ use DOMDocument;
  * element map of one entry (an empty string is a presence flag). Records are validated here only; DeviceService builds them.
  */
 interface DeviceKind {
-	/** Short key: vlan, qinq, lagg, bridge, gif, gre, vxlan. */
+	/** Short key: vlan, qinq, lagg, wireless, bridge, gif, gre, vxlan. */
 	public function key(): string;
 
 	/** @return array{string,string} section and entry element, for example ['vlans','vlan'] */
