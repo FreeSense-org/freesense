@@ -14,7 +14,6 @@ final class TabGroups {
 	public static function standard(): array {
 		$page = static fn(string $label, string $pageId, array $extra = []): array => ['label' => $label, 'pageId' => $pageId] + $extra;
 		$path = static fn(string $label, string $path, string $grant, array $extra = []): array => ['label' => $label, 'path' => $path, 'grant' => $grant] + $extra;
-		$todo = static fn(string $label): array => ['label' => $label, 'notPorted' => true];
 		$group = static fn(string $id, string $label, array $items, array $extra = []): array => ['id' => $id, 'label' => $label, 'items' => $items] + $extra;
 		// A System Logs view: one page, the log named in the query (the catalogue of FreeSense\System\Logs\LogCatalog).
 		$log = static fn(string $id): string => '/status/logs/system?log=' . $id;
