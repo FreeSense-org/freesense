@@ -129,7 +129,7 @@ final readonly class LocalPrivileges {
 		if (!$system && !$member) {
 			return $grants;
 		}
-		$pages = array_filter(Accounts\PrivilegeCatalog::standard()->ids(), static fn(string $id): bool => str_starts_with($id, 'page-'));
+		$pages = array_filter(Accounts\PrivilegeCatalog::standard()->ids(), static fn(string $id): bool => str_starts_with($id, 'page-') && !isset(Accounts\PrivilegeCatalog::STRONG[$id]));
 		return array_values(array_unique([...$grants, ...$pages, self::ADMINISTRATOR]));
 	}
 

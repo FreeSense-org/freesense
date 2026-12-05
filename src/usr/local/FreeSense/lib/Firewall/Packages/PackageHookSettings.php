@@ -22,7 +22,11 @@ final readonly class PackageHookSettings {
 	public const int MAX_PACKAGES = 16;
 	public const int MAX_INTERFACES = 16;
 
-	/** @param array<string,array{enable:bool,redirects:array<string,list<string>>}> $packages */
+	/**
+	 * `declaration` is the canonical declaration the package had when the operator last saved its choices. It keeps the package's block
+	 * rules in force when its registration is missing later (uninstalled without removal, damaged): see PackageHook::fromDocument().
+	 * @param array<string,array{enable:bool,redirects:array<string,list<string>>,declaration?:array}> $packages
+	 */
 	private function __construct(public array $packages) {}
 
 	private static function section(DOMDocument $doc, bool $create = false): ?DOMElement {
@@ -49,6 +53,12 @@ final readonly class PackageHookSettings {
 		$packages = [];
 		foreach ($saved as $id => $entry) {
 			$id = (string)$id;
+			if (is_array($entry) && array_keys($entry) === ['enable', 'redirects', 'declaration']) {
+				$declaration = PackageHookDeclaration::fromCanonical($id, $entry['declaration']);
+				unset($entry['declaration']);
+			} else {
+				$declaration = null;
+			}
 			if (!PackageHookDeclaration::validPackageId($id) || !is_array($entry) || array_keys($entry) !== ['enable', 'redirects']
 				|| !is_bool($entry['enable']) || !is_array($entry['redirects']) || ($entry['redirects'] !== [] && array_is_list($entry['redirects']))
 				|| count($entry['redirects']) > PackageHookDeclaration::MAX_REDIRECTS) {
@@ -67,7 +77,7 @@ final readonly class PackageHookSettings {
 				$redirects[$redirect] = $roles;
 			}
 			ksort($redirects, SORT_STRING);
-			$packages[$id] = ['enable' => $entry['enable'], 'redirects' => $redirects];
+			$packages[$id] = ['enable' => $entry['enable'], 'redirects' => $redirects] + ($declaration === null ? [] : ['declaration' => $declaration]);
 		}
 		ksort($packages, SORT_STRING);
 		return new self($packages);
@@ -90,7 +100,7 @@ final readonly class PackageHookSettings {
 			}
 		}
 		$packages = $this->packages;
-		$packages[$package] = ['enable' => $enable, 'redirects' => array_filter($redirects, static fn(array $chosen): bool => $chosen !== [])];
+		$packages[$package] = ['enable' => $enable, 'redirects' => array_filter($redirects, static fn(array $chosen): bool => $chosen !== []), 'declaration' => $declaration];
 		return self::fromJson(json_encode($packages, JSON_THROW_ON_ERROR));
 	}
 

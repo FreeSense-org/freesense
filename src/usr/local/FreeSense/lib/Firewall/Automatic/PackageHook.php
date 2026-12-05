@@ -44,9 +44,11 @@ final readonly class PackageHook {
 		$bindings = null;
 		$packages = [];
 		foreach ($settings as $id => $choice) {
-			// A package that is gone, disabled or that no longer declares a hook contributes nothing: fail closed.
-			if (!$choice['enable'] || !isset($installed[$id])) continue;
-			$declaration = $installed[$id]->pfHook;
+			if (!$choice['enable']) continue;
+			// An enabled package whose registration is missing or damaged keeps the declaration it had when the operator saved its choices:
+			// its block rules stay in force until the operator turns the hook off or removes it. Dropping them would lift a block silently.
+			$declaration = isset($installed[$id]) ? $installed[$id]->pfHook : ($choice['declaration'] ?? throw new DomainException(
+				"The package $id has its firewall hook enabled but is not registered, and no earlier declaration is saved. Reinstall the package or turn its firewall hook off."));
 			$redirects = [];
 			foreach ($choice['redirects'] as $redirect => $roles) {
 				if (!isset($declaration['redirects'][$redirect])) {
@@ -68,6 +70,20 @@ final readonly class PackageHook {
 			$packages[$id] = ['blocks' => $declaration['blocks'], 'redirects' => $redirects];
 		}
 		return $packages === [] ? null : self::fromInput(['packages' => $packages]);
+	}
+
+	/**
+	 * @return list<string> the enabled packages whose firewall hook runs from the saved declaration because the package is not registered:
+	 *                      shown to the operator with the activation state (ApplyChanges::status)
+	 */
+	public static function unregistered(DOMDocument $doc, ?string $prefix = null): array {
+		$prefix ??= getenv('FREESENSE_PACKAGE_PREFIX') ?: self::PREFIX;
+		$installed = array_filter(PackageRegistration::installed($prefix), static fn(PackageRegistration $item): bool => $item->pfHook !== null);
+		$missing = [];
+		foreach (PackageHookSettings::fromDocument($doc)->packages as $id => $choice) {
+			if ($choice['enable'] && !isset($installed[$id])) $missing[] = (string)$id;
+		}
+		return $missing;
 	}
 
 	public static function fromInput(mixed $input): self {

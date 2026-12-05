@@ -254,6 +254,9 @@ final readonly class PackageRegistration {
 			throw new FormError(403, 'forbidden', 'Only an administrator with all pages may compare full configurations.');
 		}
 		$provider = $this->provider();
+		if ($provider instanceof IdentityAwarePackagePage && $identity !== null) {
+			$provider = $provider->forIdentity($identity);
+		}
 		if ($this->queryFields === []) {
 			return $provider->values();
 		}

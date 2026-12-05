@@ -208,6 +208,16 @@ final readonly class ApiIdentity
 			&& $this->allows(ApiPermission::Interfaces);
 	}
 
+	/**
+	 * Whether a strong grant (PrivilegeCatalog::STRONG) is stored for this user. The administrator marker and `page-all` never stand for it.
+	 * A read-only account or credential does not hold it.
+	 */
+	public function holdsStrong(string $grant): bool
+	{
+		return isset(Accounts\PrivilegeCatalog::STRONG[$grant]) && $this->served() && !$this->readonly
+			&& !in_array('user-config-readonly', $this->grants, true) && in_array($grant, $this->effective(), true);
+	}
+
 	public function allowsPackage(string $area, string $pageGrant, bool $write): bool
 	{
 		return $this->served() && ApiPermission::permitsArea($this->effective(), $this->scopes, $area, $pageGrant, $write, $this->readonly);

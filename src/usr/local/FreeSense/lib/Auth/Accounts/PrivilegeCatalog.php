@@ -236,6 +236,15 @@ final readonly class PrivilegeCatalog {
 			"Allow edit access to the 'OpenVPN: Client Specific Override' advanced settings field.", true],
 	];
 
+	/**
+	 * Strong grants: listed and assignable like any other, but never implied. `page-all` and the administrator marker do not expand to them;
+	 * a user holds one only when it is stored in the user's or a group's privileges. id => [label, description].
+	 */
+	public const array STRONG = [
+		'page-services-haproxy-advanced' => ['WebCfg - Services: HAProxy advanced and Lua',
+			'Allow changes to the raw directives and Lua scripts that HAProxy runs as root, and confirm raw content that came from an import. Never implied by All pages.'],
+	];
+
 	/** @var array<string,array{label:string,description:string,warning?:string}> */
 	private array $entries;
 
@@ -254,6 +263,9 @@ final readonly class PrivilegeCatalog {
 		}
 		foreach (self::SPECIAL as $id => [$label, $description, $warning]) {
 			$entries[$id] = ['label' => $label, 'description' => $description] + ($warning ? ['warning' => self::ROOT_WARNING] : []);
+		}
+		foreach (self::STRONG as $id => [$label, $description]) {
+			$entries[$id] = ['label' => $label, 'description' => $description, 'warning' => self::ROOT_WARNING];
 		}
 		foreach ($packageGrants as $package) {
 			if (preg_match('/\Apage-[a-z0-9-]+\z/', $package['grant']) === 1 && !isset($entries[$package['grant']])) {

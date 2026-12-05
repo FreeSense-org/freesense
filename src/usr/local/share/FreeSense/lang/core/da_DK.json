@@ -8637,5 +8637,6 @@
 	"Templates": "Skabeloner",
 	"Force service restart": "Gennemtving genstart af tjeneste",
 	"CA": "Certifikatudsteder",
-	"HAProxy": "HAProxy"
+	"HAProxy": "HAProxy",
+	"The firewall hook of the package %s is enabled but the package is not registered; its saved block rules stay in force. Reinstall the package or turn its firewall hook off.": "Firewall-krogen for pakken %s er aktiveret, men pakken er ikke registreret; dens gemte blokeringsregler forbliver gældende. Geninstaller pakken eller slå dens firewall-krog fra."
 }

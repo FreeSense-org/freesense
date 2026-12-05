@@ -7,6 +7,7 @@ use Closure;
 use DOMDocument;
 use DomainException;
 use FreeSense\Config\ConfigurationStore;
+use FreeSense\Firewall\Automatic\PackageHook;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
@@ -51,6 +52,15 @@ final readonly class ApplyChanges {
 			($this->afterApply ?? static function (): void {})();
 		} catch (Throwable $failure) {
 			$warning = $failure->getMessage();
+		}
+		// A package whose registration is missing keeps its saved block rules; say so, so that nobody assumes they were lifted.
+		try {
+			$missing = PackageHook::unregistered($this->store->document());
+		} catch (InvalidArgumentException | DomainException | RuntimeException) {
+			$missing = [];
+		}
+		if ($missing !== []) {
+			$warning = ($warning === null ? '' : $warning . ' ') . sprintf('The firewall hook of the package %s is enabled but the package is not registered; its saved block rules stay in force. Reinstall the package or turn its firewall hook off.', implode(', ', $missing));
 		}
 		return ['message' => 'The changes have been applied successfully.' . ($warning === null ? '' : ' ' . $warning)] + $this->status();
 	}

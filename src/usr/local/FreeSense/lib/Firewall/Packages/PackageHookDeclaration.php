@@ -55,6 +55,24 @@ final class PackageHookDeclaration {
 	}
 
 	/**
+	 * The canonical form parse() returned, read back from storage and validated again by the same grammar. A changed or tampered copy is refused.
+	 * @return array{tables:array<string,int>,blocks:list<array>,redirects:array<string,array>}
+	 */
+	public static function fromCanonical(string $package, mixed $saved): array {
+		if (!is_array($saved) || array_keys($saved) !== ['tables', 'blocks', 'redirects'] || !is_array($saved['tables']) || !is_array($saved['redirects'])) {
+			throw new InvalidArgumentException('Invalid saved package firewall hook declaration.');
+		}
+		$hook = ['tables' => array_map(static fn(mixed $max): array => ['maxEntries' => $max], $saved['tables']), 'blocks' => $saved['blocks'],
+			'redirects' => array_map(static fn(mixed $row): mixed => is_array($row) && array_key_exists('to_port', $row)
+				? ['protocol' => $row['protocol'] ?? null, 'ports' => $row['ports'] ?? null, 'family' => $row['family'] ?? null, 'toPort' => $row['to_port']] : $row, $saved['redirects'])];
+		$parsed = self::parse($package, $hook);
+		if ($parsed !== $saved) {
+			throw new InvalidArgumentException('Invalid saved package firewall hook declaration.');
+		}
+		return $parsed;
+	}
+
+	/**
 	 * Validate the `pfHook` object of a registration and return its canonical form.
 	 * @return array{tables:array<string,int>,blocks:list<array{table:string,direction:string,family:string}>,redirects:array<string,array{protocol:string,ports:list<int>,family:string,to_port:int}>}
 	 */

@@ -661,10 +661,14 @@ final readonly class ManagementRouter {
 		} else {
 			try {
 				$execute = static function (DOMDocument $doc, ?SavedCandidate $active = null) use ($authorize, $form, $values, $commandId): array {
+					$identity = null;
 					if ($active === null) {
-						$authorize($doc);
+						$identity = $authorize($doc);
 					}
 					$provider = $form->provider();
+					if ($provider instanceof Packages\IdentityAwarePackagePage && $identity !== null) {
+						$provider = $provider->forIdentity($identity);
+					}
 					$action = substr($commandId, strlen("package.{$form->id}."));
 					if ($active !== null) {
 						if (!$provider instanceof ConfirmedPackagePage) {

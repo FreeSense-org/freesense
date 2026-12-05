@@ -8636,5 +8636,6 @@
 	"Templates": "Vorlagen",
 	"Force service restart": "Dienstneustart erzwingen",
 	"CA": "Zertifizierungsstelle",
-	"HAProxy": "HAProxy"
+	"HAProxy": "HAProxy",
+	"The firewall hook of the package %s is enabled but the package is not registered; its saved block rules stay in force. Reinstall the package or turn its firewall hook off.": "Der Firewall-Hook des Pakets %s ist aktiviert, aber das Paket ist nicht registriert; seine gespeicherten Sperrregeln bleiben in Kraft. Installieren Sie das Paket neu oder schalten Sie seinen Firewall-Hook aus."
 }

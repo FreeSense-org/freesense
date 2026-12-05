@@ -189,8 +189,8 @@ foreach ([
 // ---- Not installed, not enabled, nothing chosen: fail closed -------------------------------------------------------------------------
 hookCheck(SavedCandidate::fromDocument(hookDocument())->packageHook === null && !str_contains(SavedCandidate::fromDocument(hookDocument())->text, 'fspk_'), 'no settings, unchanged policy');
 hookCheck(PackageHook::fromDocument(hookDocument(['shield' => ['enable' => false, 'redirects' => []]])) === null, 'disabled package');
-hookCheck(PackageHook::fromDocument(hookDocument(['ghost' => ['enable' => true, 'redirects' => []]])) === null, 'package not installed');
-hookCheck(PackageHook::fromDocument(hookDocument(['broken' => ['enable' => true, 'redirects' => []]])) === null, 'package with an invalid registration');
+hookRefused(static fn() => PackageHook::fromDocument(hookDocument(['ghost' => ['enable' => true, 'redirects' => []]])), 'an enabled package that was never registered, with no saved declaration');
+hookRefused(static fn() => PackageHook::fromDocument(hookDocument(['broken' => ['enable' => true, 'redirects' => []]])), 'an enabled package with an invalid registration and no saved declaration');
 hookCheck(PackageHook::fromDocument(hookDocument(['gate' => ['enable' => true, 'redirects' => []]])) === null, 'a package that only redirects, with no interface chosen');
 hookRefused(static fn() => PackageHook::fromDocument(hookDocument(['gate' => ['enable' => true, 'redirects' => ['web' => ['opt7']]]])), 'an interface that is not assigned');
 hookRefused(static fn() => PackageHook::fromDocument(hookDocument(['gate' => ['enable' => true, 'redirects' => ['nope' => ['lan']]]])), 'a redirect the package no longer declares');
@@ -199,6 +199,38 @@ hookRefused(static fn() => PackageHook::fromDocument(hookDocument(['shield' => [
 	'twin' => ['enable' => true, 'redirects' => ['dns' => ['lan']]]])), 'two packages redirecting UDP 53 on one interface');
 hookCheck(PackageHook::fromDocument(hookDocument(['shield' => ['enable' => true, 'redirects' => ['dns' => ['lan']]],
 	'twin' => ['enable' => true, 'redirects' => ['dns' => ['opt1']]]])) !== null, 'the same port on other interfaces is fine');
+
+// ---- An enabled package whose registration is missing keeps its saved block rules (fail closed) -----------------------------------
+$saved = $empty->with('shield', $installed['shield']->pfHook, true, ['dns' => ['lan']], ['lan', 'opt1']);
+$savedDoc = hookDocument();
+$saved->write($savedDoc);
+$whole = PackageHook::fromDocument($savedDoc);
+$confirmedText = SavedCandidate::fromDocument($savedDoc)->text;
+$noPackages = sys_get_temp_dir() . '/freesense-pfhook-none-' . bin2hex(random_bytes(6));
+mkdir($noPackages, 0700);
+register_shutdown_function(static fn() => hookRemove($noPackages));
+putenv("FREESENSE_PACKAGE_PREFIX=$noPackages");
+hookCheck(PackageHook::unregistered($savedDoc) === ['shield'], 'the operator is told which hook runs without its registration');
+$kept = PackageHook::fromDocument($savedDoc);
+hookCheck($kept !== null && $kept->input === $whole->input && $kept->blocks() === $whole->blocks() && $kept->tables() === $whole->tables(), 'a missing registration keeps the same block rules and tables');
+hookCheck(SavedCandidate::fromDocument($savedDoc)->text === $confirmedText && str_contains($confirmedText, 'fs:pkg-shield-block-in'), 'the compiled policy is unchanged when the registration is gone');
+$journaled = SavedCandidate::fromInput($candidate->ruleRevision, $candidate->natRevision, SavedCandidate::fromDocument($savedDoc)->input());
+$journaled->requireAssignments($savedDoc);
+hookCheck(true, 'the replay accepts the kept hook');
+$after = ServiceRules::saved($savedDoc, SavedCandidate::fromDocument(hookDocument()), ServiceRules::PACKAGE_HOOK);
+hookCheck($after->packageHook?->input === $whole->input, 'a service apply keeps it too');
+hookCheck(PackageHook::fromDocument(hookDocument(['shield' => ['enable' => false, 'redirects' => []]])) === null, 'turning the hook off removes it');
+$gone = hookDocument();
+$saved->without('shield')->write($gone);
+hookCheck(PackageHook::fromDocument($gone) === null && PackageHook::unregistered($gone) === [], 'removing the choices removes the hook');
+// The saved declaration is validated like a registration: a tampered one is refused, not compiled.
+$tampered = json_decode(json_encode($saved->packages), true);
+$tampered['shield']['declaration']['blocks'][0]['table'] = 'a b';
+hookRefused(static fn() => PackageHookSettings::fromJson(json_encode($tampered)), 'a tampered saved declaration');
+$tampered = json_decode(json_encode($saved->packages), true);
+$tampered['shield']['declaration']['redirects']['dns']['to_port'] = 22;
+hookRefused(static fn() => PackageHookSettings::fromJson(json_encode($tampered)), 'a saved declaration redirecting to a privileged port');
+putenv("FREESENSE_PACKAGE_PREFIX=$prefix");
 // Logging of the default block and pass follows the setting.
 $log = $candidate->packageHook->blocks(new DefaultRuleLogging(true, false));
 hookCheck(str_contains($log, 'block drop in log quick inet from <'), 'default block logging');
