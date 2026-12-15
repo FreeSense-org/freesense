@@ -35,8 +35,8 @@ Versions are read from the files' own banners.
 | simplepie/simplepie | 1.9.0 | **CVE-2026-111234** (local file read: a feed redirects or autodiscovers SimplePie to a `file://` URL). No fixed release. **Mitigated:** the RSS widget fetches feeds itself over http(s) only and hands SimplePie the raw text with autodiscovery off (`rss.widget.php`). `composer audit` does not list this CVE yet. |
 | mikehaertl/php-shellcommand | 1.7.0 | No advisories. |
 | nette/utils | 4.1.6 | No advisories. |
-| symfony/console | 8.1.10 | No advisories. |
-| symfony/cache | 8.1.10 | No advisories. No longer used by the RSS widget. |
+| symfony/console | 8.2.1 | No advisories. |
+| symfony/cache | 8.2.1 | No advisories. No longer used by the RSS widget. |
 
 `composer audit --locked` reports no advisories for these versions
 (2026-11-09). CI runs it on every pull request (`quality.yml`), and Dependabot
@@ -57,14 +57,14 @@ an immutable sealed lock; publication is a separate release procedure.
 |---|---|---|---|
 | Suricata (optional package) | sealed 1.1.12: 8.0.7; Development pin: 8.0.8 | 8.0.8 | 32 issues fixed upstream (6 high); CVE ids pending |
 | OpenSSH (FreeBSD base, sshd off by default) | 10.4p1 | 10.5p1, 10.6p1 | Security fixes without CVE ids; the compression issues apply after sign-in only |
-| expat port (base libbsdxml is separate) | 2.9.0 in pins; 2.10.0 System overlay | 2.10.0 | CVE-2026-113351, -115506, -117610, -118370 (denial of service) |
+| expat port (base libbsdxml is separate) | 2.10.0 in the Development pin | 2.10.0 | CVE-2026-113351, -115506, -117610, -118370 (denial of service) |
 | sqlite3 port (base SQLite is separate) | sealed 1.1.12: 3.53.4; Development pin: 3.54.1 | 3.54.0 | CVE-2026-119371 to -119379, -119591; need a hostile database file or SQL text. Only the captive portal session database uses it. |
 | net-snmp (optional package) | 5.9.5.2 | no fixed release | CVE-2026-89147 (SMUX denial of service); only with SMUX enabled |
 | Python 3.12 imaplib and poplib | 3.12.15 | no fixed release | CVE-2025-15366, CVE-2025-15367; FreeSense does not use these modules |
 | sshguard | 2.6.0 in both ports pins | current | Its scanner includes the webConfigurator failure pattern used by FreeSense. The earlier 2.5.1 claim was incorrect. End-to-end blocking still needs an appliance check. |
 
 phpseclib (`freesense-system-ports` `security/phpseclib`, not a FreeBSD port, so
-VuXML never lists it) is updated from 2.0.17 to 2.0.56, which fixes
+VuXML never lists it) is kept at the newest 2.0 release (2.0.57). Version 2.0.56 fixed
 CVE-2021-30130, CVE-2023-52892, CVE-2024-27354, CVE-2024-27355, CVE-2026-32935,
 CVE-2026-40194, CVE-2026-44167 and CVE-2026-55599. Only the captive portal
 voucher key generator uses it.
