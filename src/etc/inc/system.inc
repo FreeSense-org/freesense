@@ -2185,7 +2185,7 @@ function system_generate_nginx_config($filename,
 		$cp_rewrite .= "\t\t\trewrite	^ /index.php?zone=$captive_portal&redirurl=\$request_uri break;\n";
 		$cp_rewrite .= "\t\t}\n";
 
-		$maxprocperip = config_get_path("captiveportal/{$captive_portal}/maxprocperip");
+		$maxprocperip = (int)config_get_path("captiveportal/{$captive_portal}/maxprocperip");
 		if (empty($maxprocperip)) {
 			$maxprocperip = 10;
 		}
@@ -2565,6 +2565,10 @@ function system_timezone_configure() {
 
 	/* extract appropriate timezone file */
 	$timezone = (isset($syscfg['timezone']) ? $syscfg['timezone'] : g_get('default_timezone'));
+	/* This value also ends up in php.ini: only a timezone name may pass. */
+	if (!is_string($timezone) || !preg_match('#^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$#D', $timezone)) {
+		$timezone = g_get('default_timezone');
+	}
 	/* DO NOT remove \n otherwise tzsetup will fail */
 	@file_put_contents("/var/db/zoneinfo", $timezone . "\n");
 	mwexec("/usr/sbin/tzsetup -r");

@@ -1477,6 +1477,10 @@ function interfaces_edit_save($if, array $post, &$input_errors, ?array &$ctx = n
 			}
 		}
 
+		/* The PPP interface number is ours to choose: it becomes an interface name in mpd.conf. */
+		$ptpid = isset($pppid) ? array_get_path($a_ppps, "{$pppid}/ptpid") : null;
+		$post['ptpid'] = is_numericint($ptpid) ? $ptpid : interfaces_ptpid_next();
+
 		array_set_path($wancfg, 'descr', remove_bad_chars($post['descr']));
 		array_set_path($wancfg, 'enable', (($post['enable'] == "yes") ? true : false));
 
