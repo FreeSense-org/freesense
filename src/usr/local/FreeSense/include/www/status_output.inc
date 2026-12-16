@@ -41,22 +41,22 @@ require_once("functions.inc");
 require_once("gwlb.inc");
 
 $filtered_tags = array(
-	'accountkey', 'authorizedkeys', 'auth_pass',
+	'accountkey', 'api', 'apikey', 'authorizedkeys', 'auth_pass',
 	'auth_server_shared_secret', 'auth_server_shared_secret2', 'auth_user',
 	'backwardsyncpassword', 'barnyard_dbpwd', 'bcrypt-hash', 'cert_key', 'community', 'crypto_password',
-	'crypto_password2', 'dns_nsupdatensupdate_key', 'ddnsdomainkey', 'encryption_password',
-	'etpro_code', 'etprocode', 'gold_encryption_password', 'gold_password',
+	'crypto_password2', 'dav_password', 'dns_nsupdatensupdate_key', 'ddnsdomainkey', 'encryption_password',
+	'etpro_code', 'etprocode', 'gold_encryption_password', 'gold_password', 'hash',
 	'influx_pass', 'ipsecpsk', 'keydata', 'ldap_bindpw', 'ldapbindpass', 'ldap_pass',
 	'lighttpd_ls_password', 'maxmind_geoipdb_key', 'maxmind_key', 'md5-hash',
 	'md5password', 'md5sigkey', 'md5sigpass', 'nt-hash', 'oinkcode',
 	'oinkmastercode', 'pass', 'passphrase', 'password', 'passwordagain',
 	'pkcs11pin', 'postgresqlpasswordenc', 'pre-shared-key', 'presharedkey', 'privatekey', 'proxypass',
 	'proxy_passwd', 'proxyuser', 'proxy_user', 'prv', 'radmac_secret', 'radius_secret',
-	'redis_password', 'redis_passwordagain', 'rocommunity',	'secret', 'secret2', 'securiteinfo_id',
-	'serverauthkey', 'sha512-hash', 'shared_key', 'stats_password', 'tls', 'tlspskidentity', 'tlspskfile',
+	'redis_password', 'redis_passwordagain', 'rocommunity',	's3_secret_key', 'secret', 'secret2', 'securiteinfo_id',
+	'serverauthkey', 'sftp_privkey', 'sha512-hash', 'shared_key', 'stats_password', 'tls', 'tlspskidentity', 'tlspskfile', 'userkey',
 	'varclientpasswordinput', 'varclientsharedsecret', 'varsqlconfpassword',
 	'varsqlconf2password', 	'varsyncpassword', 'varmodulesldappassword', 'varmodulesldap2password',
-	'varusersmotpinitsecret', 'varusersmotppin', 'varuserspassword', 'webrootftppassword'
+	'varusersmotpinitsecret', 'varusersmotppin', 'varuserspassword', 'vouchersyncpass', 'webrootftppassword'
 );
 
 $acme_filtered_tags = array('key', 'password', 'secret', 'token', 'pwd', 'pw');
