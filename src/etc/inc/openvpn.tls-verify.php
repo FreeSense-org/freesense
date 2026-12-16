@@ -80,24 +80,24 @@ foreach (config_get_path('openvpn/openvpn-server', []) as $ovpns) {
 		$issuer = $capath . $cert_details['hash'] . ".0";
 		$serial = $_GET['serial'];
 		$status_out = array();
+		$status_rc = -1;
 		exec("/usr/bin/openssl ocsp -issuer " . escapeshellarg($issuer)
-			. " -resp_text"
 			. " -no_nonce"
 			. " -CApath " . escapeshellarg($capath)
 			. " -url " . escapeshellarg($ovpns['ocspurl'])
-			. " -serial " . escapeshellarg($serial), $status_out);
-		$status = implode(",", $status_out);
-		if (preg_match('/(error|fail)/', $status)) {
-			echo "FAILED";
-			return;
-		} else if (preg_match('/Cert Status: good/', $status)) {
-			if (preg_match('/OCSP Response Status: successful \(0x0\)/', $status)) {
-				break;
-			}
-		} else {
+			. " -serial " . escapeshellarg($serial) . " 2>&1", $status_out, $status_rc);
+		$status_out = array_map('trim', $status_out);
+		/* openssl prints the certificate status even when the signature of the
+		 * answer is wrong or its validity period is over, so check those too. */
+		if (($status_rc !== 0) ||
+		    !in_array('Response verify OK', $status_out, true) ||
+		    !in_array("{$serial}: good", $status_out, true) ||
+		    !empty(preg_grep('/^WARNING: Status times invalid/', $status_out))) {
+			logger(LOG_WARNING, localize_text("OCSP check failed for certificate serial %s: %s", $serial, implode(', ', array_slice($status_out, 0, 5))), LOG_PREFIX_OPENVPN, LOG_AUTH);
 			echo "FAILED";
 			return;
 		}
+		break;
 	}
 }
 
