@@ -339,7 +339,7 @@ if ($_POST['save']) {
 		}
 		$newcp['descr'] = $_POST['descr'];
 		$newcp['maxproc'] = $_POST['maxproc'];
-		$newcp['maxprocperip'] = $_POST['maxprocperip'] ? $_POST['maxprocperip'] : false;
+		$newcp['maxprocperip'] = is_numericint($_POST['maxprocperip']) ? $_POST['maxprocperip'] : false;
 		$newcp['timeout'] = $_POST['timeout'];
 		$newcp['idletimeout'] = $_POST['idletimeout'];
 		$newcp['trafficquota'] = $_POST['trafficquota'];

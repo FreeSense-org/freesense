@@ -92,7 +92,7 @@ function voucher_expire($voucher_received, $carp_loop = false) {
 	}
 
 	// split into an array. Useful for multiple vouchers given
-	$a_vouchers_received = preg_split("/[\t\n\r ]+/s", $voucher_received);
+	$a_vouchers_received = array_unique(preg_split("/[\t\n\r ]+/s", $voucher_received));
 	$active_dirty = false;
 	$unsetindexes = array();
 
@@ -205,6 +205,9 @@ function voucher_expire($voucher_received, $carp_loop = false) {
 	return true;
 }
 
+/* The most vouchers a client can combine in one login. */
+define('VOUCHER_MAX_PER_LOGIN', 32);
+
 /*
  * Authenticate a voucher and return the remaining time credit in minutes
  * if $test is set, don't mark the voucher as used nor add it to the list
@@ -230,9 +233,17 @@ function voucher_auth($voucher_received, $test = 0, $carp_loop = false) {
 	}
 
 	// split into an array. Useful for multiple vouchers given
-	$a_vouchers_received = preg_split("/[\t\n\r ]+/s", $voucher_received);
+	// The same voucher counts once: each repeat would add its remaining time again.
+	$a_vouchers_received = array_unique(preg_split("/[\t\n\r ]+/s", $voucher_received));
 	$error = 0;
 	$test_result = array();     // used to display for voucher test option in GUI
+	// Every voucher runs an external program while the lock is held.
+	if (count($a_vouchers_received) > VOUCHER_MAX_PER_LOGIN) {
+		$voucher_err_text = sprintf(gettext("Too many vouchers: at most %d can be used at once."), VOUCHER_MAX_PER_LOGIN);
+		captiveportal_syslog($voucher_err_text);
+		unlock($voucherlck);
+		return $test ? [$voucher_err_text, gettext("Access denied!")] : 0;
+	}
 	$total_minutes = 0;
 	$first_voucher = "";
 	$first_voucher_roll = 0;

@@ -318,7 +318,7 @@ function captiveportal_configure_zone($cpcfg, $reload_rules = false) {
 <head><title>{$translated_text1}</title></head>
 <body>
 <span style="font-family: Tahoma, Verdana, Arial, Helvetica, sans-serif; font-size: 11px;">
-<b>{$translated_text2} <a href="<?=\$my_redirurl;?>"><?=\$my_redirurl;?></a>...</b>
+<b>{$translated_text2} <a href="<?=htmlspecialchars((string)\$my_redirurl);?>"><?=htmlspecialchars((string)\$my_redirurl);?></a>...</b>
 </span>
 <script type="text/javascript">
 //<![CDATA[
@@ -339,7 +339,7 @@ if (LogoutWin) {
 	LogoutWin.document.close();
 }
 
-document.location.href="<?=\$my_redirurl;?>";
+document.location.href=<?=json_encode((string)\$my_redirurl, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE);?>;
 //]]>
 </script>
 </body>
@@ -2249,7 +2249,8 @@ function portal_allow($clientip, $clientmac, $username, $password = null, $redir
 	} else if (is_URL($cpzone_config['redirurl'], true)) {
 		$my_redirurl = $cpzone_config['redirurl'];
 	} else if (is_URL($redirurl, true)) {
-		$my_redirurl = $redirurl;
+		/* This one comes from the client, and is_URL() accepts quotes and tags. */
+		$my_redirurl = strtr($redirurl, ['"' => '%22', "'" => '%27', '<' => '%3C', '>' => '%3E', '\\' => '%5C']);
 	}
 
 	if (isset($cpzone_config['logoutwin_enable']) && !isset($cpzone_config['passthrumacadd'])) {
