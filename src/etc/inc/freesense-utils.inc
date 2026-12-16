@@ -1027,11 +1027,10 @@ function sanitize_restored_system_webgui() {
  */
 function restore_config_section($section_name, $new_contents) {
 	global $g;
-	$fout = fopen("{$g['tmp_path']}/tmpxml", "w");
-	fwrite($fout, $new_contents);
-	fclose($fout);
+	$xmlfile = tempnam(private_state_dir(), 'restore');
+	file_put_contents($xmlfile, $new_contents);
 
-	$xml = parse_xml_config(g_get('tmp_path') . "/tmpxml", null);
+	$xml = parse_xml_config($xmlfile, null);
 	if ($xml['freesense']) {
 		$xml = $xml['freesense'];
 	}
@@ -1041,7 +1040,7 @@ function restore_config_section($section_name, $new_contents) {
 		$section_xml = -1;
 	}
 
-	@unlink(g_get('tmp_path') . "/tmpxml");
+	@unlink($xmlfile);
 	if ($section_xml === -1) {
 		return false;
 	}

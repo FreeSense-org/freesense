@@ -2114,9 +2114,10 @@ function get_interface_gateway($interface, &$dynamic = false) {
 	}
 
 	// for dynamic interfaces we handle them through the $interface_router file.
+	// is_file(): reading a named pipe planted there would never return.
 	if (($gw == NULL || !is_ipaddrv4($gw)) && !is_ipaddrv4($gwcfg['ipaddr'])) {
 		$realif = get_real_interface($interface);
-		if (file_exists(g_get('tmp_path', '') . "/{$realif}_router")) {
+		if (is_file(g_get('tmp_path', '') . "/{$realif}_router")) {
 			$gw = trim(@file_get_contents(g_get('tmp_path', '') . "/{$realif}_router"), " \n");
 			$dynamic = true;
 		}
@@ -2134,7 +2135,7 @@ function get_interface_gateway_last($interface, $family = 'inet') {
 	$interface = get_root_interface($interface);
 	$realif = get_real_interface($interface);
 	$suffix = ($family == 'inet6') ? 'v6' : '';
-	if (file_exists(g_get('tmp_path', '') . "/{$realif}_router{$suffix}.last")) {
+	if (is_file(g_get('tmp_path', '') . "/{$realif}_router{$suffix}.last")) {
 		return trim(@file_get_contents(g_get('tmp_path', '') . "/{$realif}_router{$suffix}.last"), " \n");
 	}
 	return '';
@@ -2155,9 +2156,10 @@ function get_interface_gateway_v6($interface, &$dynamic = false) {
 	}
 
 	// for dynamic interfaces we handle them through the $interface_router file.
+	// is_file(): reading a named pipe planted there would never return.
 	if (($gw == NULL || !is_ipaddrv6($gw)) && !is_ipaddrv6($gwcfg['ipaddrv6'])) {
 		$realif = get_real_interface($interface);
-		if (file_exists(g_get('tmp_path', '') . "/{$realif}_routerv6")) {
+		if (is_file(g_get('tmp_path', '') . "/{$realif}_routerv6")) {
 			$gw = trim(file_get_contents(g_get('tmp_path', '') . "/{$realif}_routerv6"), " \n");
 			$dynamic = true;
 		}
