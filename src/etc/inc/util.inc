@@ -5084,7 +5084,7 @@ function cisco_to_cidr($addr) {
 	$mask = decbin(~ip2long($addr));
 	$mask = substr($mask, -32);
 	$k = 0;
-	for ($i = 0; $i <= 32; $i++) {
+	for ($i = 0; $i < 32; $i++) {
 		$k += intval($mask[$i]);
 	}
 	return $k;
@@ -5092,17 +5092,18 @@ function cisco_to_cidr($addr) {
 
 function cisco_extract_index($prule) {
 	$index = explode("#", $prule);
-	if (is_numeric($index[1])) {
+	if (is_numeric($index[1] ?? null)) {
 		return intval($index[1]);
 	} else {
-		logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s %s: Could not extract index", $prule));
+		logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s: Could not extract index", $prule));
 	}
 	return -1;;
 }
 
 function parse_cisco_acl_rule($rule, $devname, $dir, $proto) {
 	$rule_orig = $rule;
-	$rule = explode(" ", $rule);
+	/* Padded, so a rule that ends too early fails the checks below. */
+	$rule = array_pad(explode(" ", $rule), 16, "");
 	$tmprule = "";
 	$index = 0;
 
@@ -5111,6 +5112,7 @@ function parse_cisco_acl_rule($rule, $devname, $dir, $proto) {
 	} else if ($rule[$index] == "deny") {
 		$startrule = "block {$dir} quick on {$devname} ";
 	} else {
+		logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s: Invalid action", $rule_orig));
 		return;
 	}
 
@@ -5128,7 +5130,7 @@ function parse_cisco_acl_rule($rule, $devname, $dir, $proto) {
 			$tmprule .= "proto {$rule[$index]} ";
 			break;
 		default:
-			logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s %s: Invalid protocol", $rule_orig));
+			logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s: Invalid protocol", $rule_orig));
 			return;
 	}
 	$index++;
@@ -5145,7 +5147,7 @@ function parse_cisco_acl_rule($rule, $devname, $dir, $proto) {
 			}
 			$index++;
 		} else {
-			logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s %s: Invalid source host '%s'", $rule_orig, $rule[$index]));
+			logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s: Invalid source host '%s'", $rule_orig, $rule[$index]));
 			return;
 		}
 	} elseif (is_subnetv6(trim($rule[$index])) && ($proto == "inet6")) {
@@ -5162,12 +5164,12 @@ function parse_cisco_acl_rule($rule, $devname, $dir, $proto) {
 			try {
 				$netmask = cisco_to_cidr($netmask);
 			} catch(Exception $e) {
-				logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s %s: Invalid source netmask '%s' (%s)", $rule_orig, $netmask, $e->getMessage()));
+				logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s: Invalid source netmask '%s' (%s)", $rule_orig, $netmask, $e->getMessage()));
 				return;
 			}
 			$tmprule .= "from {$network}/{$netmask} ";
 		} else {
-			logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s %s: Invalid source network '%s'", $rule_orig, $network));
+			logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s: Invalid source network '%s'", $rule_orig, $network));
 			return;
 		}
 
@@ -5195,7 +5197,7 @@ function parse_cisco_acl_rule($rule, $devname, $dir, $proto) {
 		if (is_port($port)) {
 			$tmprule .= "port {$operator} {$port} ";
 		} else {
-			logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s %s: Invalid source port: '%s' not a numeric value between 0 and 65535.", $rule_orig, $port));
+			logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s: Invalid source port: '%s' not a numeric value between 0 and 65535.", $rule_orig, $port));
 			return;
 		}
 		$index++;
@@ -5204,7 +5206,7 @@ function parse_cisco_acl_rule($rule, $devname, $dir, $proto) {
 		if (is_port($port[0]) && is_port($port[1])) {
 			$tmprule .= "port {$port[0]}:{$port[1]} ";
 		} else {
-			logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s %s: Invalid source ports: '%s' & '%s' one or both are not a numeric value between 0 and 65535.", $rule_orig, $port[0], $port[1]));
+			logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s: Invalid source ports: '%s' & '%s' one or both are not a numeric value between 0 and 65535.", $rule_orig, $port[0], $port[1]));
 			return;
 		}
 		$index++;
@@ -5218,7 +5220,7 @@ function parse_cisco_acl_rule($rule, $devname, $dir, $proto) {
 			$tmprule .= "to {$rule[$index]} ";
 			$index++;
 		} else {
-			logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s %s: Invalid destination host '%s'.", $rule_orig, $rule[$index]));
+			logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s: Invalid destination host '%s'.", $rule_orig, $rule[$index]));
 			return;
 		}
 	} elseif (is_subnetv6(trim($rule[$index])) && ($proto == "inet6")) {
@@ -5235,12 +5237,12 @@ function parse_cisco_acl_rule($rule, $devname, $dir, $proto) {
 			try {
 				$netmask = cisco_to_cidr($netmask);
 			} catch(Exception $e) {
-				logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s %s: Invalid destination netmask '%s' (%s).", $rule_orig, $netmask, $e->getMessage()));
+				logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s: Invalid destination netmask '%s' (%s).", $rule_orig, $netmask, $e->getMessage()));
 				return;
 			}
 			$tmprule .= "to {$network}/{$netmask} ";
 		} else {
-			logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s %s: Invalid destination network '%s'.", $rule_orig, $network));
+			logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s: Invalid destination network '%s'.", $rule_orig, $network));
 			return;
 		}
 
@@ -5268,7 +5270,7 @@ function parse_cisco_acl_rule($rule, $devname, $dir, $proto) {
 		if (is_port($port)) {
 			$tmprule .= "port {$operator} {$port} ";
 		} else {
-			logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s %s: Invalid destination port: '%s' not a numeric value between 0 and 65535.", $rule_orig, $port));
+			logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s: Invalid destination port: '%s' not a numeric value between 0 and 65535.", $rule_orig, $port));
 			return;
 		}
 		$index++;
@@ -5277,7 +5279,7 @@ function parse_cisco_acl_rule($rule, $devname, $dir, $proto) {
 		if (is_port($port[0]) && is_port($port[1])) {
 			$tmprule .= "port {$port[0]}:{$port[1]} ";
 		} else {
-			logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s %s: Invalid destination ports: '%s' '%s' one or both are not a numeric value between 0 and 65535.", $rule_orig, $port[0], $port[1]));
+			logger(LOG_WARNING, localize_text("Error parsing RADIUS attribute - rule %s: Invalid destination ports: '%s' '%s' one or both are not a numeric value between 0 and 65535.", $rule_orig, $port[0], $port[1]));
 			return;
 		}
 		$index++;
@@ -5287,6 +5289,12 @@ function parse_cisco_acl_rule($rule, $devname, $dir, $proto) {
 	return $tmprule;
 }
 
+/*
+ * Build the pf rules from the Cisco-AVPair attributes of a RADIUS reply, and
+ * store its DNS servers and routes in $attributes. Returns false when one of
+ * the rules is not valid: leaving out a deny rule would give the user more
+ * access than intended, so the caller must refuse the login.
+ */
 function parse_cisco_acl($attribs, $dev) {
 	global $attributes;
 
@@ -5294,11 +5302,11 @@ function parse_cisco_acl($attribs, $dev) {
 		return "";
 	}
 	$finalrules = "";
-	if (is_array($attribs['ciscoavpair'])) {
+	if (is_array($attribs['ciscoavpair'] ?? null)) {
 		$inrules = array('inet' => array(), 'inet6' => array());
 		$outrules = array('inet' => array(), 'inet6' => array());
 		foreach ($attribs['ciscoavpair'] as $avrules) {
-			$rule = explode("=", $avrules);
+			$rule = array_pad(explode("=", $avrules, 2), 2, "");
 			$dir = "";
 			if (strstr($rule[0], "inacl")) {
 				$dir = "in";
@@ -5308,15 +5316,18 @@ function parse_cisco_acl($attribs, $dev) {
 				$attributes['dns-servers'] = explode(" ", $rule[1]);
 				continue;
 			} else if (strstr($rule[0], "route")) {
-				if (!is_array($attributes['routes'])) {
+				if (!is_array($attributes['routes'] ?? null)) {
 					$attributes['routes'] = array();
 				}
 				$attributes['routes'][] = $rule[1];
 				continue;
+			} else {
+				/* Not for the VPN, e.g. shell:priv-lvl=15 */
+				continue;
 			}
 			$rindex = cisco_extract_index($rule[0]);
 			if ($rindex < 0) {
-				continue;
+				return false;
 			}
 
 			if (strstr($rule[0], "ipv6")) {
@@ -5326,12 +5337,13 @@ function parse_cisco_acl($attribs, $dev) {
 			}
 
 			$tmprule = parse_cisco_acl_rule($rule[1], $dev, $dir, $proto);
-			if (!empty($tmprule)) {
-				if ($dir == "in") {
-					$inrules[$proto][$rindex] = $tmprule;
-				} else if ($dir == "out") {
-					$outrules[$proto][$rindex] = $tmprule;
-				}
+			if (empty($tmprule)) {
+				return false;
+			}
+			if ($dir == "in") {
+				$inrules[$proto][$rindex] = $tmprule;
+			} else {
+				$outrules[$proto][$rindex] = $tmprule;
 			}
 		}
 

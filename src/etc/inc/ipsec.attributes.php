@@ -32,10 +32,11 @@ if (empty($common_name)) {
 }
 
 $rules = parse_cisco_acl($attributes, 'enc0');
+$acl_failed = ($rules === false);
 if (!empty($rules)) {
 	$pid = posix_getpid();
 	@file_put_contents("/tmp/ipsec_{$pid}{$common_name}.rules", $rules);
-	mwexec("/sbin/pfctl -a " . escapeshellarg("ipsec/{$common_name}") . " -f {$g['tmp_path']}/ipsec_{$pid}" . escapeshellarg($common_name) . ".rules");
+	$acl_failed = (mwexec("/sbin/pfctl -a " . escapeshellarg("ipsec/{$common_name}") . " -f {$g['tmp_path']}/ipsec_{$pid}" . escapeshellarg($common_name) . ".rules") !== 0);
 	@unlink("{$g['tmp_path']}/ipsec_{$pid}{$common_name}.rules");
 }
 
