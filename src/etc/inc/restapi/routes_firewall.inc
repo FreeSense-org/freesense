@@ -505,8 +505,24 @@ function restapi_natpf_family(array $post) {
 	return $post;
 }
 
+/*
+ * The edit pages only offer the interfaces whose rules the user may open. A key
+ * or user with the "REST API - <area>" privilege is not limited this way.
+ */
+function restapi_fw_interface_access($req, $area, array $interfaces) {
+	if (userHasPrivilege($req['user'], restapi_area_privilege($area, 'write'))) {
+		return;
+	}
+	foreach ($interfaces as $if) {
+		if (!restapi_user_may_open($req['user'], 'firewall_rules.php?if=' . strtolower((string)$if))) {
+			throw new RestApiError(403, 'forbidden', 'You have no access to the rules of interface "' . (string)$if . '".');
+		}
+	}
+}
+
 function restapi_natpf_save($post, $id, $req) {
 	$post = restapi_natpf_family($post);
+	restapi_fw_interface_access($req, 'firewall.nat', array($post['interface'] ?? ''));
 	$result = saveNATrule($post, $id, false, true);
 	if (!empty($result['input_errors'])) {
 		throw restapi_validation_error($result['input_errors']);
@@ -1107,6 +1123,7 @@ function restapi_h_rule_create($req) {
 	restapi_rules();
 	$post = restapi_body_as_post($req['body']);
 	restapi_rule_interfaces_check($post);
+	restapi_fw_interface_access($req, 'firewall.rules', (array)($post['interface'] ?? array()));
 	$after = $post['after'] ?? null;
 	unset($post['after']);
 	if (($after !== null) && !is_numericint($after) && ($after !== '-1')) {
@@ -1123,6 +1140,7 @@ function restapi_h_rule_update($req) {
 	$post = restapi_body_over($req['body'], filter_rule_form_fields(getFilterRule($id)));
 	unset($post['after']);
 	restapi_rule_interfaces_check($post);
+	restapi_fw_interface_access($req, 'firewall.rules', (array)($post['interface'] ?? array()));
 	return restapi_rule_result(saveFilterRule($post, $id), $req);
 }
 
