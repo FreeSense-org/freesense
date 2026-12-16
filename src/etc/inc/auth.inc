@@ -712,6 +712,53 @@ function check_current_password($username) {
 	return false;
 }
 
+/*
+ * Put the shell start files and the SSH keys in the home directory of a user.
+ *
+ * The user controls everything below that directory and could turn any name in
+ * it into a link to a system file, so this runs with the rights of the user and
+ * not as root. New files replace old ones, so links are not followed either.
+ */
+function local_user_write_home($user, $user_home, $user_group, $skel_dir) {
+	$script = <<<'EOD'
+cd "$1" || exit 1
+umask 022
+for file in "$2"/dot.*; do
+	[ -f "$file" ] || continue
+	name="${file##*/dot}"
+	/bin/rm -f "$name"
+	/bin/cp "$file" "$name"
+done
+umask 077
+if [ "$3" = "keys" ]; then
+	[ -d .ssh ] || /bin/mkdir .ssh
+	/bin/rm -f .ssh/authorized_keys.new
+	/bin/cat > .ssh/authorized_keys.new && /bin/mv -f .ssh/authorized_keys.new .ssh/authorized_keys
+else
+	/bin/rm -f .ssh/authorized_keys
+fi
+EOD;
+	$keys = empty($user['authorizedkeys']) ? '' : base64_decode($user['authorizedkeys']);
+	$run_as = '';
+	if ($user['uid'] != 0) {
+		/* Earlier versions could leave this directory with root. lchown() never follows a link. */
+		if (is_dir("{$user_home}/.ssh") && (fileowner("{$user_home}/.ssh") != $user['uid'])) {
+			@lchown("{$user_home}/.ssh", $user['name']);
+		}
+		$run_as = '/usr/sbin/chroot -u ' . escapeshellarg($user['name']) . ' -g ' . escapeshellarg($user_group) .
+		    ' -G ' . escapeshellarg($user_group) . ' / ';
+	}
+	$fd = popen($run_as . '/bin/sh -c ' . escapeshellarg($script) . ' sh ' . escapeshellarg($user_home) . ' ' .
+	    escapeshellarg($skel_dir) . ' ' . (($keys === '') ? 'nokeys' : 'keys') . ' 2>/dev/null', 'w');
+	if (!$fd) {
+		return;
+	}
+	fwrite($fd, $keys);
+	if (pclose($fd) != 0) {
+		logger(LOG_ERR, localize_text("Could not write the files in the home directory of user '%s'.", $user['name']), LOG_PREFIX_SYSTEM);
+	}
+}
+
 function local_user_set($user) {
 	global $g;
 
@@ -825,30 +872,7 @@ function local_user_set($user) {
 	@chown($user_home, $user_name);
 	@chgrp($user_home, $user_group);
 
-	/* Make sure all users have last version of config files */
-	foreach (glob("{$skel_dir}/dot.*") as $dot_file) {
-		$target = $user_home . '/' . substr(basename($dot_file), 3);
-		@copy($dot_file, $target);
-		@chown($target, $user_name);
-		@chgrp($target, $user_group);
-	}
-
-	/* write out ssh authorized key file */
-	$sshdir = "{$user_home}/.ssh";
-	if ($user['authorizedkeys']) {
-		if (!is_dir("{$user_home}/.ssh")) {
-			@mkdir($sshdir, 0700);
-			@chown($sshdir, $user_name);
-		} elseif (file_exists($sshdir) && (fileowner($sshdir) != $user['uid'])) {
-			@chown($sshdir, $user_name);
-			@chown("{$sshdir}/*", $user_name);
-		}
-		$keys = base64_decode($user['authorizedkeys']);
-		@file_put_contents("{$user_home}/.ssh/authorized_keys", $keys);
-		@chown("{$user_home}/.ssh/authorized_keys", $user_name);
-	} else {
-		unlink_if_exists("{$user_home}/.ssh/authorized_keys");
-	}
+	local_user_write_home($user, $user_home, $user_group, $skel_dir);
 
 	$un = $lock_account ? "" : "un";
 	exec("/usr/sbin/pw {$un}lock " . escapeshellarg($user_name) . " -q 2>/dev/null");
@@ -1520,7 +1544,7 @@ function ldap_get_groups($username, $authcfg) {
 			foreach ($ldac_splits as $i => $ldac_split) {
 				$ldac_split = isset($authcfg['ldap_utf8']) ? mb_convert_encoding($ldac_split, 'UTF-8') : $ldac_split;
 				$ldapsearchbasedn = isset($authcfg['ldap_utf8']) ? mb_convert_encoding("{$ldac_split},{$ldapbasedn}", 'UTF-8') : "{$ldac_split},{$ldapbasedn}";
-				$ldapfilter = "({$ldapnameattribute}={$username})";
+				$ldapfilter = "({$ldapnameattribute}=" . ldap_escape($username, '', LDAP_ESCAPE_FILTER) . ")";
 				if (stristr($ldac_split, "DC=") || empty($ldapbasedn)) {
 					$ldapdn = $ldac_split;
 				} else {
@@ -1537,9 +1561,9 @@ function ldap_get_groups($username, $authcfg) {
 			}
 			$username = $userinfo[0]['dn'];
 		}
-		$ldapfilter = "(&(objectClass={$authcfg['ldap_attr_groupobj']})({$ldapgroupattribute}={$username}))";
+		$ldapfilter = "(&(objectClass={$authcfg['ldap_attr_groupobj']})({$ldapgroupattribute}=" . ldap_escape((string)$username, '', LDAP_ESCAPE_FILTER) . "))";
 	} else {
-		$ldapfilter = "({$ldapnameattribute}={$username})";
+		$ldapfilter = "({$ldapnameattribute}=" . ldap_escape($username, '', LDAP_ESCAPE_FILTER) . ")";
 	}
 
 	if (!($search = @$ldapfunc($ldap, $ldapdn, $ldapfilter, array($ldapgroupattribute)))) {
@@ -1989,7 +2013,8 @@ function radius_chap_failed($e, &$attributes) {
  * to its callers: session_timeout, idle_timeout, interim_interval,
  * reply_message, framed_*, class (always an array, one entry per Class
  * attribute, see radius_get_groups()), and from vendor attributes
- * session_terminate_time, bw_up, bw_down (WISPr) and maxbytes (ChilliSpot).
+ * session_terminate_time, bw_up, bw_down (WISPr), maxbytes (ChilliSpot) and
+ * ciscoavpair (Cisco, always an array, see parse_cisco_acl()).
  *
  * Auth_RADIUS::getAttributes() only knows a subset of these and keeps just the
  * last Class attribute, so the reply is read directly from the radius handle.
@@ -2056,6 +2081,8 @@ function radius_read_reply_attributes($rauth) {
 							$out['bw_down'] = radius_cvt_int($vdata);
 							break;
 					}
+				} elseif ($vendor['vendor'] == 9 && $vendor['attr'] == 1) { /* Cisco-AVPair: VPN rules, DNS servers and routes */
+					$out['ciscoavpair'][] = radius_cvt_string($vdata);
 				} elseif ($vendor['vendor'] == 14559 && $vendor['attr'] == 3) { /* ChilliSpot-Max-Total-Octets */
 					$out['maxbytes'] = radius_cvt_int($vdata);
 				}

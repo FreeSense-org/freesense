@@ -5028,11 +5028,12 @@ function services_unbound_configure($restart_dhcp = true, $interface = '') {
 		}
 
 		/* Include any additional functions as defined by python script include file */
-		if (file_exists("{$g['unbound_chroot_path']}/{$python_script}_include.inc")) {
-			exec("/usr/local/bin/php -l " . escapeshellarg("{$g['unbound_chroot_path']}/{$python_script}_include.inc")
-				. " 2>&1", $py_output, $py_retval);
+		/* The directory belongs to the unbound user, and this code runs as root: only load a file of root. */
+		$py_include = "{$g['unbound_chroot_path']}/{$python_script}_include.inc";
+		if ($python_mode && is_file($py_include) && !is_link($py_include) && (fileowner($py_include) === 0)) {
+			exec("/usr/local/bin/php -l " . escapeshellarg($py_include) . " 2>&1", $py_output, $py_retval);
 			if ($py_retval == 0) {
-				require_once("{$g['unbound_chroot_path']}/{$python_script}_include.inc");
+				require_once($py_include);
 			}
 		}
 

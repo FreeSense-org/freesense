@@ -151,6 +151,8 @@ function vpn_pppoe_configure(&$pppoecfg) {
 		printf(gettext("Error: cannot open mpd.conf in vpn_pppoe_configure().") . "\n");
 		return 1;
 	}
+	/* holds the RADIUS and L2TP secrets */
+	chmod("{$g['varetc_path']}/pppoe{$pppoecfg['pppoeid']}-vpn/mpd.conf", 0600);
 
 	$issue_ip_type = "set ipcp ranges {$pppoecfg['localip']}/32 ";
 
@@ -389,6 +391,8 @@ function vpn_l2tp_configure($interface = '') {
 		printf(gettext("Error: cannot open mpd.conf in vpn_l2tp_configure().") . "\n");
 		return 1;
 	}
+	/* holds the RADIUS and L2TP secrets */
+	chmod("{$g['varetc_path']}/l2tp-vpn/mpd.conf", 0600);
 
 
 	$remoteip = array_get_path($l2tpcfg, 'remoteip');
