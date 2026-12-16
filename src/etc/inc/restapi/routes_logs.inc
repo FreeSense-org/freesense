@@ -477,9 +477,21 @@ function restapi_log_webui($name, array $entry, array $q) {
 	return array('data' => $page, 'meta' => array('last_id' => $last, 'has_more' => $more, 'reset' => $reset, 'exists' => true));
 }
 
+/*
+ * The WebUI has a privilege of its own for most system logs
+ * (status_logs.php?logfile=...); status_logs.php alone is the general log.
+ */
+function restapi_log_allowed($user, $name, array $entry) {
+	return ($entry['family'] !== 'system') || ($name === 'system') ||
+	    restapi_user_may_open($user, "status_logs.php?logfile={$name}");
+}
+
 function restapi_h_logs_list($req) {
 	$out = array();
 	foreach (restapi_log_catalog() as $name => $entry) {
+		if (!restapi_log_allowed($req['user'], $name, $entry)) {
+			continue;
+		}
 		$path = restapi_log_path($entry, g_get('varlog_path'));
 		$out[] = array(
 			'name' => $name,
@@ -497,6 +509,9 @@ function restapi_h_logs_list($req) {
 function restapi_h_logs_get($req) {
 	$name = $req['params']['name'];
 	$entry = restapi_log_entry('system', $name);
+	if (!restapi_log_allowed($req['user'], $name, $entry)) {
+		throw new RestApiError(403, 'forbidden', 'You have no access to this log.');
+	}
 	if ((($req['query']['format'] ?? '') === 'webui') && in_array('parsed', $entry['formats'], true) && ($name !== 'utx')) {
 		return restapi_log_webui($name, $entry, $req['query']);
 	}

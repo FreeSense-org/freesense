@@ -81,7 +81,7 @@ class freesense_xmlrpc_server {
 		$is_root = (is_array($user_entry) && (($user_entry['uid'] ?? null) === '0'));
 		if (!$is_root && ($root_only || !is_array($user_entry) ||
 		    !userHasPrivilege($user_entry, 'system-xmlrpc-ha-sync'))) {
-			log_auth_event(LOG_AUTH_EVENT_ERROR, $username, $this->remote_addr, 'not enough privileges');
+			log_auth_event(LOG_AUTH_EVENT_ERROR, cleanup_invalid_username($username), $this->remote_addr, 'not enough privileges');
 
 			require_once("XML/RPC2/Exception.php");
 			throw new XML_RPC2_FaultException(gettext(

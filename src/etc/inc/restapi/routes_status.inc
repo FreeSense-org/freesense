@@ -231,6 +231,10 @@ function restapi_h_notices($req) {
 }
 
 function restapi_h_notice_delete($req) {
+	if (((string)($req['user']['uid'] ?? '') !== '0') && !userHasPrivilege($req['user'], 'user-view-clear-notices') &&
+	    !userHasPrivilege($req['user'], 'page-all')) {
+		throw new RestApiError(403, 'forbidden', 'You may not clear notices.');
+	}
 	$id = (string)$req['params']['id'];
 	if (($id !== 'all') && !ctype_digit($id)) {
 		throw new RestApiError(404, 'not_found', 'No such notice.');

@@ -249,8 +249,11 @@ function parse_xml_config_raw($cffile, $rootobj, $isstring = "false") {
 /*
  * Escape a value for config.xml. An XML parser turns a literal CR into LF, so
  * CR is written as a character reference; browser textareas submit CRLF.
+ * XML 1.0 has no way to write the other control characters: the parser would
+ * refuse the whole file, so they are left out.
  */
 function xml_config_escape($val) {
+	$val = preg_replace('/[\x00-\x08\x0b\x0c\x0e-\x1f]/', '', (string)$val);
 	return str_replace("\r", "&#13;", htmlentities($val, ENT_QUOTES | ENT_SUBSTITUTE | ENT_XML1));
 }
 

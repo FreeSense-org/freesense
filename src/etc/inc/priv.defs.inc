@@ -530,6 +530,7 @@ $priv_list['page-system-packagemanager-installed']['match'][] = "pkg_mgr_install
 $priv_list['page-system-packagemanager-repositories'] = array();
 $priv_list['page-system-packagemanager-repositories']['name'] = gettext("WebCfg - System: Package Manager: Repositories");
 $priv_list['page-system-packagemanager-repositories']['descr'] = gettext("Allow access to the 'System: Package Manager: Repositories' page.");
+$priv_list['page-system-packagemanager-repositories']['warn'] = "standard-warning-root";
 $priv_list['page-system-packagemanager-repositories']['match'] = array();
 $priv_list['page-system-packagemanager-repositories']['match'][] = "pkg_mgr_repos.php*";
 $priv_list['page-system-packagemanager-repositories']['match'][] = "pkg_mgr_repos_edit.php*";
@@ -1150,6 +1151,7 @@ $priv_list['page-system-groupmanager-addprivs']['match'][] = "system_groupmanage
 $priv_list['page-system-hasync'] = array();
 $priv_list['page-system-hasync']['name'] = gettext("WebCfg - System: High Availability Sync");
 $priv_list['page-system-hasync']['descr'] = gettext("Allow access to the 'System: High Availability Sync' page.");
+$priv_list['page-system-hasync']['warn'] = "standard-warning-root";
 $priv_list['page-system-hasync']['match'] = array();
 $priv_list['page-system-hasync']['match'][] = "system_hasync.php*";
 
