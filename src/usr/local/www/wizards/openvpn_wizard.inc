@@ -385,6 +385,59 @@ function step10_stepbeforeformdisplay() {
 	}
 }
 
+/* These values are written to the server configuration, so only the offered choices are accepted. */
+function openvpn_wizard_check_choices(array $values): array {
+	global $openvpn_prots, $openvpn_dh_lengths, $openvpn_topologies, $netbios_nodetypes;
+	global $openvpn_allow_compression, $openvpn_compression_modes;
+
+	$ciphers = openvpn_get_cipherlist();
+	$choices = [
+		'protocol' => [$openvpn_prots, 'Protocol'],
+		'dhkey' => [$openvpn_dh_lengths, 'DH Parameters Length'],
+		'dataciphersfallback' => [$ciphers, 'Fallback Data Encryption Algorithm'],
+		'digest' => [openvpn_get_digestlist(), 'Auth Digest Algorithm'],
+		'topology' => [$openvpn_topologies, 'Topology'],
+		'allowcompression' => [$openvpn_allow_compression, 'Allow Compression'],
+		'compression' => [$openvpn_compression_modes, 'Compression'],
+		'nbttype' => [$netbios_nodetypes, 'NetBIOS Node Type']
+	];
+	$errors = [];
+	foreach ($choices as $name => [$allowed, $label]) {
+		$value = $values[$name] ?? '';
+		if (!is_string($value) || (($value !== '') && !array_key_exists($value, (array)$allowed))) {
+			$errors[] = "The field '{$label}' contains an invalid selection.";
+		}
+	}
+	foreach ((array)($values['dataciphers'] ?? []) as $value) {
+		foreach (explode(',', is_string($value) ? $value : '?') as $cipher) {
+			if (($cipher !== '') && !array_key_exists($cipher, $ciphers)) {
+				$errors[] = "The field 'Data Encryption Algorithms' contains an invalid selection.";
+				break 2;
+			}
+		}
+	}
+	return $errors;
+}
+
+/*
+ * The wizard keeps the values of a step even when its check fails, and a client
+ * can go straight to the last step. Check again before they become a server.
+ */
+function openvpn_wizard_check_saved(array $values): array {
+	$errors = openvpn_wizard_check_choices($values);
+	foreach ($values as $name => $value) {
+		if (($name === 'tlskey') || is_array($value)) {
+			continue;
+		}
+		$unsafe = ($name === 'descr') ? '/[\x00-\x1f\x7f]/' : '/[\x00-\x1f\x7f"]/';
+		if (preg_match($unsafe, (string)$value)) {
+			$errors[] = "The server settings contain invalid characters.";
+			break;
+		}
+	}
+	return $errors;
+}
+
 function step10_submitphpaction() {
 	global $savemsg, $stepid;
 
@@ -415,11 +468,11 @@ function step10_submitphpaction() {
 
 	if (!empty($_POST['dnsserver1']) && !is_ipaddr(trim($_POST['dnsserver1'])))
 		$input_errors[] = "The field 'DNS Server #1' must contain a valid IP address";
-	if (!empty($_POST['dnsserver2']) && !is_ipaddr(trim($_POST['dnsserver2'])))
+	if (!empty($_POST['dnserver2']) && !is_ipaddr(trim($_POST['dnserver2'])))
 		$input_errors[] = "The field 'DNS Server #2' must contain a valid IP address";
-	if (!empty($_POST['dnsserver3']) && !is_ipaddr(trim($_POST['dnsserver3'])))
+	if (!empty($_POST['dnserver3']) && !is_ipaddr(trim($_POST['dnserver3'])))
 		$input_errors[] = "The field 'DNS Server #3' must contain a valid IP address";
-	if (!empty($_POST['dnsserver4']) && !is_ipaddr(trim($_POST['dnsserver4'])))
+	if (!empty($_POST['dnserver4']) && !is_ipaddr(trim($_POST['dnserver4'])))
 		$input_errors[] = "The field 'DNS Server #4' must contain a valid IP address";
 
 	if (!empty($_POST['ntpserver1']) && !is_ipaddr(trim($_POST['ntpserver1'])))
@@ -441,6 +494,22 @@ function step10_submitphpaction() {
 	if (empty($_POST['tunnelnet']))
 		$input_errors[] = "A 'Tunnel network' must be specified.";
 
+	$input_errors = array_merge($input_errors, openvpn_wizard_check_choices([
+		'protocol' => $_POST['protocol'] ?? '',
+		'dhkey' => $_POST['dhparameters'] ?? '',
+		'dataciphers' => $_POST['dataciphers'] ?? [],
+		'dataciphersfallback' => $_POST['dataciphersfallback'] ?? '',
+		'digest' => $_POST['digest'] ?? '',
+		'topology' => $_POST['topology'] ?? '',
+		'allowcompression' => $_POST['allowcompression'] ?? '',
+		'compression' => $_POST['compression'] ?? '',
+		'nbttype' => $_POST['nbttype'] ?? ''
+	]));
+
+	if (!empty($_POST['defaultdomain']) && !is_domain($_POST['defaultdomain']))
+		$input_errors[] = "The field 'DNS Default Domain' must contain a valid domain name";
+	if (!empty($_POST['nbtscope']) && !openvpn_is_valid_netbios_scope($_POST['nbtscope']))
+		$input_errors[] = "The field 'NetBIOS Scope ID' may only contain letters, digits, hyphens, underscores and dots";
 
 	if (count($input_errors) > 0) {
 		$savemsg = $input_errors[0];
@@ -454,6 +523,12 @@ function step12_submitphpaction() {
 	if (!is_array(config_get_path('ovpnserver'))) {
 		$message = "No configuration found, please try again.";
 		header("Location:wizard.php?xml=openvpn_wizard.xml&stepid=1&message={$message}");
+		exit;
+	}
+
+	$setting_errors = openvpn_wizard_check_saved((array)($pconfig['step10'] ?? []));
+	if (!empty($setting_errors)) {
+		header("Location:wizard.php?xml=openvpn_wizard.xml&stepid=9&message=" . urlencode($setting_errors[0]));
 		exit;
 	}
 

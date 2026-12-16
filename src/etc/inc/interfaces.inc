@@ -2726,6 +2726,11 @@ function interface_ppps_configure($interface) {
 		return 0;
 	}
 	$pppif = $ifcfg['if'];
+	/* The name goes into mpd.conf and into file names. */
+	if (!preg_match('/^(ppp|pppoe|pptp|l2tp)[0-9]+$/D', $pppif)) {
+		logger(LOG_ERR, localize_text("The PPP interface of %s has an invalid name.", $interface));
+		return 0;
+	}
 	if ($ppp['type'] == "ppp") {
 		$type = "modem";
 	} else {
@@ -3788,7 +3793,9 @@ function interface_wireless_configure($if, &$wl, &$wlcfg) {
 	 */
 
 	// Remove script file
-	unlink_if_exists("{$g['tmp_path']}/{$if}_setup.sh");
+	/* Root runs this script, so it must not be where other users can create files. */
+	$setup_script = private_state_dir('wlan') . "/{$if}_setup.sh";
+	unlink_if_exists($setup_script);
 
 	// Clone wireless nic if needed.
 	interface_wireless_clone($if, $wl);
@@ -3796,11 +3803,11 @@ function interface_wireless_configure($if, &$wl, &$wlcfg) {
 	// Reject inadvertent changes to shared settings in case the interface hasn't been configured.
 	interface_sync_wireless_clones($wl, false);
 
-	$fd_set = fopen("{$g['tmp_path']}/{$if}_setup.sh", "w");
+	$fd_set = fopen($setup_script, "w");
 	fwrite($fd_set, "#!/bin/sh\n");
 	fwrite($fd_set, "# {$g['product_label']} wireless configuration script.\n\n");
 
-	$wlan_setup_log = fopen("{$g['tmp_path']}/{$if}_setup.log", "w");
+	$wlan_setup_log = fopen(private_state_dir('wlan') . "/{$if}_setup.log", "w");
 
 	/* set values for /path/program */
 	if (file_exists("/usr/local/sbin/hostapd")) {
@@ -4237,7 +4244,7 @@ EOD;
 				if ((!empty($friendly_if)) &&
 				    (config_get_path("interfaces/{$friendly_if}/wireless/mode") == "bss") &&
 				    config_path_enabled("interfaces/{$friendly_if}/wireless/wpa")) {
-					mwexec("/bin/sh {$g['tmp_path']}/" . escapeshellarg($clone_if) . "_setup.sh");
+					mwexec("/bin/sh " . escapeshellarg(private_state_dir('wlan') . "/{$clone_if}_setup.sh"));
 				}
 			}
 		}
@@ -4266,7 +4273,7 @@ EOD;
 
 	sleep(1);
 	/* execute hostapd and wpa_supplicant if required in shell */
-	mwexec("/bin/sh {$g['tmp_path']}/" . escapeshellarg($if) . "_setup.sh");
+	mwexec("/bin/sh " . escapeshellarg($setup_script));
 
 	return 0;
 
