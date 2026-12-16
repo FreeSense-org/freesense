@@ -112,6 +112,15 @@ if ($authenticated == false) {
 
 if (file_exists("/etc/inc/ipsec.attributes.php")) {
 	include_once("/etc/inc/ipsec.attributes.php");
+	if ($acl_failed) {
+		logger(LOG_WARNING, localize_text("The firewall rules from the RADIUS server for user '%s' could not be used. Denying access.", $username), LOG_PREFIX_IPSEC, LOG_AUTH);
+		if (isset($_GET['username'])) {
+			echo "FAILED";
+			return;
+		} else {
+			exit (-1);
+		}
+	}
 }
 
 logger(LOG_NOTICE, localize_text("user '%s' authenticated", $username), LOG_PREFIX_IPSEC, LOG_AUTH);

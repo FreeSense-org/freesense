@@ -206,17 +206,32 @@ elif [ "${script_type}" = "client-connect" ]; then
 			# $session :: ovpns3_'user_01'_61468
 			# $anchor  :: openvpn/ovpns3_user_01_61468
 			anchors=$(/sbin/pfctl -s Anchors)
-			for anchor in $(/bin/echo "${anchors}" | /usr/bin/grep "${dev}_${username}"); do
-				session=$(/bin/echo "${anchor}" | /usr/bin/sed -r -e 's/.+'"${dev}_${username}"'/'"${dev}_\'${username}\'"'/')
+			prefix="openvpn/${dev}_${username}_"
+			for anchor in ${anchors}; do
+				# only this user's anchors: the prefix and then just the port
+				port="${anchor#"${prefix}"}"
+				case "${port}" in
+				"${anchor}"|""|*[!0-9]*)
+					continue
+					;;
+				esac
+				session="${dev}_'${username}'_${port}|"
 				# if no active session exists for the anchor, remove it from pf
-				if ! (/bin/echo "${active_sessions}" | /usr/bin/grep -q "${session}"); then
+				if ! (/bin/echo "${active_sessions}" | /usr/bin/grep -qF "${session}"); then
 					/sbin/pfctl -a "${anchor}" -F rules
 				fi
 			done
 
 			if [ -f "${rulesfile}" ]; then
 				/bin/echo "$(/usr/bin/sed -e "s/{clientip}/${ifconfig_pool_remote_ip}/g;s/{clientipv6}/${ifconfig_pool_remote_ip6}/g" "${rulesfile}")" > "${rulesfile}"
-				/sbin/pfctl -a "${anchorname}" -f "${rulesfile}"
+				if ! /sbin/pfctl -a "${anchorname}" -f "${rulesfile}"; then
+					# never let the user in without the rules meant for this user
+					log_session "LOG_WARNING" "the firewall rules of this user could not be loaded"
+					/sbin/pfctl -a "${anchorname}" -F rules
+					/bin/rm "${lockfile}" "${rulesfile}"
+					/bin/echo 0 > "${client_connect_deferred_file}"
+					exit 1
+				fi
 			fi
 
 			/bin/rm "${lockfile}"

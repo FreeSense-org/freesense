@@ -134,6 +134,15 @@ if ($authenticated == false) {
 
 if (file_exists("/etc/inc/openvpn.attributes.php")) {
 	include_once("/etc/inc/openvpn.attributes.php");
+	if ($acl_failed) {
+		logger(LOG_WARNING, localize_text("The firewall rules from the RADIUS server for user '%s' could not be used. Denying access.", $username), LOG_PREFIX_OPENVPN, LOG_AUTH);
+		if (isset($_GET['username'])) {
+			echo "FAILED";
+			return;
+		} else {
+			return (-1);
+		}
+	}
 }
 
 $content = "";
@@ -146,7 +155,13 @@ if (is_array($attributes['dns-servers'])) {
 }
 if (is_array($attributes['routes'])) {
 	foreach ($attributes['routes'] as $route) {
-		$content .= "push \"route {$route} vpn_gateway\"\n";
+		/* network [netmask] */
+		$parts = preg_split('/\s+/', trim($route));
+		if ((count($parts) > 2) || !is_ipaddrv4($parts[0]) || (isset($parts[1]) && !is_ipaddrv4($parts[1]))) {
+			logger(LOG_WARNING, localize_text("Ignoring an invalid route from the RADIUS server for user '%s'.", $username), LOG_PREFIX_OPENVPN, LOG_AUTH);
+			continue;
+		}
+		$content .= "push \"route " . implode(' ', $parts) . " vpn_gateway\"\n";
 	}
 }
 

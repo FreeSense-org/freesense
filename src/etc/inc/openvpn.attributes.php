@@ -30,8 +30,9 @@ if (empty($dev)) {
 
 $rules = parse_cisco_acl($attributes, $dev);
 $filename = "{$g['tmp_path']}/ovpn_{$dev}_{$username}_{$untrusted_port}.rules";
+$acl_failed = ($rules === false);
 if (!empty($rules)) {
-	@file_put_contents($filename, $rules);
+	$acl_failed = (@file_put_contents($filename, $rules) !== strlen($rules));
 } else {
 	unlink_if_exists($filename);
 }
