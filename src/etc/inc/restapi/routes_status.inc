@@ -150,13 +150,21 @@ function restapi_notice_list($queue) {
 	return $out;
 }
 
+/* The same privileges the WebUI asks for. */
+function restapi_notices_allowed($user, $clear) {
+	return ((string)($user['uid'] ?? '') === '0') || userHasPrivilege($user, 'page-all') ||
+	    userHasPrivilege($user, 'user-view-clear-notices') || (!$clear && userHasPrivilege($user, 'user-view-notices'));
+}
+
 function restapi_h_notices($req) {
+	if (!restapi_notices_allowed($req['user'], false)) {
+		throw new RestApiError(403, 'forbidden', 'You may not view notices.');
+	}
 	return array('data' => restapi_notice_list(get_notices()));
 }
 
 function restapi_h_notice_delete($req) {
-	if (((string)($req['user']['uid'] ?? '') !== '0') && !userHasPrivilege($req['user'], 'user-view-clear-notices') &&
-	    !userHasPrivilege($req['user'], 'page-all')) {
+	if (!restapi_notices_allowed($req['user'], true)) {
 		throw new RestApiError(403, 'forbidden', 'You may not clear notices.');
 	}
 	$id = (string)$req['params']['id'];

@@ -112,7 +112,7 @@ function restapi_routes_firewall() {
 			'page' => 'firewall_nat.php', 'area' => 'firewall.nat', 'summary' => 'List port forwards')),
 		/* Specific paths before the {id} routes (the first matching route wins). */
 		restapi_route('POST', '/v1/firewall/nat/port-forwards/order', 'restapi_h_natpf_order', array(
-			'page' => 'firewall_nat.php', 'area' => 'firewall.nat', 'write' => true,
+			'page' => 'firewall_nat_edit.php', 'area' => 'firewall.nat', 'write' => true,
 			'body' => restapi_nat_order_body(), 'query' => $apply_query,
 			'summary' => 'Reorder the port forwards (like dragging them on the list page)')),
 		restapi_route('GET', '/v1/firewall/nat/port-forwards/{id}', 'restapi_h_natpf_get', array(
@@ -126,13 +126,13 @@ function restapi_routes_firewall() {
 			'body' => $natpf_body, 'query' => $apply_query,
 			'summary' => 'Update a port forward (omitted fields keep their value; false clears a checkbox)')),
 		restapi_route('POST', '/v1/firewall/nat/port-forwards/{id}/toggle', 'restapi_h_natpf_toggle', array(
-			'page' => 'firewall_nat.php', 'area' => 'firewall.nat', 'write' => true,
+			'page' => 'firewall_nat_edit.php', 'area' => 'firewall.nat', 'write' => true,
 			'query' => $apply_query, 'summary' => 'Enable or disable a port forward')),
 		restapi_route('DELETE', '/v1/firewall/nat/port-forwards/{id}', 'restapi_h_natpf_delete', array(
-			'page' => 'firewall_nat.php', 'area' => 'firewall.nat', 'write' => true,
+			'page' => 'firewall_nat_edit.php', 'area' => 'firewall.nat', 'write' => true,
 			'summary' => 'Delete a port forward and its associated rule (applies at once)')),
 		restapi_route('POST', '/v1/firewall/nat/apply', 'restapi_h_nat_apply', array(
-			'page' => 'firewall_nat.php', 'area' => 'firewall.nat', 'write' => true,
+			'page' => 'firewall_nat_edit.php', 'area' => 'firewall.nat', 'write' => true,
 			'summary' => 'Apply pending NAT changes (reloads the filter)')),
 
 		/* Virtual IPs */
