@@ -20,9 +20,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# Only root can read the configuration. Other shell users keep the defaults
+# instead of an error from read_xml_tag.sh for every setting.
+if ( -r /cf/conf/config.xml ) then
+	set read_config="/usr/local/sbin/read_xml_tag.sh"
+else
+	set read_config="/usr/bin/true"
+endif
+
 # Enable command history storage and related settings if the user is configured
 # to do so. See upstream issue 11029
-set keephistory=`/usr/local/sbin/read_xml_tag.sh boolean system/user\[uid=\'${uid}\'\]/keephistory`
+set keephistory=`${read_config} boolean system/user\[uid=\'${uid}\'\]/keephistory`
 if ( $?prompt && ($keephistory == "true")) then
 	set history = 1000
 	set savehist = (1000 merge)
@@ -59,17 +67,17 @@ if ($term == "xterm" || $term == "vt100" || $term == "vt102" || $term == "vt220"
 	endif
 endif
 
-set http_proxy=`/usr/local/sbin/read_xml_tag.sh string system/proxyurl`
+set http_proxy=`${read_config} string system/proxyurl`
 if (${http_proxy} != "") then
-	set http_proxy_port=`/usr/local/sbin/read_xml_tag.sh string system/proxyport`
+	set http_proxy_port=`${read_config} string system/proxyport`
 	if (${http_proxy_port} != "") then
 		set http_proxy="${http_proxy}:${http_proxy_port}"
 	endif
 	setenv HTTP_PROXY ${http_proxy}
 endif
 
-set http_proxy_auth_user=`/usr/local/sbin/read_xml_tag.sh string system/proxyuser`
-set http_proxy_auth_pass=`/usr/local/sbin/read_xml_tag.sh string system/proxypass`
+set http_proxy_auth_user=`${read_config} string system/proxyuser`
+set http_proxy_auth_pass=`${read_config} string system/proxypass`
 
 if ( "${http_proxy_auth_user}" != "" && "${http_proxy_auth_pass}" != "" ) then
 	set http_proxy_auth="${http_proxy_auth_user}:${http_proxy_auth_pass}"
@@ -80,7 +88,7 @@ endif
 # upstream issue 12737
 setenv SSL_CERT_DIR /etc/ssl/certs/
 
-set use_mfs_tmpvar=`/usr/local/sbin/read_xml_tag.sh boolean system/use_mfs_tmpvar`
+set use_mfs_tmpvar=`${read_config} boolean system/use_mfs_tmpvar`
 # if ( $use_mfs_tmpvar == "true" && ! -f "/conf/ram_disks_failed" ) then
 #	setenv PKG_DBDIR '/root/var/db/pkg'
 #	setenv PKG_CACHEDIR '/root/var/cache/pkg'

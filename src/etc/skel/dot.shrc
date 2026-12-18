@@ -20,16 +20,24 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-HTTP_PROXY=`/usr/local/sbin/read_xml_tag.sh string system/proxyurl`
+# Only root can read the configuration. Other shell users keep the defaults
+# instead of an error from read_xml_tag.sh for every setting.
+if [ -r /cf/conf/config.xml ]; then
+	READ_CONFIG=/usr/local/sbin/read_xml_tag.sh
+else
+	READ_CONFIG=/usr/bin/true
+fi
+
+HTTP_PROXY=`${READ_CONFIG} string system/proxyurl`
 if [ "${HTTP_PROXY}" != "" ]; then
-	HTTP_PROXY_PORT=`/usr/local/sbin/read_xml_tag.sh string system/proxyport`
+	HTTP_PROXY_PORT=`${READ_CONFIG} string system/proxyport`
 	if [ "${HTTP_PROXY_PORT}" != "" ]; then
 		HTTP_PROXY="${HTTP_PROXY}:${HTTP_PROXY_PORT}"
 	fi
 	export HTTP_PROXY
 fi
-HTTP_PROXY_AUTH_USER=`/usr/local/sbin/read_xml_tag.sh string system/proxyuser`
-HTTP_PROXY_AUTH_PASS=`/usr/local/sbin/read_xml_tag.sh string system/proxypass`
+HTTP_PROXY_AUTH_USER=`${READ_CONFIG} string system/proxyuser`
+HTTP_PROXY_AUTH_PASS=`${READ_CONFIG} string system/proxypass`
 if [ "${HTTP_PROXY_AUTH_USER}" != "" ] && [ "${HTTP_PROXY_AUTH_PASS}" != "" ]; then
 	HTTP_PROXY_AUTH="${HTTP_PROXY_AUTH_USER}:${HTTP_PROXY_AUTH_PASS}"
 	export HTTP_PROXY_AUTH
@@ -40,7 +48,7 @@ fi
 SSL_CERT_DIR=/etc/ssl/certs/
 export SSL_CERT_DIR
 
-USE_MFS_TMPVAR=$(/usr/local/sbin/read_xml_tag.sh boolean system/use_mfs_tmpvar)
+USE_MFS_TMPVAR=$(${READ_CONFIG} boolean system/use_mfs_tmpvar)
 # if [ "${USE_MFS_TMPVAR}" = "true" ] && [ ! -f /conf/ram_disks_failed ]; then
 #	export PKG_DBDIR='/root/var/db/pkg'
 #	export PKG_CACHEDIR='/root/var/cache/pkg'
