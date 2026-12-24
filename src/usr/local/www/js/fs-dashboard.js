@@ -235,7 +235,9 @@
 		setTimeout(function () { inst.$body.children('.fs-skel').remove(); }, 260);
 	}
 
+	/* The first load failed: the card replaces what mount() built; the next try builds it again (rebuild). */
 	function errorCard(inst, message) {
+		inst.state.failed = true;
 		var $e = $('<div class="fs-wempty fs-wempty-error"><i class="fa-solid fa-plug-circle-xmark" aria-hidden="true"></i><p></p>' +
 			'<button type="button" class="btn btn-sm btn-outline-secondary" data-w-act="refresh"></button></div>');
 		$e.find('p').text(message || T('The data could not be loaded.'));
@@ -250,24 +252,37 @@
 			visible: function () { return inst.onScreen && !inst.collapsed; },
 			run: function () {
 				if (inst.collapsed) return Promise.resolve();
+				if (inst.state.failed) rebuild(inst);
 				return Promise.resolve(inst.def.load(inst)).then(function () {
 					inst.$body.attr('aria-busy', 'false');
 					if (!inst.state.loadedOnce) unskeleton(inst);
 					inst.state.loadedOnce = true;
-					/* Account > Preferences: start paused. Every widget loads once, then updates stop. */
-					if (CFG.live === false && !D.liveApplied && Object.keys(D.instances).every(function (k) { return D.instances[k].state.loadedOnce || D.instances[k].collapsed; })) {
-						D.liveApplied = true;
-						FS.live.pause(true);
-					}
+					pauseWhenLoaded();
 				});
 			},
 			onState: function (s, info) {
 				var label = { ok: T('Up to date'), loading: T('Loading'), stale: T('The data is out of date'), error: T('Update failed') + ': ' + (info.error || '') }[s];
 				inst.$root.find('.fs-live-dot').attr({ 'data-state': s, title: label }).find('.visually-hidden').text(label);
 				inst.$root.toggleClass('is-error', s === 'error').toggleClass('is-stale', s === 'stale');
-				if (s === 'error' && !inst.state.loadedOnce) errorCard(inst, info.error);
+				if (s === 'error' && !inst.state.loadedOnce) {
+					errorCard(inst, info.error);
+					pauseWhenLoaded();
+				}
 			}
 		});
+	}
+
+	/* Account > Preferences: start paused. Every widget loads once (or fails once), then updates stop. */
+	function pauseWhenLoaded() {
+		if (CFG.live !== false || D.liveApplied) return;
+		var done = Object.keys(D.instances).every(function (k) {
+			var i = D.instances[k];
+			return i.state.loadedOnce || i.state.failed || i.collapsed;
+		});
+		if (done) {
+			D.liveApplied = true;
+			FS.live.pause(true);
+		}
 	}
 
 	function unmount(inst) {
@@ -279,13 +294,18 @@
 		delete D.instances[inst.id];
 	}
 
-	function remount(inst) {
+	/* Start the widget's content over: a clean state, the DOM of mount() and the placeholder. */
+	function rebuild(inst) {
 		if (inst.def.destroy) inst.def.destroy(inst);
 		inst.state = {};
 		inst.$body.off().empty().attr('aria-busy', 'true');
 		inst.foot(null);
 		inst.def.mount(inst);
 		skeleton(inst);
+	}
+
+	function remount(inst) {
+		rebuild(inst);
 		FS.live.now('w:' + inst.id);
 	}
 
@@ -298,7 +318,10 @@
 		});
 	}
 
+	/* Nothing is saved until the user's own layout was read, or a failed read would replace it. */
+	var layoutKnown = false;
 	var persist = FS.debounce(function () {
+		if (!layoutKnown) return;
 		FS.api.put('/dashboard/layout', { widgets: serialize() }).catch(function (e) {
 			FS.toast(T('The dashboard layout could not be saved.') + ' ' + e.message, 'danger');
 		});
@@ -371,7 +394,8 @@
 				inst.settings[s.key] = v;
 			});
 			if (!inst.settings.title) delete inst.settings.title;
-			inst.$root.find('.fs-widget-title').text(inst.settings.title || d.title);
+			var $title = inst.$root.find('.fs-widget-title');
+			($title.children('a').length ? $title.children('a') : $title).text(inst.settings.title || d.title);
 			remount(inst);
 			persist();
 			bootstrap.Modal.getInstance($m[0]).hide();
@@ -485,6 +509,8 @@
 			fsConfirmReset(function () {
 				FS.api.del('/dashboard/layout').then(function () {
 					Object.keys(D.instances).forEach(function (k) { unmount(D.instances[k]); });
+					$grid.find('.fs-dash-empty').remove();
+					layoutKnown = true;
 					CFG.defaults.forEach(function (c) { mount(c); });
 					FS.toast(T('The dashboard is back to the default layout.'), 'info');
 				}, function (e) { FS.toast(e.message, 'danger'); });
@@ -492,6 +518,10 @@
 		});
 		$('#fs-dash-catalogue').on('show.bs.offcanvas', renderCatalogue);
 		$(document).on('click', '[data-add]', function () {
+			if (!layoutKnown) {
+				FS.toast(T('The dashboard layout could not be loaded.'), 'danger');
+				return;
+			}
 			$grid.find('.fs-dash-empty').remove();
 			var inst = mount({ type: $(this).data('add') });
 			persist();
@@ -525,16 +555,24 @@
 		$grid = $('#fs-dash-grid');
 		if (!$grid.length) return;
 		bind();
+		loadLayout();
+	});
+
+	function loadLayout() {
 		FS.api.get('/dashboard/layout', null, { batch: false }).then(function (res) {
-			return (res.data && res.data.length) ? res.data : CFG.defaults;
-		}, function () { return CFG.defaults; }).then(function (layout) {
-			$grid.find('.fs-dash-loading').remove();
-			layout.forEach(function (c) { mount(c); });
+			layoutKnown = true;
+			$grid.find('.fs-dash-loading, .fs-dash-empty').remove();
+			((res.data && res.data.length) ? res.data : CFG.defaults).forEach(function (c) { mount(c); });
 			if (!$grid.children('.fs-widget').length) {
 				$grid.append($('<div class="fs-dash-empty"></div>').text(T('The dashboard is empty. Use Add widget to place some.')));
 			}
+		}, function (e) {
+			var $retry = $('<button type="button" class="btn btn-sm btn-outline-secondary ms-2"></button>').text(T('Retry'));
+			$retry.on('click', function () { $retry.prop('disabled', true); loadLayout(); });
+			$grid.find('.fs-dash-loading, .fs-dash-empty').remove();
+			$grid.append($('<div class="fs-dash-empty" role="alert"></div>').text(T('The dashboard layout could not be loaded.') + ' ' + e.message).append($retry));
 		});
-	});
+	}
 
 	D.mount = mount;
 	/* Rebuild a widget after it changed its own settings (outside a click handler of its body). */

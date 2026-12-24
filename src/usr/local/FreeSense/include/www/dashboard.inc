@@ -145,7 +145,7 @@ function dashboard_i18n(array $catalogue): array {
 		'Small', 'Medium', 'Large', 'Wide', 'Full width', 'Off', 'Every 2 seconds', 'Every 5 seconds', 'Every 10 seconds',
 		'Every 30 seconds', 'Every minute', 'Refresh', 'Size', 'Settings', 'Move earlier', 'Move later', 'Expand', 'Collapse',
 		'Remove widget', 'Refresh now', 'Widget options', 'Up to date', 'Loading', 'The data is out of date', 'Update failed',
-		'The data could not be loaded.', 'Retry', 'The dashboard layout could not be saved.', '%s settings', 'Title', 'Done',
+		'The data could not be loaded.', 'Retry', 'The dashboard layout could not be saved.', 'The dashboard layout could not be loaded.', '%s settings', 'Title', 'Done',
 		'Edit layout', 'Paused', 'Live', 'The dashboard is back to the default layout.', '%s on the dashboard', '%s added',
 		'%s removed. Add it again from Add widget.', 'Reset the dashboard?', 'Every widget goes back to the default layout and settings.',
 		'Reset', 'The dashboard is empty. Use Add widget to place some.', 'Reset to default', 'Other', 'Request failed', 'Request failed (HTTP %s)',

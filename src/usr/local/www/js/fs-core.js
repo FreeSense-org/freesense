@@ -246,7 +246,7 @@
 			add: function (o) {
 				var t = $.extend({ every: 5, failures: 0, next: 0 }, o);
 				tasks[t.id] = t;
-				if (!paused) runTask(t);
+				runTask(t);	/* the first load runs even while paused, or the task would never show anything */
 				return t;
 			},
 			remove: function (id) { delete tasks[id]; },
