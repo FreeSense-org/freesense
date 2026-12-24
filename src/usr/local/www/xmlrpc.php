@@ -92,6 +92,23 @@ class freesense_xmlrpc_server {
 		return;
 	}
 
+	/*
+	 * Save what the other node sent. The caller has signed in: the Fleet users
+	 * and groups it sends are the pair's own, so their lock does not apply. A
+	 * save that fails is an error for the other node, not a finished sync.
+	 */
+	private function save_synced($description) {
+		require_once('fleet_guard.inc');
+		fleet_lock_accounts_bypass(true);
+		if (!is_array(write_config($description))) {
+			require_once("XML/RPC2/Exception.php");
+			throw new XML_RPC2_FaultException(sprintf(gettext(
+			    'The configuration could not be saved on this node: %s'),
+			    $GLOBALS['fleet_lock_blocked'] ?? gettext('see its system log')),
+			    -3);
+		}
+	}
+
 	private function array_overlay($a1, $a2) {
 		foreach ($a1 as $k => $v) {
 			if (!array_key_exists((string) $k, $a2)) {
@@ -580,7 +597,7 @@ class freesense_xmlrpc_server {
 		/* Log what happened */
 		$mergedkeys = implode(", ", array_merge(array_keys($sections),
 		    $syncd_full_sections));
-		write_config(sprintf(gettext(
+		$this->save_synced(sprintf(gettext(
 		    "Merged in config (%s sections) from XMLRPC client."),
 		    $mergedkeys));
 
@@ -728,7 +745,7 @@ class freesense_xmlrpc_server {
 		config_set_path('installedpackages', array_merge(
 		    config_get_path('installedpackages'), $section));
 		$mergedkeys = implode(", ", array_keys($section));
-		write_config(sprintf(gettext(
+		$this->save_synced(sprintf(gettext(
 		    "Merged in config (%s sections) from XMLRPC client."),
 		    $mergedkeys));
 
