@@ -105,9 +105,12 @@ events.push(function() {
 	}
 
 	function update() {
-		fetch('status_filter_reload.php?getstatus=true', {credentials: 'same-origin'})
+		fetch('status_filter_reload.php?getstatus=true', {credentials: 'same-origin', headers: {'X-Requested-With': 'XMLHttpRequest'}})
 		    .then(function (r) { return r.text(); })
 		    .then(function (text) {
+			if (fsSessionEnded(text)) {
+				return;
+			}
 			var parts = text.split('|');
 			var result = parts.length > 1 ? decode(parts[1]) : '';
 			out.textContent = result || <?=json_encode(gettext("Obtaining filter status..."))?>;

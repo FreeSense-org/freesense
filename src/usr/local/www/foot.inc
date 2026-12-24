@@ -66,7 +66,7 @@
 	<script src="/vendor/bootstrap/js/bootstrap.bundle.min.js?v=<?=filemtime('/usr/local/www/vendor/bootstrap/js/bootstrap.bundle.min.js')?>"></script>
 	<script src="/js/freesense-bs5-compat.js?v=<?=filemtime('/usr/local/www/js/freesense-bs5-compat.js')?>"></script>
 	<script src="/js/FreeSense.js?v=<?=filemtime('/usr/local/www/js/FreeSense.js')?>"></script>
-	<script src="/js/FreeSenseHelpers.js?v=<?=filemtime('/usr/local/www/js/FreeSenseHelpers.js')?>"></script>
+	<script src="/js/FreeSenseHelpers.js?v=<?=filemtime('/usr/local/www/js/FreeSenseHelpers.js')?>" data-fs-i18n="<?=htmlspecialchars(json_encode(['sessionEnded' => gettext('Your session has ended, so live data stopped updating.'), 'signIn' => gettext('Sign in again')]))?>"></script>
 	<script src="/js/polyfills.js?v=<?=filemtime('/usr/local/www/js/polyfills.js')?>"></script>
 	<script src="/vendor/sortable/sortable.js?v=<?=filemtime('/usr/local/www/vendor/sortable/sortable.js')?>"></script>
 	<script src="/js/freesense-ui.js?v=<?=filemtime('/usr/local/www/js/freesense-ui.js')?>" data-fs-i18n="<?=htmlspecialchars(json_encode(['hideAdvanced' => [gettext('Hide Advanced'), gettext('Hide Advanced Options')], 'filterEntries' => gettext('Filter entries'), 'entriesShown' => gettext('%1$s of %2$s shown')]))?>"></script>

@@ -538,6 +538,9 @@ events.push(function() {
 
 		// Deal with the results of the above ajax call
 		ajaxRequest.done(function (response, textStatus, jqXHR) {
+			if (fsSessionEnded(response)) {
+				return;
+			}
 			if (do_gps == "yes") {
 				$('#gpsbody').html(response);
 			} else {
@@ -563,6 +566,11 @@ events.push(function() {
 			setTimeout(update_tables, 5000);
 		});
 
+		// One failed request does not end the updates
+		ajaxRequest.fail(function () {
+			ajax_lock = false;
+			setTimeout(update_tables, 10000);
+		});
 
 	}
 

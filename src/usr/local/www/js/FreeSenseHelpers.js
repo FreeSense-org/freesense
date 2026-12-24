@@ -23,6 +23,24 @@
 
 // These helper functions are used on many/most UI pages to hide/show/disable/enable form elements where required
 
+// Pages that poll send X-Requested-With (jQuery does it by itself), so a poll does not count
+// as activity and the session can time out. The sign-in check then answers with this word
+// instead of the page. Returns true for that answer and says so once: the caller stops polling.
+var fsSessionText = JSON.parse((document.currentScript && document.currentScript.getAttribute('data-fs-i18n')) || '{}');
+
+function fsSessionEnded(response) {
+	if (typeof response !== 'string' || response.trim() !== 'SESSION_TIMEOUT') {
+		return false;
+	}
+	if (!$('.fs-session-lost').length) {
+		$('<div class="alert alert-warning fs-session-lost" role="alert"></div>')
+			.append(document.createTextNode((fsSessionText.sessionEnded || 'Your session has ended.') + ' '))
+			.append($('<a class="alert-link" href="/"></a>').text(fsSessionText.signIn || 'Sign in again'))
+			.prependTo($('main .fs-page, main').first());
+	}
+	return true;
+}
+
 // Cause the input to be displayed as a required field by adding the element-required class to the label
 function setRequired(id, req) {
 	if (req)

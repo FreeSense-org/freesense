@@ -188,10 +188,15 @@ $validStates = array(50, 100, 200, 500, 1000, 'all');
 //<![CDATA[
 events.push(function() {
 	var busy = false;
+	var timer = null;
 	var form = document.getElementById('pftop-form');
 
 	// The page returns the pftop text HTML-escaped; show it as plain text.
 	function show(data) {
+		if (fsSessionEnded(data)) {
+			clearInterval(timer);
+			return;
+		}
 		var entities = {'&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#039;': "'"};
 		document.getElementById('xhrOutput').textContent = String(data).replace(/&(amp|lt|gt|quot|#039);/g, function (m) {
 			return entities[m];
@@ -240,7 +245,7 @@ events.push(function() {
 
 	toggleOptions();
 	getpftopactivity(true);
-	setInterval(getpftopactivity, 2500);
+	timer = setInterval(getpftopactivity, 2500);
 });
 //]]>
 </script>

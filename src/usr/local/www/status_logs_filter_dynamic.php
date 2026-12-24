@@ -311,9 +311,13 @@ events.push(function() {
 			return;
 		}
 		isBusy = true;
-		fetch('status_logs_filter_dynamic.php?' + filter_query_string + '&lastsawtime=' + encodeURIComponent(lastsawtime), {credentials: 'same-origin'})
+		fetch('status_logs_filter_dynamic.php?' + filter_query_string + '&lastsawtime=' + encodeURIComponent(lastsawtime), {credentials: 'same-origin', headers: {'X-Requested-With': 'XMLHttpRequest'}})
 		    .then(function (r) { return r.text(); })
 		    .then(function (data) {
+			if (fsSessionEnded(data)) {
+				clearInterval(timer);
+				return;
+			}
 			var rows = [];
 			data.split('\n').forEach(function (line) {
 				if (line === '') {
@@ -334,7 +338,7 @@ events.push(function() {
 		    .then(function () { isBusy = false; });
 	}
 
-	setInterval(fetchNewRules, updateDelay);
+	var timer = setInterval(fetchNewRules, updateDelay);
 
 	/* Pause / resume */
 	var pause = document.getElementById('fs-dyn-pause');
