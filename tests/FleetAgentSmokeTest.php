@@ -290,4 +290,104 @@ check((strpos($page, "mwexec_bg('/usr/local/bin/php /usr/local/sbin/freesense-jo
     (strpos($page, '<script>') === false) && (strpos($page, 'onclick') === false),
     'the guide joins in the background, keeps the key out of the process list, and has no inline script');
 
+/* ---- endpoints: what the check tries, and what counts as working ---- */
+check(fleet_endpoint_decide($eps, $eps[0], 1000, 1050, 1100) === array('keep', $eps[0]), 'a handshake from before the switch does not make the new endpoint good');
+check(fleet_endpoint_decide($eps, $eps[0], 1000, 9000, 1100) === array('good', $eps[0]), 'a clock that was set back does not stop the check');
+check(fleet_endpoint_candidates($eps, '100.64.0.1:51830') === array($eps[0], $eps[1], '100.64.0.1:51830') && fleet_endpoint_candidates($eps, $eps[1]) === $eps && fleet_endpoint_candidates($eps, '') === $eps,
+    'the last endpoint that worked stays a way back when the controller sends others');
+check(fleet_endpoint_start($eps, array('good' => $eps[1], 'endpoint' => $eps[0])) === $eps[1] && fleet_endpoint_start($eps, array()) === $eps[0] &&
+    fleet_endpoint_start($eps, array('good' => '100.64.0.1:51830', 'endpoint' => '100.64.0.1:51830')) === '100.64.0.1:51830' && fleet_endpoint_start($eps, array('endpoint' => 'gone.example:1')) === $eps[0],
+    'boot starts with the last good endpoint');
+check(fleet_endpoint_is('198.51.100.9:51830', '198.51.100.9:51830') && !fleet_endpoint_is('198.51.100.9:51830', '198.51.100.9:51831') && !fleet_endpoint_is('198.51.100.9:51830', '100.64.0.1:51830') &&
+    fleet_endpoint_is('[2001:db8::1]:5', '[2001:db8:0::1]:5') && fleet_endpoint_is('hq.example:5', '192.0.2.1:5', array('192.0.2.9', '192.0.2.1')) && !fleet_endpoint_is('hq.example:5', '192.0.2.1:5') &&
+    !fleet_endpoint_is('hq.example:5', '(none)'), 'the real endpoint of the tunnel is compared by address and port');
+check(fleet_listener_due(array('state' => 'no_address', 'addresses' => array()), array('100.64.0.9')) === 'now' && fleet_listener_due(array('state' => 'running', 'addresses' => array('100.64.0.9')), array('100.64.0.9')) === null &&
+    fleet_listener_due(array('state' => 'running', 'addresses' => array('100.64.0.8')), array('100.64.0.9')) === 'now' && fleet_listener_due(array('state' => 'error', 'addresses' => array('100.64.0.9')), array('100.64.0.9')) === 'later' &&
+    fleet_listener_due(array('state' => 'no_address'), array()) === null, 'a listener whose address came up late is started');
+
+/* ---- the endpoint check on a stand-in firewall ---- */
+$box = sys_get_temp_dir() . '/fleetagent' . getmypid();
+mkdir("{$box}/inc", 0700, true);
+mkdir("{$box}/fleet", 0700);
+foreach (array('fleet_node.inc', 'fleet_guard.inc', 'fleet_agent.inc') as $f) {
+	file_put_contents("{$box}/inc/{$f}", str_replace(array("'/cf/conf/fleet'", "'/var/run/fleet-tunnel.lock'", 'function fleet_exec(', 'function fleet_listeners_refresh('),
+	    array("'{$box}/fleet'", "'{$box}/tunnel.lock'", 'function real_exec(', 'function real_refresh('), file_get_contents("{$root}/src/etc/inc/{$f}")));
+}
+file_put_contents("{$box}/inc/restapi_listener.inc", '<?php function restapi_listeners_configure() { $GLOBALS["log"][] = "listeners"; }');
+file_put_contents("{$box}/test.php", '<?php
+set_include_path(' . var_export("{$box}/inc" . PATH_SEPARATOR . realpath("{$root}/src/etc/inc"), true) . ');
+$pub = "' . $pub . '"; $log = array(); $up = false; $hs = 0; $real = "(none)"; $dns = false;
+$mem = array("fleet" => array("enable" => true, "node_id" => "node-0123456789", "controller_url" => "https://hq", "method" => "wireguard", "overlay_address" => "fd12::10",
+    "peer" => array("item" => array("public_key" => $pub, "endpoint" => "hq.invalid:51830", "allowed_ips" => "fd12::1/128"))));
+function config_get_path($p, $d = null) { $v = $GLOBALS["mem"]; foreach (explode("/", $p) as $k) { if (!isset($v[$k])) { return $d; } $v = $v[$k]; } return $v; }
+function config_set_path($p, $x) { $v = &$GLOBALS["mem"]; foreach (explode("/", $p) as $k) { $v = &$v[$k]; } $v = $x; }
+function config_read_file($a, $b) { return true; }
+function write_config($d) { $GLOBALS["log"][] = "write"; return array(); }
+function install_cron_job(...$a) { $GLOBALS["log"][] = "cron"; }
+function mwexec_bg($c) { $GLOBALS["log"][] = "bg"; }
+function logger(...$a) {}
+function localize_text($f, ...$a) { return $f; }
+function fleet_listeners_refresh($n) {}
+function fleet_exec(array $argv, array $env = array()) {
+	global $log, $up, $hs, $real, $dns, $pub;
+	$c = implode(" ", array_slice($argv, 1));
+	if (strpos($c, "show") === 0) { return $up ? array(0, array($pub . "\t" . (strpos($c, "endpoints") ? $real : $hs))) : array(1, array("no such interface")); }
+	if (strpos($c, "destroy")) { $up = false; return array(0, array()); }
+	if (strpos($c, "create")) { $up = true; $log[] = "create"; }
+	if (preg_match("/ endpoint (\S+)$/", $c, $m)) {
+		$log[] = "endpoint " . $m[1];
+		if (($m[1][0] === "h") && !$dns) { return array(1, array("Name does not resolve")); }
+	}
+	return array(0, array());
+}
+function ok($c, $m) { if (!$c) { echo "FAIL: {$m}: " . json_encode($GLOBALS["log"]); exit(1); } $GLOBALS["log"] = array(); }
+require "fleet_agent.inc";
+ok(fleet_endpoint_check(1000) === "no tunnel", "without a key nothing is made");
+touch(FLEET_WG_KEY);
+fleet_boot();
+ok($up && $log === array("cron", "create", "bg"), "boot makes the tunnel, asks no DNS, and leaves the rest to the background");
+$st = fleet_endpoint_state(); $t = $st["switched"];
+ok(strpos(fleet_endpoint_check($t + 5), "keep hq.invalid:51830: wg failed") === 0 && $up && $log === array("endpoint hq.invalid:51830"), "a name that does not resolve is tried again; the tunnel stays");
+$dns = true;
+ok(fleet_endpoint_check($t + 65) === "keep hq.invalid:51830" && !in_array("create", $log, true), "and set once it resolves");
+$up = false;
+ok(fleet_endpoint_check($t + 125) === "made" && $up && $log === array("create", "endpoint hq.invalid:51830", "listeners"), "a missing tunnel is made again, with its listener");
+$h = fopen(FLEET_TUNNEL_LOCK, "ce"); flock($h, LOCK_EX); $up = false;
+ok(fleet_endpoint_check($t + 130) === "busy" && !$up, "never two at a time");
+flock($h, LOCK_UN); $up = true;
+/* A new list without the tailnet address that works: tried, and left again when it does not answer. */
+$mem["fleet"]["controller_endpoints"] = "100.64.0.1:51830";
+fleet_endpoint_state_save(array("endpoint" => "100.64.0.1:51830", "switched" => 0, "good" => "")); $hs = $t; $real = "100.64.0.1:51830";
+fleet_endpoint_check($t + 10);
+ok(fleet_endpoint_state()["good"] === "100.64.0.1:51830", "an endpoint that answers is remembered");
+ok(fleet_endpoints_set(array("203.0.113.7:51830"), 1) === "set" && fleet_endpoint_current() === "203.0.113.7:51830" && fleet_stored_peers()[0]["endpoint"] === "203.0.113.7:51830", "a new address is used");
+ok(fleet_endpoints_set(array("203.0.113.7:51830"), 1) === "unchanged", "the same again changes nothing");
+$s = fleet_endpoint_state()["switched"]; $hs = $s - 5;
+ok(fleet_endpoint_check($s + 5) === "keep 203.0.113.7:51830" && $log === array("endpoint 203.0.113.7:51830"), "the tunnel moves; an old handshake proves nothing");
+$hs = $s + 20;
+fleet_endpoint_check($s + 30);
+ok(fleet_endpoint_state()["good"] === "100.64.0.1:51830", "a handshake over the old address does not make the new one good");
+$hs = 0;
+ok(fleet_endpoint_check($s + 200) === "switch 100.64.0.1:51830" && $log === array("endpoint 100.64.0.1:51830"), "no answer: back to the one that worked");
+unlink(FLEET_WG_KEY); $up = false;
+ok(fleet_endpoint_check($s + 400) === "no tunnel" && !$up, "after leaving nothing is made again");
+echo "OK";
+');
+$out = (string)shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("{$box}/test.php") . ' 2>&1');
+foreach (array_merge(glob("{$box}/fleet/*"), glob("{$box}/inc/*"), glob("{$box}/*.*")) as $f) {
+	@unlink($f);
+}
+foreach (array('fleet', 'inc', '') as $d) {
+	@rmdir("{$box}/{$d}");
+}
+check($out === 'OK', "the endpoint check: {$out}");
+
+/* ---- the join guide knows a join that stopped, and one without an answer over the tunnel ---- */
+$half = array('connect' => array('state' => 'done', 'text' => ''), 'tunnel' => array('state' => 'start', 'text' => ''));
+check(fleet_join_guide_state($half, 'tunnel', false, false)['state'] === 'failed' && fleet_join_guide_state($half, 'tunnel', false, true)['state'] === 'running' &&
+    fleet_join_guide_state($half, 'tunnel', true, false)['state'] === 'running' && fleet_join_guide_state(array(), 'tunnel', false, false)['state'] === 'idle', 'guide: a join whose process ended has failed');
+$g = fleet_join_guide_state(array('heartbeat' => array('state' => 'warn', 'text' => 'no answer yet')), 'tunnel', false, false);
+check($g['state'] === 'done' && $g['warning'] === 'no answer yet', 'guide: joined, with a warning when the controller does not answer over the tunnel');
+check(strpos($cli, 'tell the controller') === false && strpos($cli, 'The controller is not told') !== false &&
+    strpos(file_get_contents("{$root}/src/usr/local/www/system_fleet.php"), 'The controller is told') === false, 'leaving does not claim to tell the controller');
 echo "FleetAgentSmokeTest: OK\n";

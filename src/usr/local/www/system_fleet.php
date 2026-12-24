@@ -221,7 +221,7 @@ if ($m['enrolled']):
 <div class="panel panel-default">
 	<div class="panel-heading"><h2 class="panel-title"><i class="fa-solid fa-right-from-bracket icon-embed-btn" aria-hidden="true"></i><?=gettext('Leave the fleet')?></h2></div>
 	<div class="panel-body">
-		<p><?=gettext('The controller is told, the Fleet connection and access are removed, and this firewall keeps its configuration. Its last configuration from the fleet stays in the archive.')?></p>
+		<p><?=gettext('The Fleet connection and the controller\'s access are removed, and this firewall keeps its configuration. Its last configuration from the fleet stays in the archive. The controller is not told: it shows this firewall as offline until it is removed there. Users and groups the fleet made here stay; check them in System > User Manager.')?></p>
 		<form method="post">
 			<button class="btn btn-sm btn-outline-danger" type="submit" name="leave" value="leave" data-fs-confirm="<?=gettext('Leave the fleet?')?>" data-fs-confirm-detail="<?=gettext('The controller can no longer reach this firewall. To come back it needs a new invitation.')?>" data-fs-confirm-action="<?=gettext('Leave the fleet')?>"><i class="fa-solid fa-right-from-bracket icon-embed-btn" aria-hidden="true"></i><?=gettext('Leave the fleet')?></button>
 		</form>

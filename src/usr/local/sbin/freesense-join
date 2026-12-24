@@ -26,8 +26,8 @@
  *   freesense-join join '<link>' [--key <join key>]   the key is asked for when omitted
  *   freesense-join webjob                             the WebUI guide's join (reads its request file)
  *   freesense-join status
- *   freesense-join leave                              tell the controller, then leave
- *   freesense-join detach                             Emergency Detach: leave without the controller
+ *   freesense-join leave                              leave the fleet; the controller is not told, and the users it made stay
+ *   freesense-join detach                             Emergency Detach: the same
  *   freesense-join menu                               the console menu entry (interactive)
  *   freesense-join breakglass <hours 1-24> <reason>   suspend policy Lock (alerts at once)
  *   freesense-join breakglass off                     Lock is active again
@@ -43,6 +43,10 @@ require_once('functions.inc');
 require_once('fleet_agent.inc');
 require_once('fleet_guard.inc');
 require_once('restapi.inc');
+
+/* What leaving does not do. */
+define('LEFT_NOTE', "The controller is not told: remove this firewall there too.\n" .
+    "Users and groups the fleet made here stay: check them in System > User Manager.\n");
 
 function usage() {
 	fwrite(STDERR, "usage: freesense-join join '<link>' [--key <join key>]\n" .
@@ -165,7 +169,7 @@ try {
 			exit(1);
 		}
 		fleet_leave($command);
-		fwrite(STDOUT, "Left the fleet. The last configuration is kept in " . FLEET_ARCHIVE_DIR . ".\n");
+		fwrite(STDOUT, "Left the fleet. The last configuration is kept in " . FLEET_ARCHIVE_DIR . ".\n" . LEFT_NOTE);
 		break;
 	case 'breakglass':
 		if (($args[0] ?? '') === 'off') {
@@ -178,7 +182,7 @@ try {
 		}
 		$hours = (int)array_shift($args);
 		$rec = fleet_breakglass_set($hours, implode(' ', $args), 'console (' . (getenv('USER') ?: (posix_getpwuid(posix_geteuid())['name'] ?? 'root')) . ')');
-		fwrite(STDOUT, 'Break-glass is on until ' . gmdate('Y-m-d H:i', $rec['until']) . " UTC. The controller was alerted.\n");
+		fwrite(STDOUT, 'Break-glass is on until ' . gmdate('Y-m-d H:i', $rec['until']) . " UTC. The controller sees it with its next check.\n");
 		break;
 	case 'handoff-users':
 		/* Local only: which users the controller's "Open WebUI" may sign in as ("" turns it off). */
@@ -210,7 +214,7 @@ try {
 		if (show_status()) {
 			if (strtolower(ask('Leave the fleet? (type "leave" to confirm, Enter to go back): ')) === 'leave') {
 				fleet_leave('detach');
-				fwrite(STDOUT, "Left the fleet.\n");
+				fwrite(STDOUT, "Left the fleet.\n" . LEFT_NOTE);
 			}
 		} else {
 			require_once('fleet_seed.inc');

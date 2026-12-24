@@ -24,9 +24,11 @@
  * one-time link (POST /api/v1/auth/handoff) and the operator's browser opens
  * /?fleet_handoff=<token>, which signs in as the chosen local user.
  *
- * A stolen controller key must not become an admin login, so a handoff is
- * only possible as a local user that a local administrator listed in
- * <fleet><handoff_users> (empty by default: no handoff at all). A token is
+ * A handoff is only possible as a local user that a local administrator
+ * listed in <fleet><handoff_users> (empty by default: no handoff at all), so
+ * the controller cannot open the WebUI as anyone else. This does not make a
+ * managed firewall safe from a stolen controller key: that key can also
+ * restore a configuration and create users. A token is
  * random, used once, valid for at most two minutes, and only its hash is
  * stored (in /var/run, gone at reboot). Functions marked "pure" touch
  * neither the system nor config.xml.
