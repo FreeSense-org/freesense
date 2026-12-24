@@ -244,7 +244,7 @@ if ($tabscounter == 0) {
 }
 
 if ($dhcrelay_enabled) {
-	print_info_box(gettext('DHCPv6 Relay is currently enabled. DHCPv6 Server canot be enabled while the DHCPv6 Relay is enabled on any interface.'), 'danger', false);
+	print_info_box(gettext('DHCPv6 Relay is currently enabled. DHCPv6 Server cannot be enabled while the DHCPv6 Relay is enabled on any interface.'), 'danger', false);
 }
 
 display_top_tabs($tab_array);
@@ -279,7 +279,7 @@ if (!is_numeric($pool) && !($act === 'newpool')) {
 		$section->addInput(new Form_Checkbox(
 			'enable',
 			gettext('Enable'),
-			gettext("DHCPv6 Relay is currently enabled. DHCPv6 Server canot be enabled while the DHCPv6 Relay is enabled on any interface."),
+			gettext("DHCPv6 Relay is currently enabled. DHCPv6 Server cannot be enabled while the DHCPv6 Relay is enabled on any interface."),
 			$pconfig['enable']
 		))->setAttribute('disabled', true);
 	} else {
@@ -850,11 +850,8 @@ $form->add($section);
 $title = 'Show Additional BOOTP/DHCP Options';
 
 if (!$pconfig['numberoptions']) {
-	$noopts = true;
 	$pconfig['numberoptions'] = array();
 	$pconfig['numberoptions']['item'] = array(0 => array('number' => "", 'value' => ""));
-} else {
-	$noopts = false;
 }
 
 $counter = 0;
@@ -1089,7 +1086,7 @@ events.push(function() {
 		// On page load decide the initial state based on the data.
 		if (ispageload) {
 <?php
-			if (empty($pconfig['ntp1']) && empty($pconfig['ntp2']) && empty($pconfig['ntp3'])) {
+			if (empty($pconfig['ntp1']) && empty($pconfig['ntp2']) && empty($pconfig['ntp3']) && empty($pconfig['ntp4'])) {
 				$showadv = false;
 			} else {
 				$showadv = true;
@@ -1246,13 +1243,6 @@ events.push(function() {
 	show_advldap(true);
 	show_advnetboot(true);
 	show_advopts(true);
-	if ($('#enable').prop('checked')) {
-		hideClass('adnloptions', <?php echo json_encode($noopts); ?>);
-		hideInput('addrow', <?php echo json_encode($noopts); ?>);
-	} else {
-		hideClass('adnloptions', true);
-		hideInput('addrow', true);
-	}
 	update_delegated_length();
 });
 //]]>

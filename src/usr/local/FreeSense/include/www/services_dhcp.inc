@@ -1524,7 +1524,7 @@ function dhcp_server_save(string $if, $pool, $act, array $post): array {
 		// Check the port entry
 		switch(true){
 			case !is_port($post['omapi_port']) || $post['omapi_port'] <= 1024:
-				$input_errors[] = gettext("The specified OMAPI port number is invalid. Port number must be between 1024 and 65635.");
+				$input_errors[] = gettext("The specified OMAPI port number is invalid. Port number must be between 1025 and 65535.");
 				break;
 			case is_port_in_use($post['omapi_port']) && $post['omapi_port'] != $dhcpdconf['omapi_port']:
 				$input_errors[] = gettext("Specified port number for OMAPI is in use. Please choose another port or consider using the default.");

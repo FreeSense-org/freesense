@@ -81,7 +81,7 @@ if (dhcp_is_backend('kea')) {
 include('head.inc');
 
 if (config_path_enabled('dhcrelay')) {
-	print_info_box(gettext('DHCP Relay is currently enabled. DHCP Server canot be enabled while the DHCP Relay is enabled on any interface.'), 'danger', false);
+	print_info_box(gettext('DHCP Relay is currently enabled. DHCP Server cannot be enabled while the DHCP Relay is enabled on any interface.'), 'danger', false);
 }
 
 if (!empty($input_errors)) {
