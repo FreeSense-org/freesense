@@ -102,9 +102,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 		if (($in['language'] !== '') && !isset(get_locale_list()[$in['language']])) {
 			$input_errors[] = gettext('This language is not available.');
 		}
-		if (!$input_errors && (webui_prefs_put($username, $values) !== null)) {
-			header('Location: /account.php?tab=appearance&saved=1');	/* reload so the new mode, accent and language apply */
-			exit;
+		if (!$input_errors) {
+			if (webui_prefs_put($username, $values) !== null) {
+				header('Location: /account.php?tab=appearance&saved=1');	/* reload so the new mode, accent and language apply */
+				exit;
+			}
+			$input_errors[] = gettext('The appearance could not be saved.');
 		}
 	} elseif ($action === 'preferences') {
 		$start = (string)($_POST['start_page'] ?? '/');
@@ -112,8 +115,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 		foreach ($errors as $e) {
 			$input_errors[] = gettext($e);
 		}
+		if (!$input_errors && (webui_prefs_put($username, $values) === null)) {
+			$input_errors[] = gettext('The preferences could not be saved.');
+		}
 		if (!$input_errors) {
-			webui_prefs_put($username, $values);
 			if ($local) {
 				$ent = config_get_path("system/user/{$id}");
 				foreach ($legacy_flags as $k) {
@@ -284,6 +289,8 @@ if ($tab === 'profile') {
 	<div class="content">
 		<?php if ($local && isAllowedPage('system_usermanager_passwordmg.php')): ?>
 		<a class="btn btn-primary" href="/system_usermanager_passwordmg.php"><i class="fa-solid fa-key icon-embed-btn" aria-hidden="true"></i><?=gettext('Change password')?></a>
+		<?php elseif ($local): ?>
+		<p class="mb-0"><?=gettext('You do not have permission to change your password. Ask an administrator.')?></p>
 		<?php else: ?>
 		<p class="mb-0"><?=gettext('Your password is managed on the authentication server.')?></p>
 		<?php endif; ?>
