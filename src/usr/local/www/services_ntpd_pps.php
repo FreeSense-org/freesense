@@ -31,6 +31,7 @@
 ##|-PRIV
 
 require_once("guiconfig.inc");
+require_once('services_ntpd.inc');
 
 global $ntp_poll_min_default_pps, $ntp_poll_max_default_pps;
 $ntp_poll_values = system_ntp_poll_values();
@@ -117,7 +118,7 @@ if ($_POST) {
 	}
 }
 
-$pconfig = config_get_path('ntpd/pps', []);
+$pconfig = !empty($input_errors) ? ntpd_refclock_from_post($_POST, 'pps') : config_get_path('ntpd/pps', []);
 $pgtitle = array(gettext("Services"), gettext("NTP"), gettext("PPS"));
 $pglinks = array("", "services_ntpd.php", "@self");
 $shortcut_section = "ntp";
