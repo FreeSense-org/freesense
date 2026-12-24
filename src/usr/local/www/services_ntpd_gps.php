@@ -31,6 +31,7 @@
 ##|-PRIV
 
 require_once("guiconfig.inc");
+require_once('services_ntpd.inc');
 
 $gpstypes = array(gettext('Custom'), gettext('Default'), 'Generic', 'Garmin', 'MediaTek', 'SiRF', 'U-Blox', 'SureGPS');
 
@@ -371,7 +372,7 @@ function build_nmea_list() {
 	return($nmealist);
 }
 
-$pconfig = config_get_path('ntpd/gps', []);
+$pconfig = !empty($input_errors) ? ntpd_refclock_from_post($_POST, 'gps') : config_get_path('ntpd/gps', []);
 $pgtitle = array(gettext("Services"), gettext("NTP"), gettext("Serial GPS"));
 $pglinks = array("", "services_ntpd.php", "@self");
 $shortcut_section = "ntp";

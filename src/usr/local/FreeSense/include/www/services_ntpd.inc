@@ -87,6 +87,55 @@ function ntpd_settings() {
 	return $pconfig;
 }
 
+/* pure: the posted settings form in the shape of ntpd_settings(), to show it again after an input error. */
+function ntpd_settings_from_post(array $post): array {
+	$pconfig = $post;
+	$pconfig['enable'] = isset($post['enable']) ? 'enabled' : 'disabled';
+	$pconfig['interface'] = (array)($post['interface'] ?? array());
+	$pconfig['orphan'] = $post['ntporphan'] ?? '';
+	$pconfig['leapsec'] = base64_encode((string)($post['leaptext'] ?? ''));
+	$pconfig['serverauthkey'] = base64_encode((string)($post['serverauthkey'] ?? ''));
+	return $pconfig;
+}
+
+/* pure: the posted time server rows in the shape of ntpd_timeserver_rows(); empty rows are left out. */
+function ntpd_timeserver_rows_from_post(array $post, int $max): array {
+	$rows = array();
+	for ($i = 0; $i < $max; $i++) {
+		if (trim((string)($post["server{$i}"] ?? '')) === '') {
+			continue;
+		}
+		$rows[] = array(
+			'server' => $post["server{$i}"],
+			'prefer' => isset($post["servprefer{$i}"]),
+			'noselect' => isset($post["servselect{$i}"]),
+			'auth' => isset($post["servauth{$i}"]),
+			'type' => $post["servistype{$i}"] ?? 'server',
+		);
+	}
+	return $rows ?: array(array('server' => '', 'prefer' => false, 'noselect' => false, 'auth' => false, 'type' => 'server'));
+}
+
+/*
+ * pure: the posted Serial GPS ("gps") or PPS ("pps") form in the shape of its
+ * config section, to show it again after an input error.
+ */
+function ntpd_refclock_from_post(array $post, string $kind): array {
+	$pconfig = $post;
+	foreach ($post as $name => $value) {
+		if (strpos((string)$name, $kind) === 0) {
+			$pconfig[substr($name, strlen($kind))] = $value;
+		}
+	}
+	if ($kind === 'gps') {
+		$pconfig['initcmd'] = base64_encode((string)($post['gpsinitcmd'] ?? ''));
+		/* the config keeps a sum of the sentences, and "prefer" only when the box is not ticked */
+		$pconfig['nmea'] = array_sum(array_map('intval', (array)($post['gpsnmea'] ?? array())));
+		$pconfig['prefer'] = empty($post['gpsprefer']) ? 'on' : null;
+	}
+	return $pconfig;
+}
+
 /*
  * The time server rows as the page shows them: server, prefer, noselect,
  * auth and type (server, pool or peer).

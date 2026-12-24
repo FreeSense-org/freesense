@@ -59,6 +59,11 @@ if (config_get_path('ntpd/enable') != $pconfig['enable']) {
 if (empty($pconfig['interface'])) {
 	config_set_path('ntpd/interface', '');
 }
+$timeserver_rows = ntpd_timeserver_rows();
+if (!empty($input_errors)) {
+	$pconfig = ntpd_settings_from_post($_POST);
+	$timeserver_rows = ntpd_timeserver_rows_from_post($_POST, NUMTIMESERVERS);
+}
 
 $pgtitle = array(gettext("Services"), gettext("NTP"), gettext("Settings"));
 $pglinks = array("", "@self", "@self");
@@ -98,7 +103,6 @@ $section->addInput(new Form_Select(
 			'Selecting no interfaces will listen on all interfaces with a wildcard.%1$s' .
 			'Selecting all interfaces will explicitly listen on only the interfaces/IPs specified.', '<br />');
 
-$timeserver_rows = ntpd_timeserver_rows();
 foreach ($timeserver_rows as $counter => $row) {
 	$group = new Form_Group($counter == 0 ? 'Time Servers':'');
 	$group->addClass('repeatable');

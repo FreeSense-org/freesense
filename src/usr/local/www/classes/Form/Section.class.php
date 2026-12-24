@@ -71,6 +71,16 @@ class Form_Section extends Form_Element
 	public function addPassword(Form_Input $input, $confirmfield=true)
 	{
 		$group = new Form_Group($input->getTitle());
+		/*
+		 * After an input error the value is the password just typed. The placeholder
+		 * would post as "unchanged" and lose it, so ask for it again.
+		 */
+		$posted = $_POST[$input->getName()] ?? null;
+		if (!empty($GLOBALS['input_errors']) && is_string($posted) && ($posted !== '') && ($posted !== DMYPWD) &&
+		    ($input->getValue() === $posted)) {
+			$input->setValue('');
+			$input->setAttribute('placeholder', gettext('Enter the password again'));
+		}
 		if ($input->getValue() != "") {
 			$input->setValue(DMYPWD);
 		}

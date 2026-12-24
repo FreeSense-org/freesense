@@ -74,6 +74,9 @@ if ($_POST['save']) {
 	$rv = saveVIP($_POST);
 	$input_errors = $rv['input_errors'];
 	config_set_path('virtualip/vip', $rv['a_vip']);
+
+	/* saveVIP() leaves the page on success: show the form again as it was filled in */
+	$pconfig = $_POST;
 }
 
 $ipaliashelp = gettext('The mask must be the network\'s subnet mask. It does not specify a CIDR range.');
