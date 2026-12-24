@@ -479,10 +479,48 @@ function fleet_breakglass_read(): ?array {
 }
 
 /*
- * Called from write_config() when the box holds a policy bundle: the reason
- * the save in progress must be refused, or null. Never throws.
+ * The Fleet users and groups may change in this request although they are
+ * locked: the other firewall of an HA pair, signed in, sends its own.
  */
-function fleet_lock_refusal(): ?string {
+function fleet_lock_accounts_bypass(?bool $set = null): bool {
+	static $bypass = false;
+	if ($set !== null) {
+		$bypass = $set;
+	}
+	return $bypass;
+}
+
+/* Whether the bundle locks the Fleet users and groups on this box now. */
+function fleet_lock_accounts_active(): bool {
+	return !fleet_lock_bypass() && !fleet_lock_accounts_bypass() && (config_get_path('fleet/node_id', '') !== '') &&
+	    !empty(fleet_policy_bundle_read()['bundle']['lock_accounts']) && (fleet_breakglass_read() === null);
+}
+
+/* What the admin reads when a change to these Fleet users and groups is refused. */
+function fleet_lock_accounts_message(array $names): string {
+	$one = (count($names) === 1);
+	return 'Blocked by Fleet: ' . implode(', ', $names) . ' ' . ($one ? 'is' : 'are') . ' managed by ' . (string)config_get_path('fleet/controller_url') .
+	    '; change ' . ($one ? 'it' : 'them') . ' there. A console administrator can suspend Lock with break-glass: freesense-join breakglass.';
+}
+
+/*
+ * Why this user or group ($kind, $entry as in config.xml) may not be changed
+ * here, or null. Asked before anything outside config.xml is touched (the
+ * system account, the home directory); write_config() refuses the save too.
+ */
+function fleet_lock_account_refusal(string $kind, $entry): ?string {
+	if (!is_array($entry) || empty($entry['fleet']) || !fleet_lock_accounts_active()) {
+		return null;
+	}
+	return fleet_lock_accounts_message(array($kind . ' ' . (string)($entry['name'] ?? '')));
+}
+
+/*
+ * Called from write_config() when the box holds a policy bundle: the reason
+ * the save in progress must be refused, or null. $candidate: a whole
+ * configuration about to be restored, instead of the one in memory. Never throws.
+ */
+function fleet_lock_refusal(?array $candidate = null): ?string {
 	try {
 		if (fleet_lock_bypass() || (config_get_path('fleet/node_id', '') === '')) {
 			return null;
@@ -494,7 +532,10 @@ function fleet_lock_refusal(): ?string {
 		$rules = array_values(array_filter((array)$stored['bundle']['rules'], function ($r) {
 			return is_array($r) && (($r['mode'] ?? '') === 'lock');
 		}));
-		$lock_accounts = !empty($stored['bundle']['lock_accounts']);
+		$lock_accounts = !empty($stored['bundle']['lock_accounts']) && !fleet_lock_accounts_bypass();
+		$new = function ($path, $default = null) use (&$candidate) {
+			return ($candidate === null) ? config_get_path($path, $default) : array_get_path($candidate, $path, $default);
+		};
 		if (empty($rules) && !$lock_accounts) {
 			return null;
 		}
@@ -507,20 +548,19 @@ function fleet_lock_refusal(): ?string {
 			return ($value === null) ? null : (is_array($value) ? (empty($value) ? '' : null) : (string)$value);
 		};
 		if ($lock_accounts) {
-			$changed = fleet_lock_accounts_changed((array)config_get_path('system/user', array()), (array)config_get_path('system/group', array()),
+			$changed = fleet_lock_accounts_changed((array)$new('system/user', array()), (array)$new('system/group', array()),
 			    (array)array_get_path($old_config, 'system/user', array()), (array)array_get_path($old_config, 'system/group', array()));
 			if (!empty($changed)) {
-				return 'Blocked by Fleet: ' . implode(', ', $changed) . ' ' . ((count($changed) === 1) ? 'is' : 'are') . ' managed by ' .
-				    (string)config_get_path('fleet/controller_url') . '; change ' . ((count($changed) === 1) ? 'it' : 'them') . ' there.' .
-				    ' A console administrator can suspend Lock with break-glass: freesense-join breakglass.';
+				return fleet_lock_accounts_message($changed);
 			}
 		}
 		$violations = fleet_lock_new_violations($rules,
-		    function ($path) use ($text) { return $text(config_get_path($path)); },
+		    function ($path) use ($text, $new) { return $text($new($path)); },
 		    function ($path) use ($text, &$old_config) { return $text(array_get_path($old_config, $path)); });
 		return empty($violations) ? null : fleet_lock_message($violations, (string)config_get_path('fleet/controller_url'));
 	} catch (Throwable $e) {
 		/* A broken guard must never stop the box from saving. */
+		logger(LOG_ERR, localize_text('Fleet: the policy lock could not be checked: %s', $e->getMessage()));
 		return null;
 	}
 }

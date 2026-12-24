@@ -365,6 +365,37 @@ function fleet_restore_carry(array $restored, array $running): array {
 	return $restored;
 }
 
+/*
+ * pure: a configuration to restore with the Fleet users and groups as they
+ * are now (they are locked on this box, so an older backup must not undo
+ * them). Unchanged when an id is another account's in the backup.
+ */
+function fleet_restore_carry_accounts(array $restored, array $running): array {
+	$out = $restored;
+	foreach (array('user' => array('uid', 'nextuid'), 'group' => array('gid', 'nextgid')) as $kind => list($id, $next)) {
+		$mine = array();
+		foreach ((array)($running['system'][$kind] ?? array()) as $e) {
+			if (is_array($e) && !empty($e['fleet'])) {
+				$mine[strtolower((string)$e['name'])] = $e;
+			}
+		}
+		$ids = array_map('strval', array_column($mine, $id));
+		$list = array();
+		foreach ((array)($restored['system'][$kind] ?? array()) as $e) {
+			if (!is_array($e) || !empty($e['fleet']) || isset($mine[strtolower((string)($e['name'] ?? ''))])) {
+				continue;
+			}
+			if (in_array((string)($e[$id] ?? ''), $ids, true)) {
+				return $restored;
+			}
+			$list[] = $e;
+		}
+		$out['system'][$kind] = array_merge($list, array_values($mine));
+		$out['system'][$next] = (string)max((int)($restored['system'][$next] ?? 0), (int)($running['system'][$next] ?? 0));
+	}
+	return $out;
+}
+
 /* pure: why a parsed configuration cannot be restored on this box, or null. */
 function fleet_restore_problem($parsed, string $running_version): ?string {
 	if (!is_array($parsed) || !isset($parsed['version']) || !isset($parsed['system'])) {
@@ -376,6 +407,54 @@ function fleet_restore_problem($parsed, string $running_version): ?string {
 	return null;
 }
 
+/* A configuration (whole, or with one restored area) with what Fleet keeps on this box: the membership and, while they are locked, its users and groups. */
+function fleet_restore_keep(array $restored, array $running): array {
+	$restored = fleet_restore_carry($restored, $running);
+	return fleet_lock_accounts_active() ? fleet_restore_carry_accounts($restored, $running) : $restored;
+}
+
+/*
+ * What a restore on the firewall itself (a backup file, the configuration
+ * history) may install for the configuration in $path: $path, a private copy
+ * with the membership kept (the caller deletes it), or null when it cannot
+ * be read or policy Lock refuses it ($GLOBALS['fleet_lock_blocked']).
+ */
+function fleet_restore_prepare(string $path): ?string {
+	require_once('xmlparse.inc');
+	$root = g_get('xml_rootobj');
+	$enrolled = (config_get_path('fleet/node_id', '') !== '');
+	$parsed = parse_xml_config($path, array($root, 'pfsense'));
+	if (!is_array($parsed)) {
+		return $enrolled ? null : $path;
+	}
+	if (!$enrolled && !isset($parsed['fleet'])) {
+		return $path;
+	}
+	$merged = fleet_restore_keep($parsed, config_get_path('', array()));
+	$blocked = fleet_lock_refusal($merged);
+	if ($blocked !== null) {
+		logger(LOG_WARNING, localize_text('Configuration restore refused: %s', $blocked));
+		file_notice('fleet-lock', $blocked, 'Fleet', '', 1, true);
+		$GLOBALS['fleet_lock_blocked'] = $blocked;
+		return null;
+	}
+	return fleet_restore_write($merged);
+}
+
+/* Write a configuration to a new private file; returns its path or null. */
+function fleet_restore_write(array $conf): ?string {
+	$tmp = g_get('tmp_path') . '/fleet-restore-' . bin2hex(random_bytes(6)) . '.xml';
+	$xml = dump_xml_config($conf, g_get('xml_rootobj'));
+	$umask = umask(077);
+	$written = @file_put_contents($tmp, $xml);
+	umask($umask);
+	if ($written !== strlen($xml)) {
+		@unlink($tmp);
+		return null;
+	}
+	return $tmp;
+}
+
 /*
  * Restore a configuration from the controller. Runs inside a commit-confirm
  * window, so the box goes back by itself if the controller cannot confirm.
@@ -384,9 +463,8 @@ function fleet_restore_apply(string $xml, string $description): void {
 	global $config;
 	require_once('xmlparse.inc');
 	$root = g_get('xml_rootobj');
-	/* The parser reads files only; both files hold secrets, so they are root-only and removed after. */
+	/* The parser reads files only; this file holds secrets, so it is root-only and removed after. */
 	$in = g_get('tmp_path') . '/fleet-restore-in-' . bin2hex(random_bytes(6)) . '.xml';
-	$tmp = g_get('tmp_path') . '/fleet-restore-' . bin2hex(random_bytes(6)) . '.xml';
 	$umask = umask(077);
 	try {
 		$parsed = (@file_put_contents($in, $xml) === false) ? -1 : parse_xml_config($in, array($root, 'pfsense'));
@@ -398,18 +476,19 @@ function fleet_restore_apply(string $xml, string $description): void {
 	if ($problem !== null) {
 		throw new InvalidArgumentException($problem);
 	}
-	$merged = fleet_restore_carry($parsed, $config);
-	$umask = umask(077);
-	$written = @file_put_contents($tmp, dump_xml_config($merged, $root));
-	umask($umask);
-	if ($written === false) {
+	$tmp = fleet_restore_write(fleet_restore_carry($parsed, $config));
+	if ($tmp === null) {
 		throw new RuntimeException('The configuration could not be written.');
 	}
+	/* Policy Lock is for changes made here, not for the controller's own. */
+	$was = fleet_lock_bypass();
+	fleet_lock_bypass(true);
 	try {
-		if (!config_restore($tmp, $description)) {
+		if (!config_restore($tmp, $description, false)) {
 			throw new RuntimeException('The configuration could not be restored.');
 		}
 	} finally {
+		fleet_lock_bypass($was);
 		@unlink($tmp);
 	}
 	/* Rules and aliases now; some settings (interfaces, services) apply fully after a reboot. */

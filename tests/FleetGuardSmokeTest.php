@@ -140,7 +140,7 @@ check(strpos($evil, '<script>') === false && strpos($evil, '<img') === false && 
 
 /* ---- wiring ---- */
 $cfg = file_get_contents("{$root}/src/etc/inc/config.lib.inc");
-$hook = strpos($cfg, 'fleet_lock_refusal()');
+$hook = strpos($cfg, 'fleet_lock_refusal();');
 check($hook !== false && strpos($cfg, "'/cf/conf/fleet/policy-bundle.json'") !== false && $hook < strpos($cfg, 'backup_config();', $hook - 2000) + 5000 &&
     $hook < strpos($cfg, "config_set_path('revision'"), 'write_config checks Lock before it saves');
 check(strpos($cfg, "config_read_file(true, false);\n\t\t\treturn false;") !== false, 'a refused save also drops the change from memory');
@@ -154,7 +154,7 @@ foreach (array("case 'breakglass'", 'fleet_breakglass_set(', 'fleet_breakglass_c
 }
 check(strpos(file_get_contents("{$root}/src/usr/local/sbin/freesense-fleet-watchdog"), 'fleet_confirm_watch($id)') !== false, 'the watchdog script');
 $agent = file_get_contents("{$root}/src/etc/inc/fleet_agent.inc");
-check(substr_count($agent, 'fleet_lock_bypass(true);') === 4 && substr_count($agent, 'fleet_lock_bypass(false);') === 3 && substr_count($agent, 'fleet_lock_bypass($was);') === 1, 'joining, leaving and access updates are not blocked by Lock');
+check(substr_count($agent, 'fleet_lock_bypass(true);') === 5 && substr_count($agent, 'fleet_lock_bypass(false);') === 3 && substr_count($agent, 'fleet_lock_bypass($was);') === 2, 'joining, leaving and access updates are not blocked by Lock');
 require_once('restapi/routes_v1.inc');
 $have = array();
 foreach (restapi_routes_management() as $r) {

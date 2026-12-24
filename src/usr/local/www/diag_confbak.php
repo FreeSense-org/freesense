@@ -58,7 +58,8 @@ if (($_POST['newver'] != "") && is_numericint($_POST['newver'])) {
 	if (config_restore(g_get('conf_path') . '/backup/config-' . $_POST['newver'] . '.xml', htmlspecialchars($confvers[$_POST['newver']]['description']))) {
 		$savemsg = sprintf(gettext('Successfully reverted configuration to timestamp %1$s with description "%2$s".%3$s%3$sTo activate the changes, manually reboot or apply/reload relevant features.'), date(gettext("n/j/y H:i:s"), $_POST['newver']), htmlspecialchars($confvers[$_POST['newver']]['description']), '<br/>');
 	} else {
-		$savemsg = gettext("Unable to revert to the selected configuration.");
+		$savemsg = gettext("Unable to revert to the selected configuration.") .
+		    (empty($GLOBALS['fleet_lock_blocked']) ? '' : ' ' . htmlspecialchars($GLOBALS['fleet_lock_blocked']));
 	}
 }
 

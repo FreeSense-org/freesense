@@ -1052,7 +1052,13 @@ function restore_config_section($section_name, $new_contents) {
 		$pkg_repo_conf_path = config_get_path('system/pkg_repo_conf_path');
 	}
 
+	$running = config_get_path('', []);
 	config_set_path($section_name, $section_xml);
+	if (config_get_path('fleet/node_id', '') !== '') {
+		/* FreeSense Fleet: the controller's user, certificate and listener are in areas that can be restored alone. */
+		require_once('fleet_agent.inc');
+		config_set_path('', fleet_restore_keep(config_get_path('', []), $running));
+	}
 
 	/* Restore previously pkg repo configured */
 	if ($section_name == "system") {

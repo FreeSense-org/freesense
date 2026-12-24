@@ -165,6 +165,23 @@ $stale['restapi']['apilistener'][0]['port'] = '9999';
 $m2 = fleet_restore_carry($stale, $running);
 check(count($m2['system']['user']) === 2 && $m2['system']['user'][1]['uid'] === '2005' && $m2['restapi']['apilistener'][0]['port'] === '8444',
     'the box\'s current membership wins over what the backup had');
+/* The endpoint check's cron job: a backup from before the join, or without it, must not stop it. */
+$job = array('minute' => '*', 'command' => FLEET_ENDPOINT_CRON);
+$bogons = array('minute' => '1', 'command' => 'rc.update_bogons.sh');
+$cr = fleet_restore_carry(array('cron' => array('item' => array($bogons))) + $old, array('cron' => array('item' => array($job))) + $running);
+check($cr['cron']['item'] === array($bogons, $job), 'the endpoint check stays after a restore');
+check(fleet_restore_carry($cr, $running)['cron']['item'] === array($bogons) && !isset(fleet_restore_carry($old, $running)['cron']), 'and is not brought to a firewall that has none');
+check(fleet_restore_carry(array('restapi' => '', 'cert' => '', 'cron' => '') + $old, $running)['restapi']['enable'] === true, 'empty sections in the backup are fine');
+/* Locked Fleet users survive an older backup. */
+$now_acc = array('system' => array('nextuid' => '2010', 'nextgid' => '2003', 'user' => array(array('name' => 'admin', 'uid' => '0'), array('name' => 'anna', 'uid' => '2004', 'fleet' => '1', 'descr' => 'new')),
+    'group' => array(array('name' => 'shop', 'gid' => '2001', 'fleet' => '1'))));
+$old_acc = array('system' => array('nextuid' => '2004', 'user' => array(array('name' => 'admin', 'uid' => '0', 'descr' => 'old'), array('name' => 'gone', 'uid' => '2002', 'fleet' => '1'),
+    array('name' => 'bob', 'uid' => '2003')), 'group' => array(array('name' => 'local', 'gid' => '2000'))));
+$ca = fleet_restore_carry_accounts($old_acc, $now_acc);
+check(array_column($ca['system']['user'], 'name') === array('admin', 'bob', 'anna') && $ca['system']['user'][0]['descr'] === 'old' && $ca['system']['nextuid'] === '2010' &&
+    array_column($ca['system']['group'], 'name') === array('local', 'shop'), 'locked Fleet users and groups stay as they are now; the rest comes from the backup');
+$old_acc['system']['user'][2]['uid'] = '2004';
+check(fleet_restore_carry_accounts($old_acc, $now_acc) === $old_acc, 'an id that belongs to someone else in the backup is never shared');
 /* A box that is not in a fleet: nothing is invented. */
 $nofleet = $running;
 unset($nofleet['fleet']);

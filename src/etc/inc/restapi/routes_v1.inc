@@ -403,6 +403,9 @@ function restapi_h_revision_restore($req) {
 		}
 	}
 	if (!config_restore($path, $descr)) {
+		if (!empty($GLOBALS['fleet_lock_blocked'])) {
+			throw new RestApiError(409, 'blocked_by_policy', (string)$GLOBALS['fleet_lock_blocked']);
+		}
 		throw new RestApiError(500, 'restore_failed', 'The configuration could not be reverted.');
 	}
 	return array('data' => array(

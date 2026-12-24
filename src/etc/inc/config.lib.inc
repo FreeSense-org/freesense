@@ -835,10 +835,44 @@ function config_write_denied(): bool {
 	return false;
 }
 
-function config_restore(string $path, string $descr): bool {
+/*
+ * FreeSense Fleet: what a restore of the configuration in $path may install:
+ * $path, a private copy that keeps this firewall's membership (delete it
+ * after use), or null when it cannot be used (policy Lock: the reason is in
+ * $GLOBALS['fleet_lock_blocked']). Without Fleet it is always $path.
+ */
+function config_fleet_candidate(string $path): ?string {
+	if ((config_get_path('fleet/node_id', '') === '') && (strpos((string)file_get_contents($path), '<fleet>') === false)) {
+		return $path;
+	}
+	require_once('fleet_agent.inc');
+	return fleet_restore_prepare($path);
+}
+
+/* $keep_fleet false: install $path exactly as it is (Fleet's own restores). */
+function config_restore(string $path, string $descr, bool $keep_fleet = true): bool {
 	global $config;
 
-	if (config_write_denied() || !file_exists($path) || !backup_config()) {
+	if (config_write_denied() || !file_exists($path)) {
+		return false;
+	}
+	$source = $keep_fleet ? config_fleet_candidate($path) : $path;
+	if ($source === null) {
+		return false;
+	}
+	try {
+		return config_restore_file($source, $descr);
+	} finally {
+		if ($source !== $path) {
+			@unlink($source);
+		}
+	}
+}
+
+function config_restore_file(string $path, string $descr): bool {
+	global $config;
+
+	if (!backup_config()) {
 		return false;
 	}
 	require_once('package_restore.inc');
@@ -883,6 +917,10 @@ function config_install($conffile) {
 	if (!config_validate("{$conffile}")) {
 		return 1;
 	}
+	$source = config_fleet_candidate($conffile);
+	if ($source === null) {
+		return 1;
+	}
 
 	if (is_platform_booting()) {
 		echo gettext("Installing configuration...") . "\n";
@@ -892,12 +930,18 @@ function config_install($conffile) {
 
 	$lockkey = lock('config', LOCK_EX);
 	if (!isset($lockkey)) {
+		if ($source !== $conffile) {
+			@unlink($source);
+		}
 		return 1;
 	}
 	// Configuration file is being replaced, remove the config cache.
 	unlink_if_exists(config_cache_path());
-	$copy_result = copy($conffile, "{$g['conf_path']}/config.xml");
+	$copy_result = copy($source, "{$g['conf_path']}/config.xml");
 	unlock($lockkey);
+	if ($source !== $conffile) {
+		@unlink($source);
+	}
 
 	if ($copy_result) {
 		disable_security_checks();

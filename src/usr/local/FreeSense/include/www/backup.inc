@@ -712,7 +712,8 @@ function execPost($post, $postfiles, $ui = true) {
 									exit;
 								}
 							} else {
-								$input_errors[] = gettext("The configuration could not be restored.");
+								$input_errors[] = gettext("The configuration could not be restored.") .
+								    (empty($GLOBALS['fleet_lock_blocked']) ? '' : ' ' . htmlspecialchars($GLOBALS['fleet_lock_blocked']));
 							}
 						}
 					}
