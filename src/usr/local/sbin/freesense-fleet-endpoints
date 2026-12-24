@@ -21,13 +21,18 @@
  */
 
 /*
- * Run every minute by cron while the Fleet controller has more than one
- * endpoint (a standby controller): when the controller has not answered
- * for a while, the management tunnel tries the next endpoint.
+ * Run every minute by cron while a Fleet controller manages this firewall
+ * over the management tunnel, and once at boot: makes the tunnel when it is
+ * missing, looks the controller's name up again when it does not answer,
+ * tries its next endpoint (a standby controller), and starts the API
+ * listeners whose address came up late. "-v" says what was done.
  */
 
 require_once('config.inc');
 require_once('functions.inc');
 require_once('fleet_agent.inc');
 
-echo fleet_endpoint_check(time()), "\n";
+$done = fleet_endpoint_check(time());
+if (($argv[1] ?? '') === '-v') {
+	echo $done, "\n";
+}

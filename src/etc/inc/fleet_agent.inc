@@ -55,6 +55,8 @@ define('FLEET_WG_MTU', 1380);
 /* Inside a tailnet (MTU 1280) the tunnel's packets plus WireGuard's 80 bytes must still fit. */
 define('FLEET_WG_MTU_TAILNET', 1200);
 define('FLEET_WG_KEEPALIVE', 25);
+/* Held while the tunnel is made, checked or taken down (boot, the check every minute, joining, leaving). */
+define('FLEET_TUNNEL_LOCK', '/var/run/fleet-tunnel.lock');
 /* Where the controller can be reached (a standby controller adds a second endpoint), and when to try the next one. */
 define('FLEET_ENDPOINT_STATE', FLEET_NODE_DIR . '/endpoint.json');
 define('FLEET_ENDPOINT_STALE', 180);
@@ -181,9 +183,16 @@ function fleet_tunnel_mtu(array $peers): int {
 	return FLEET_WG_MTU;
 }
 
+/* pure: whether an endpoint names an IP address (nothing to look up in DNS). */
+function fleet_endpoint_is_address(string $endpoint): bool {
+	return filter_var(trim((string)preg_replace('/:\d+$/D', '', $endpoint), '[]'), FILTER_VALIDATE_IP) !== false;
+}
+
 /*
  * pure: the commands that bring the tunnel up, as argument lists. The node
- * starts the connection (NAT safe); there is no listen port.
+ * starts the connection (NAT safe); there is no listen port. An endpoint
+ * with a DNS name is left out: fleet_tunnel_endpoint() sets it, so a name
+ * that does not resolve yet cannot keep the tunnel from being made.
  */
 function fleet_tunnel_commands(string $overlay_address, array $peers): array {
 	$v6 = (strpos($overlay_address, ':') !== false);
@@ -193,7 +202,7 @@ function fleet_tunnel_commands(string $overlay_address, array $peers): array {
 	);
 	foreach ($peers as $peer) {
 		$set = array('/usr/bin/wg', 'set', FLEET_WG_IF, 'peer', $peer['public_key']);
-		if (!empty($peer['endpoint'])) {
+		if (!empty($peer['endpoint']) && fleet_endpoint_is_address($peer['endpoint'])) {
 			array_push($set, 'endpoint', $peer['endpoint']);
 		}
 		array_push($set, 'persistent-keepalive', (string)FLEET_WG_KEEPALIVE, 'allowed-ips', implode(',', $peer['allowed_ips']));
@@ -221,6 +230,13 @@ function fleet_join_names(array $m, string $hostname, string $domain): array {
 	return array($host, $dom);
 }
 
+/* pure: the <fleet><peer> section of these peers (fleet_peers_from_section() reads it back). */
+function fleet_peers_to_section(array $peers): array {
+	return array('item' => array_map(function ($p) {
+		return array('public_key' => $p['public_key'], 'endpoint' => (string)($p['endpoint'] ?? ''), 'allowed_ips' => implode(' ', $p['allowed_ips']));
+	}, $peers));
+}
+
 /* pure: the <fleet> section for a membership the controller granted. */
 function fleet_membership_section(array $m, int $now, array $restapi_before): array {
 	return array(
@@ -237,10 +253,7 @@ function fleet_membership_section(array $m, int $now, array $restapi_before): ar
 		'joined' => (string)$now,
 		'listener_certref' => $m['listener_certref'],
 		/* config.xml keeps a list under a wrapper element: <peer><item>...</item></peer>. */
-		'peer' => array('item' => array_map(function ($p) {
-			return array('public_key' => $p['public_key'], 'endpoint' => (string)($p['endpoint'] ?? ''),
-			    'allowed_ips' => implode(' ', $p['allowed_ips']));
-		}, $m['peers'])),
+		'peer' => fleet_peers_to_section($m['peers']),
 		/* What the REST API setting was before, so leaving restores it. */
 		'restapi_was_enabled' => !empty($restapi_before['enable']) ? 'yes' : 'no',
 		'restapi_was_guiapi' => !empty($restapi_before['noguiapi']) ? 'no' : 'yes',
@@ -277,9 +290,10 @@ function fleet_filter_early_rules(): string {
 /*
  * pure: a configuration to restore, with this box's fleet membership taken
  * from the running configuration: the <fleet> section, the fleet-controller
- * user and its API keys, the API certificate and the tunnel listener. A
- * restore from the controller must never cut the box off from it, whatever
- * the backup contained (also a backup from before the box joined).
+ * user and its API keys, the API certificate, the Fleet listeners and the
+ * endpoint check's cron job. A restore must never cut the box off from its
+ * controller, nor bring back a fleet it left, whatever the backup contained
+ * (also a backup from before the box joined).
  */
 function fleet_restore_carry(array $restored, array $running): array {
 	$mine = function ($list, callable $is) {
@@ -304,7 +318,16 @@ function fleet_restore_carry(array $restored, array $running): array {
 	$is_listener = function ($l) {
 		return fleet_listener_is_fleet($l);
 	};
+	$is_cron = function ($c) {
+		return ($c['command'] ?? '') === FLEET_ENDPOINT_CRON;
+	};
 
+	/* An empty section reads back as text. */
+	foreach (array('cert', 'restapi', 'cron') as $k) {
+		if (isset($restored[$k]) && !is_array($restored[$k])) {
+			$restored[$k] = array();
+		}
+	}
 	if (isset($running['fleet'])) {
 		$restored['fleet'] = $running['fleet'];
 	} else {
@@ -323,6 +346,10 @@ function fleet_restore_carry(array $restored, array $running): array {
 		if (!isset($restored['restapi']['noguiapi']) && !empty($running['restapi']['noguiapi'])) {
 			$restored['restapi']['noguiapi'] = true;
 		}
+	}
+	$cron = array_merge($theirs($restored['cron']['item'] ?? null, $is_cron), $mine($running['cron']['item'] ?? null, $is_cron));
+	if (!empty($cron) || isset($restored['cron']['item'])) {
+		$restored['cron'] = array('item' => $cron) + (is_array($restored['cron'] ?? null) ? $restored['cron'] : array());
 	}
 	foreach (array('cert', 'restapi') as $k) {
 		foreach ($restored[$k] as $sub => $v) {
@@ -404,9 +431,9 @@ function fleet_progress_record(array $steps, string $name, string $state, string
 /* System access                                                       */
 /* ------------------------------------------------------------------ */
 
-/* Run a command (no shell); returns array(exit code, output lines). */
-function fleet_exec(array $argv): array {
-	$proc = proc_open($argv, array(1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes);
+/* Run a command (no shell), with $env added to the environment; returns array(exit code, output lines). */
+function fleet_exec(array $argv, array $env = array()): array {
+	$proc = proc_open($argv, array(1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes, null, empty($env) ? null : $env + getenv());
 	if (!is_resource($proc)) {
 		return array(127, array('could not run ' . $argv[0]));
 	}
@@ -439,8 +466,18 @@ function fleet_tunnel_down(): void {
 	fleet_exec(array('/sbin/ifconfig', FLEET_WG_IF, 'destroy'));
 }
 
-/* Bring the tunnel up from the stored membership; returns an error text or null. */
-function fleet_tunnel_up(array $m, array $peers): ?string {
+/* Run $fn while nothing else makes, checks or removes the tunnel; throws FleetLockBusy after $wait seconds. */
+function fleet_tunnel_locked(callable $fn, int $wait) {
+	return fleet_with_lock(@fopen(FLEET_TUNNEL_LOCK, 'ce'), $fn, $wait);
+}
+
+/*
+ * Bring the tunnel up from the stored membership (with the tunnel lock
+ * held); returns an error text or null. $lookup false: an endpoint with a
+ * DNS name is not looked up, so nothing waits for DNS; the endpoint check
+ * sets it later.
+ */
+function fleet_tunnel_up(array $m, array $peers, bool $lookup = true): ?string {
 	fleet_tunnel_down();
 	foreach (fleet_tunnel_commands($m['overlay_address'], $peers) as $argv) {
 		list($rc, $out) = fleet_exec($argv);
@@ -449,6 +486,26 @@ function fleet_tunnel_up(array $m, array $peers): ?string {
 			return basename($argv[0]) . ' failed: ' . implode(' ', $out);
 		}
 	}
+	foreach ($lookup ? $peers : array() as $peer) {
+		if (!empty($peer['endpoint']) && !fleet_endpoint_is_address($peer['endpoint'])) {
+			$error = fleet_tunnel_endpoint($peer['public_key'], $peer['endpoint']);
+			if ($error !== null) {
+				fleet_tunnel_down();
+				return $error;
+			}
+		}
+	}
+	return null;
+}
+
+/* Point the running tunnel at a controller endpoint (a DNS name is looked up now); returns an error text or null. */
+function fleet_tunnel_endpoint(string $public_key, string $endpoint): ?string {
+	/* wg(8) would repeat a failed lookup for over a minute. */
+	list($rc, $out) = fleet_exec(array('/usr/bin/wg', 'set', FLEET_WG_IF, 'peer', $public_key, 'endpoint', $endpoint), array('WG_ENDPOINT_RESOLUTION_RETRIES' => '0'));
+	if ($rc !== 0) {
+		return 'wg failed: ' . implode(' ', $out);
+	}
+	fleet_exec(array('/sbin/ifconfig', FLEET_WG_IF, 'mtu', (string)fleet_tunnel_mtu(array(array('endpoint' => $endpoint)))));
 	return null;
 }
 
@@ -476,12 +533,53 @@ function fleet_endpoint_next(array $list, string $current): string {
 }
 
 /*
+ * pure: the endpoints the check may use: the controller's list and, after
+ * them, the last one that worked ($good). When the controller sends a new
+ * address that does not answer, the tunnel finds its way back.
+ */
+function fleet_endpoint_candidates(array $list, string $good): array {
+	return ((fleet_endpoints_valid(array($good)) === null) || in_array($good, $list, true)) ? $list : array_merge($list, array($good));
+}
+
+/* pure: the endpoint a tunnel made at boot starts with: the last good one of the list, else where the check was. */
+function fleet_endpoint_start(array $list, array $state): string {
+	$good = (string)($state['good'] ?? '');
+	$last = (string)($state['endpoint'] ?? '');
+	return in_array($good, $list, true) ? $good : (in_array($last, fleet_endpoint_candidates($list, $good), true) ? $last : (string)($list[0] ?? ''));
+}
+
+/*
+ * pure: whether the tunnel's real endpoint ("address:port" as wg(8) shows
+ * it) is this one. $addresses: what the endpoint's DNS name resolves to.
+ */
+function fleet_endpoint_is(string $endpoint, string $real, array $addresses = array()): bool {
+	$split = function (string $e): array {
+		return preg_match('/^(.+):(\d{1,5})$/D', $e, $m) ? array(trim($m[1], '[]'), (int)$m[2]) : array('', 0);
+	};
+	list($host, $port) = $split($endpoint);
+	list($real_host, $real_port) = $split($real);
+	$real_ip = @inet_pton($real_host);
+	if (($real_ip === false) || ($port !== $real_port)) {
+		return false;
+	}
+	foreach (fleet_endpoint_is_address($endpoint) ? array($host) : $addresses as $a) {
+		if (@inet_pton($a) === $real_ip) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
  * pure: what the endpoint check does with the controller's last handshake
  * ($handshake, 0 = none) and the last switch: array('good'|'keep'|'switch',
- * endpoint). A new endpoint gets FLEET_ENDPOINT_STALE seconds to answer.
+ * endpoint). A new endpoint gets FLEET_ENDPOINT_STALE seconds to answer; a
+ * handshake from before the switch says nothing about it.
  */
 function fleet_endpoint_decide(array $list, string $current, int $handshake, int $last_switch, int $now): array {
-	if (($handshake > 0) && (($now - $handshake) <= FLEET_ENDPOINT_STALE)) {
+	/* The clock was set back: the switch is not in the future. */
+	$last_switch = ($last_switch > $now) ? 0 : $last_switch;
+	if (($handshake > 0) && ($handshake >= $last_switch) && (($now - $handshake) <= FLEET_ENDPOINT_STALE)) {
 		return array('good', $current);
 	}
 	if ((count($list) < 2) || (($now - $last_switch) < FLEET_ENDPOINT_STALE)) {
@@ -528,21 +626,24 @@ function fleet_endpoint_state(): array {
 }
 
 function fleet_endpoint_state_save(array $s): void {
-	@file_put_contents(FLEET_ENDPOINT_STATE, json_encode($s));
+	fleet_node_write(FLEET_ENDPOINT_STATE, json_encode($s));
 }
 
-/* The endpoint the tunnel uses now: the last one the check set, if still in the list. */
+/* The endpoint the tunnel uses now: the last one the check set, if it still may be used. */
 function fleet_endpoint_current(): string {
 	$list = fleet_controller_endpoints();
-	$cur = (string)(fleet_endpoint_state()['endpoint'] ?? '');
-	return in_array($cur, $list, true) ? $cur : (string)($list[0] ?? '');
+	$st = fleet_endpoint_state();
+	$cur = (string)($st['endpoint'] ?? '');
+	return in_array($cur, fleet_endpoint_candidates($list, (string)($st['good'] ?? '')), true) ? $cur : (string)($list[0] ?? '');
 }
 
 /*
  * Store the controller endpoints and the controller epoch. A lower epoch
  * than the stored one comes from a controller that was replaced: refused
- * (FLEET-E412). Runs the endpoint check every minute when there is more
- * than one endpoint. Returns 'set' or 'unchanged'.
+ * (FLEET-E412). When the endpoint in use is not in the list, the tunnel
+ * moves to the first of it with the next endpoint check (within a minute,
+ * so this answer still gets out) and comes back to the old one when that
+ * does not answer. Returns 'set' or 'unchanged'.
  */
 function fleet_endpoints_set(array $list, int $epoch): string {
 	if (fleet_endpoints_valid($list) === null) {
@@ -556,43 +657,158 @@ function fleet_endpoints_set(array $list, int $epoch): string {
 	if (($joined === (string)config_get_path('fleet/controller_endpoints', '')) && ($epoch === $stored)) {
 		return 'unchanged';
 	}
+	$cur = fleet_endpoint_current();
 	config_set_path('fleet/controller_endpoints', $joined);
 	config_set_path('fleet/controller_epoch', (string)$epoch);
-	install_cron_job(FLEET_ENDPOINT_CRON, count($list) > 1, '*', '*', '*', '*', '*', 'root', false);
+	config_set_path('fleet/peer', fleet_peers_to_section(fleet_peers_with_endpoint(fleet_stored_peers(), $list[0])));
 	write_config(sprintf('Fleet: the controller can be reached at %s', implode(', ', $list)));
+	if (!in_array($cur, $list, true)) {
+		$move = function () use ($list, $cur) {
+			$good = (string)(fleet_endpoint_state()['good'] ?? '');
+			fleet_endpoint_state_save(array('endpoint' => $list[0], 'switched' => time(), 'good' => ($good !== '') ? $good : $cur));
+		};
+		try {
+			fleet_tunnel_locked($move, 20);
+		} catch (FleetLockBusy $e) {
+			$move();
+		}
+	}
 	return 'set';
 }
 
-/* Every minute (cron): when the controller has not answered for a while, try its next endpoint. Returns what was done. */
+/*
+ * Every minute (cron) and once in the background at boot: make the tunnel
+ * when it is missing, look the controller's name up again when it does not
+ * answer, and after a while try its next endpoint. Returns what was done.
+ */
 function fleet_endpoint_check(int $now): string {
+	if (!fleet_node_membership()['enrolled']) {
+		return 'not in a fleet';
+	}
+	try {
+		list($made, $done) = fleet_tunnel_locked(function () use ($now) {
+			return fleet_endpoint_check_locked($now);
+		}, 0);
+	} catch (FleetLockBusy $e) {
+		return 'busy';
+	}
+	if ($made) {
+		/* The API listener could not bind while the tunnel's address was missing. */
+		require_once('restapi_listener.inc');
+		restapi_listeners_configure();
+	}
+	fleet_listeners_refresh($now);
+	return $done;
+}
+
+/* Returns array(whether the tunnel was made, what was done). */
+function fleet_endpoint_check_locked(int $now): array {
+	/* As it is now: the firewall may have left (or joined again) since this process started. The key goes first when it leaves. */
+	config_read_file(true, true);
 	$m = fleet_node_membership();
+	$peers = fleet_stored_peers();
+	$peer = fleet_controller_peer($peers);
+	if (!$m['enrolled'] || ($m['method'] !== 'wireguard') || !is_file(FLEET_WG_KEY) || ($peer === null)) {
+		return array(false, 'no tunnel');
+	}
 	$list = fleet_controller_endpoints();
-	if (!$m['enrolled'] || ($m['method'] !== 'wireguard') || (count($list) < 2)) {
-		install_cron_job(FLEET_ENDPOINT_CRON, false, '*', '*', '*', '*', '*', 'root');
-		return 'one endpoint';
-	}
-	$peer = fleet_controller_peer(fleet_stored_peers());
-	if ($peer === null) {
-		return 'no controller peer';
-	}
-	$st = fleet_endpoint_state();
 	$cur = fleet_endpoint_current();
-	$hs = 0;
-	foreach (fleet_exec(array('/usr/bin/wg', 'show', FLEET_WG_IF, 'latest-handshakes'))[1] as $line) {
+	$st = fleet_endpoint_state();
+	$good = (string)($st['good'] ?? '');
+	list($rc, $out) = fleet_exec(array('/usr/bin/wg', 'show', FLEET_WG_IF, 'latest-handshakes'));
+	if ($rc !== 0) {
+		$error = fleet_tunnel_up($m, fleet_peers_with_endpoint($peers, $cur), false);
+		if ($error !== null) {
+			logger(LOG_ERR, localize_text('Fleet: the management tunnel did not start: %s', $error));
+			return array(false, $error);
+		}
+		fleet_endpoint_state_save(array('endpoint' => $cur, 'switched' => $now, 'good' => $good));
+		fleet_tunnel_endpoint($peer['public_key'], $cur);
+		logger(LOG_NOTICE, 'Fleet: the management tunnel was missing and was made again.');
+		return array(true, 'made');
+	}
+	$hs = (int)fleet_wg_value($out, $peer['public_key']);
+	list($act, $ep) = fleet_endpoint_decide(fleet_endpoint_candidates($list, $good), $cur, $hs, (int)($st['switched'] ?? 0), $now);
+	if ($act === 'good') {
+		/* The controller can also reach this firewall from another address of its own, which the tunnel then follows: that says nothing about $cur. */
+		if (($good !== $cur) && fleet_endpoint_is($cur, fleet_wg_value(fleet_exec(array('/usr/bin/wg', 'show', FLEET_WG_IF, 'endpoints'))[1], $peer['public_key']),
+		    fleet_endpoint_is_address($cur) ? array() : fleet_endpoint_lookup($cur))) {
+			fleet_endpoint_state_save(array('endpoint' => $cur, 'switched' => (int)($st['switched'] ?? 0), 'good' => $cur));
+		}
+		return array(false, "good {$cur}");
+	}
+	if ($act === 'switch') {
+		fleet_endpoint_state_save(array('endpoint' => $ep, 'switched' => $now, 'good' => $good));
+		logger(LOG_NOTICE, localize_text('Fleet: the controller did not answer at %s; trying %s', $cur, $ep));
+	}
+	/* Also when it stays: a DNS name may have a new address, or none was known at boot. */
+	$error = fleet_tunnel_endpoint($peer['public_key'], $ep);
+	return array(false, "{$act} {$ep}" . (($error === null) ? '' : ": {$error}"));
+}
+
+/* pure: the value of a peer in "wg show <if> latest-handshakes" or "endpoints" output lines, or ''. */
+function fleet_wg_value(array $lines, string $public_key): string {
+	foreach ($lines as $line) {
 		$f = preg_split('/\s+/', trim($line));
-		if (($f[0] ?? '') === $peer['public_key']) {
-			$hs = (int)($f[1] ?? 0);
+		if (($f[0] ?? '') === $public_key) {
+			return (string)($f[1] ?? '');
 		}
 	}
-	list($act, $ep) = fleet_endpoint_decide($list, $cur, $hs, (int)($st['switched'] ?? 0), $now);
-	if ($act === 'switch') {
-		fleet_exec(array('/usr/bin/wg', 'set', FLEET_WG_IF, 'peer', $peer['public_key'], 'endpoint', $ep));
-		fleet_endpoint_state_save(array('endpoint' => $ep, 'switched' => $now, 'good' => $st['good'] ?? ''));
-		logger(LOG_NOTICE, localize_text('Fleet: the controller did not answer at %s; trying %s', $cur, $ep));
-	} elseif (($act === 'good') && ((($st['good'] ?? '') !== $cur) || (($st['endpoint'] ?? '') !== $cur))) {
-		fleet_endpoint_state_save(array('endpoint' => $cur, 'switched' => (int)($st['switched'] ?? 0), 'good' => $cur));
+	return '';
+}
+
+/* The addresses the name in an endpoint resolves to now. */
+function fleet_endpoint_lookup(string $endpoint): array {
+	$name = (string)preg_replace('/:\d+$/D', '', $endpoint);
+	return array_merge(gethostbynamel($name) ?: array(), array_column(@dns_get_record($name, DNS_AAAA) ?: array(), 'ipv6'));
+}
+
+/* The endpoint check runs every minute on a firewall with a tunnel; put its cron job back when a restore dropped it. */
+function fleet_endpoint_cron_ensure(): void {
+	foreach (config_get_path('cron/item', array()) as $item) {
+		if (is_array($item) && (($item['command'] ?? '') === FLEET_ENDPOINT_CRON)) {
+			return;
+		}
 	}
-	return "{$act} {$ep}";
+	install_cron_job(FLEET_ENDPOINT_CRON, true, '*', '*', '*', '*', '*', 'root');
+}
+
+/*
+ * pure: whether a listener has to be set up (again), from its last state
+ * and the addresses it resolves to now: 'now' when its address came up
+ * later or changed (tailscale0 after a reboot), 'later' when it is down for
+ * another reason (not tried every minute), or null.
+ */
+function fleet_listener_due(array $status, array $addresses): ?string {
+	if (empty($addresses)) {
+		return null;
+	}
+	if ((($status['state'] ?? 'no_address') === 'no_address') || (($status['addresses'] ?? array()) !== $addresses)) {
+		return 'now';
+	}
+	return ($status['state'] === 'running') ? null : 'later';
+}
+
+/* Start Fleet's API listeners whose address was not there when they were set up, and their firewall rules. */
+function fleet_listeners_refresh(int $now): void {
+	require_once('restapi.inc');
+	require_once('restapi_listener.inc');
+	/* While the system starts, rc.bootup sets the listeners up itself. */
+	if (!restapi_enabled() || is_platform_booting()) {
+		return;
+	}
+	$status = restapi_listener_status();
+	$due = array();
+	foreach (restapi_listeners() as $l) {
+		if ($l['enable'] && fleet_listener_is_fleet($l)) {
+			$due[] = fleet_listener_due((array)($status[$l['id']] ?? array()), restapi_listener_resolve($l)['addresses']);
+		}
+	}
+	if (in_array('now', $due, true)) {
+		restapi_listeners_apply();
+	} elseif (in_array('later', $due, true) && ((intdiv($now, 60) % 10) === 0)) {
+		restapi_listeners_configure();
+	}
 }
 
 /* The peers stored in config.xml <fleet>. */
@@ -620,7 +836,11 @@ function fleet_peers_from_section(array $section): array {
 	return array_values(array_filter($peers, 'fleet_valid_peer'));
 }
 
-/* At boot: bring the tunnel up for a managed box (rc.bootup, before the listeners start). */
+/*
+ * At boot: bring the tunnel up for a managed box (rc.bootup, before the
+ * listeners start). Never waits for DNS or the controller: the endpoint
+ * check does that in the background, and every minute after.
+ */
 function fleet_boot(): void {
 	$m = fleet_node_membership();
 	if ($m['enrolled']) {
@@ -629,16 +849,21 @@ function fleet_boot(): void {
 	if (!$m['enrolled'] || ($m['method'] !== 'wireguard') || !is_file(FLEET_WG_KEY)) {
 		return;
 	}
-	$peers = fleet_stored_peers();
-	$good = (string)(fleet_endpoint_state()['good'] ?? '');
-	if (in_array($good, fleet_controller_endpoints(), true)) {
-		$peers = fleet_peers_with_endpoint($peers, $good);
+	fleet_endpoint_cron_ensure();
+	$st = fleet_endpoint_state();
+	$start = fleet_endpoint_start(fleet_controller_endpoints(), $st);
+	try {
+		$error = fleet_tunnel_locked(function () use ($m, $start, $st) {
+			fleet_endpoint_state_save(array('endpoint' => $start, 'switched' => time(), 'good' => (string)($st['good'] ?? '')));
+			return fleet_tunnel_up($m, fleet_peers_with_endpoint(fleet_stored_peers(), $start), false);
+		}, 5);
+	} catch (FleetLockBusy $e) {
+		$error = $e->getMessage();
 	}
-	fleet_endpoint_state_save(array('endpoint' => $good ?: (string)(fleet_controller_peer($peers)['endpoint'] ?? ''), 'switched' => time(), 'good' => $good));
-	$error = fleet_tunnel_up($m, $peers);
 	if ($error !== null) {
 		logger(LOG_ERR, localize_text('Fleet: the management tunnel did not start: %s', $error));
 	}
+	mwexec_bg(FLEET_ENDPOINT_CRON);
 }
 
 /*
@@ -798,9 +1023,14 @@ function fleet_apply_unlocked(array $m): callable {
 			config_set_path('restapi/enable', true);
 			config_set_path('restapi/noguiapi', true);
 		}
+		if ($m['method'] === 'wireguard') {
+			install_cron_job(FLEET_ENDPOINT_CRON, true, '*', '*', '*', '*', '*', 'root', false);
+		}
 		write_config('Fleet: joined ' . $m['controller_url'] . '.');
 		if ($m['method'] === 'wireguard') {
-			$error = fleet_tunnel_up($m, $m['peers']);
+			$error = fleet_tunnel_locked(function () use ($m) {
+				return fleet_tunnel_up($m, $m['peers']);
+			}, 60);
 			if ($error !== null) {
 				throw new RuntimeException($error);
 			}
@@ -897,9 +1127,20 @@ function fleet_leave_unlocked(string $why, ?array $restapi_before, array $names)
 		config_del_path('restapi/noguiapi');
 	}
 	config_del_path('fleet');
+	install_cron_job(FLEET_ENDPOINT_CRON, false, '*', '*', '*', '*', '*', 'root', false);
+	$renamed = false;
+	foreach ($names as $k => $v) {
+		$renamed = $renamed || ((string)config_get_path("system/{$k}", '') !== $v);
+		config_set_path("system/{$k}", $v);
+	}
 	fleet_access_remove();
-	fleet_tunnel_down();
+	/* Without its key the endpoint check does not make the tunnel again. */
 	@unlink(FLEET_WG_KEY);
+	try {
+		fleet_tunnel_locked('fleet_tunnel_down', 60);
+	} catch (FleetLockBusy $e) {
+		fleet_tunnel_down();
+	}
 	@unlink(FLEET_POLICY_BUNDLE);
 	/* The endpoint check's memory belongs to the old controller: a new join must not inherit it. */
 	@unlink(FLEET_ENDPOINT_STATE);

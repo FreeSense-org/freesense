@@ -86,8 +86,11 @@ check(fleet_controller_networks(array($peer, $peer)) === array('fd12:3456:789a:f
 $cmds = fleet_tunnel_commands('fd12:3456:789a:f1::10', array($peer));
 check($cmds[0] === array('/sbin/ifconfig', 'wg', 'create', 'name', 'wgfleet0'), 'the interface is created first');
 check($cmds[1] === array('/usr/bin/wg', 'set', 'wgfleet0', 'private-key', '/cf/conf/fleet/wg.key'), 'the key comes from a file, never the command line');
-check($cmds[2] === array('/usr/bin/wg', 'set', 'wgfleet0', 'peer', $pub, 'endpoint', 'hq.example.net:51830', 'persistent-keepalive', '25',
-    'allowed-ips', 'fd12:3456:789a:f1::/64'), 'the node starts the connection with a keepalive');
+check($cmds[2] === array('/usr/bin/wg', 'set', 'wgfleet0', 'peer', $pub, 'persistent-keepalive', '25',
+    'allowed-ips', 'fd12:3456:789a:f1::/64'), 'a DNS name is not looked up while the tunnel is made');
+check(fleet_tunnel_commands('fd12:3456:789a:f1::10', array(array('endpoint' => '203.0.113.7:51830') + $peer))[2] === array('/usr/bin/wg', 'set', 'wgfleet0', 'peer', $pub,
+    'endpoint', '203.0.113.7:51830', 'persistent-keepalive', '25', 'allowed-ips', 'fd12:3456:789a:f1::/64'), 'the node starts the connection with a keepalive');
+check(fleet_endpoint_is_address('203.0.113.7:51830') && fleet_endpoint_is_address('[2001:db8::1]:51830') && !fleet_endpoint_is_address('hq.example.net:51830'), 'addresses and names');
 check($cmds[3] === array('/sbin/ifconfig', 'wgfleet0', 'inet6', 'fd12:3456:789a:f1::10', 'prefixlen', '128'), 'a single overlay address');
 check($cmds[4] === array('/sbin/ifconfig', 'wgfleet0', 'mtu', '1380', 'up'), 'MTU 1380');
 check($cmds[5] === array('/sbin/route', '-n', 'add', '-inet6', 'fd12:3456:789a:f1::/64', '-interface', 'wgfleet0'), 'a route to the controller\'s network');
