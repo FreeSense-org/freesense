@@ -80,8 +80,11 @@ widget on the server: the widget's script fetches JSON from `/api/v1` and builds
 - `w` holds `id`, `type`, `size`, `settings`, `state` (scratch space), `$body`, `$root`,
   `save()`, `refresh()` and `foot(text | node | null)`.
 
-Helpers: `FS.api.get(path, query)` (GETs made in the same moment go out as one
-`/api/v1/batch`), `FS.api.post/put/del`, `FS.fmt` (`bps`, `bytes`, `num`, `pct`, `speed`,
+Each widget shows its data as soon as its own `load` is done. Wait only for what the first view
+needs; render slow extras (an internet lookup, history) when they arrive.
+
+Helpers: `FS.api.get(path, query)` (sources known to be fast share one `/api/v1/batch`; a slow or
+not yet measured one goes alone, so it holds up nobody else), `FS.api.post/put/del`, `FS.fmt` (`bps`, `bytes`, `num`, `pct`, `speed`,
 `uptime`, `ago`), `FS.toast()`, `FS.chart.timeseries()` (uPlot), `FS.chart.spark/ring/donut/meter`
 (SVG), and `D.el`, `D.dot`, `D.tag`, `D.empty`, `D.copy` for markup.
 

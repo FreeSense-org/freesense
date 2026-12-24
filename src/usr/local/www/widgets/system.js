@@ -118,9 +118,10 @@
 				info = FS.api.get('/system/info').then(function (r) { w.state.info = r.data; });
 				jobs.push(info);
 			}
+			/* The update check asks the internet, so the widget does not wait for it: the tag says "Checking for updates" until then. */
 			if (Date.now() - w.state.verAt > VERSION_EVERY) {
 				w.state.verAt = Date.now();
-				jobs.push(info.then(function () {
+				info.then(function () {
 					/* System > Update > Update Settings > Dashboard Check is off: never ask */
 					if (w.state.info && w.state.info.update_check === false) {
 						w.state.version = null;
@@ -132,7 +133,7 @@
 						/* no Update Center privilege: leave the tag out */
 						w.state.version = (e.status === 403 || e.status === 404) ? null : { error: e.message };
 					});
-				}));
+				}).then(function () { render(w); }, function () { w.state.verAt = 0; });
 			}
 			return Promise.all(jobs).then(function () { render(w); });
 		},

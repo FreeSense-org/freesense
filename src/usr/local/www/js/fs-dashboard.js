@@ -189,6 +189,7 @@
 			if (window.console) console.error(e);
 		}
 		skeleton(inst);
+		reserve(inst);
 		watch(inst);
 		start(inst);
 		return inst;
@@ -216,8 +217,39 @@
 		el.style.gridRowEnd = 'span ' + Math.max(1, Math.ceil((el.offsetHeight + gap) / row));
 	}
 	var ro = window.ResizeObserver ? new ResizeObserver(function (entries) {
-		entries.forEach(function (en) { span(en.target); });
+		entries.forEach(function (en) { span(en.target); remember(en.target); });
 	}) : null;
+
+	/*
+	 * Widgets fill in one by one, and a widget that grows can push others to the other
+	 * column. This browser remembers how tall each one was, so its placeholder takes that
+	 * room from the start (heights: widget id -> [height, width]).
+	 */
+	var HEIGHTS = 'fs-dash-heights', heights = {};
+	try { heights = JSON.parse(localStorage.getItem(HEIGHTS)) || {}; } catch (e) { heights = {}; }
+	var saveHeights = FS.debounce(function () {
+		var keep = {};
+		Object.keys(D.instances).forEach(function (id) { if (heights[id]) keep[id] = heights[id]; });
+		try { localStorage.setItem(HEIGHTS, JSON.stringify(keep)); } catch (e) { /* private window: no memory */ }
+	}, 1000);
+	function remember(el) {
+		var inst = D.instances[el.id.replace('widget-', '')];
+		if (!inst || !inst.state.loadedOnce || inst.collapsed || inst.reserved) return;
+		heights[inst.id] = [el.offsetHeight, el.offsetWidth];
+		saveHeights();
+	}
+	function reserve(inst) {
+		var h = heights[inst.id];
+		if (!Array.isArray(h) || inst.collapsed || !(h[0] > 0 && h[0] < 4000) || Math.abs(h[1] - inst.$root[0].offsetWidth) > 40) return;
+		inst.reserved = true;
+		inst.$root.css('min-height', h[0] + 'px');
+	}
+	function release(inst) {
+		if (!inst.reserved) return;
+		inst.reserved = false;
+		inst.$root.css('min-height', '');
+		remember(inst.$root[0]);
+	}
 	$(window).on('resize', FS.debounce(function () {
 		if ($grid) $grid.children('.fs-widget').each(function () { span(this); });
 	}, 100));
@@ -230,14 +262,17 @@
 		else $s.append('<i class="fs-skel-bar fs-skel-lg"></i><i class="fs-skel-bar" style="width:92%"></i><i class="fs-skel-bar" style="width:78%"></i><i class="fs-skel-bar" style="width:86%"></i><i class="fs-skel-bar" style="width:54%"></i>');
 		inst.$body.append($s);
 	}
+	/* The first data is there: the placeholder fades out while the content rises into place. */
 	function unskeleton(inst) {
-		inst.$body.children('.fs-skel').addClass('is-done');
+		inst.$body.addClass('is-arriving').children('.fs-skel').addClass('is-done');
 		setTimeout(function () { inst.$body.children('.fs-skel').remove(); }, 260);
+		setTimeout(function () { inst.$body.removeClass('is-arriving'); }, 700);
 	}
 
 	/* The first load failed: the card replaces what mount() built; the next try builds it again (rebuild). */
 	function errorCard(inst, message) {
 		inst.state.failed = true;
+		release(inst);
 		var $e = $('<div class="fs-wempty fs-wempty-error"><i class="fa-solid fa-plug-circle-xmark" aria-hidden="true"></i><p></p>' +
 			'<button type="button" class="btn btn-sm btn-outline-secondary" data-w-act="refresh"></button></div>');
 		$e.find('p').text(message || T('The data could not be loaded.'));
@@ -257,6 +292,7 @@
 					inst.$body.attr('aria-busy', 'false');
 					if (!inst.state.loadedOnce) unskeleton(inst);
 					inst.state.loadedOnce = true;
+					release(inst);
 					pauseWhenLoaded();
 				});
 			},
@@ -476,6 +512,7 @@
 				persist();
 			} else if (act === 'collapse') {
 				inst.collapsed = !inst.collapsed;
+				release(inst);
 				inst.$root.toggleClass('is-collapsed', inst.collapsed);
 				menu(inst);
 				if (!inst.collapsed) FS.live.now('w:' + inst.id);
@@ -555,17 +592,23 @@
 		$grid = $('#fs-dash-grid');
 		if (!$grid.length) return;
 		bind();
-		loadLayout();
+		/* the page brings the user's layout (null: none saved yet) */
+		if (CFG.layout !== undefined) showLayout(CFG.layout);
+		else loadLayout();
 	});
+
+	function showLayout(widgets) {
+		layoutKnown = true;
+		$grid.find('.fs-dash-loading, .fs-dash-empty').remove();
+		((widgets && widgets.length) ? widgets : CFG.defaults).forEach(function (c) { mount(c); });
+		if (!$grid.children('.fs-widget').length) {
+			$grid.append($('<div class="fs-dash-empty"></div>').text(T('The dashboard is empty. Use Add widget to place some.')));
+		}
+	}
 
 	function loadLayout() {
 		FS.api.get('/dashboard/layout', null, { batch: false }).then(function (res) {
-			layoutKnown = true;
-			$grid.find('.fs-dash-loading, .fs-dash-empty').remove();
-			((res.data && res.data.length) ? res.data : CFG.defaults).forEach(function (c) { mount(c); });
-			if (!$grid.children('.fs-widget').length) {
-				$grid.append($('<div class="fs-dash-empty"></div>').text(T('The dashboard is empty. Use Add widget to place some.')));
-			}
+			showLayout(res.data);
 		}, function (e) {
 			var $retry = $('<button type="button" class="btn btn-sm btn-outline-secondary ms-2"></button>').text(T('Retry'));
 			$retry.on('click', function () { $retry.prop('disabled', true); loadLayout(); });

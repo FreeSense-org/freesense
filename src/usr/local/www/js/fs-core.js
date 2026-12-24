@@ -10,8 +10,8 @@
  *
  *   FS.api   JSON client for /api/v1 through the session bridge: the session
  *            cookie plus the X-CSRF-Token header from <meta name="fs-csrf">
- *            (head.inc). GETs made in the same tick are sent as one
- *            POST /api/v1/batch. Uses fetch(), which csrf-magic.js does not
+ *            (head.inc). GETs made in the same tick to sources known to be
+ *            fast are sent as one POST /api/v1/batch. Uses fetch(), which csrf-magic.js does not
  *            rewrite (it prepends a form field to every XHR POST body).
  *   FS.live  one scheduler for every poller: a task never overlaps itself,
  *            runs every N seconds measured from its start, backs off on
@@ -118,38 +118,91 @@
 		return u;
 	}
 
-	/* GETs queued in one tick, sent together as /api/v1/batch. */
+	/*
+	 * GETs queued in one tick. A batch answers when its slowest part is ready, so only
+	 * sources known to be fast share one; a source not measured yet (the first load) or
+	 * a slow one goes alone and shows its data as soon as it has it. At most LANES go
+	 * alone at once: the firewall has few php-fpm workers.
+	 */
+	var LANES = 4, FAST_MS = 250, BATCH_SLOW_MS = 1500;
 	var queue = [];
 	var flushing = false;
+	var cost = {};		/* path without its query -> recent milliseconds when sent alone */
+	var alone = [];
+	var busy = 0;
+
+	function source(u) { return u.split('?')[0]; }
+
+	function lanes() {
+		while (busy < LANES && alone.length) {
+			(function (j) {
+				var t0 = Date.now();
+				busy++;
+				send('GET', j.url).then(function (json) {
+					var k = source(j.url), ms = Date.now() - t0;
+					/* a source that was slow has to be fast a few times before it joins a batch */
+					cost[k] = Math.max(ms, (cost[k] || 0) * 0.6);
+					j.resolve(json);
+				}, j.reject).finally(function () {
+					busy--;
+					lanes();
+				});
+			})(alone.shift());
+		}
+	}
+
+	function batch(chunk) {
+		var t0 = Date.now();
+		send('POST', '/api/v1/batch', {
+			requests: chunk.map(function (j, i) { return { id: String(i), method: 'GET', path: j.url }; })
+		}).then(function (res) {
+			var byId = {};
+			/* one of them became slow: measure each again */
+			if (Date.now() - t0 > BATCH_SLOW_MS) chunk.forEach(function (j) { delete cost[source(j.url)]; });
+			(res.data || []).forEach(function (r) { byId[r.id] = r; });
+			chunk.forEach(function (j, i) {
+				var r = byId[String(i)];
+				if (r && r.status < 400) {
+					j.resolve(r.body || {});
+				} else {
+					j.reject(fail(r ? r.status : 0, r ? r.body : null));
+				}
+			});
+		}, function (e) {
+			chunk.forEach(function (j) { j.reject(e); });
+		});
+	}
+
+	/* Two widgets asking for the same thing in one tick: one request, a copy of the answer for each. */
+	function merge(jobs) {
+		var byUrl = {}, out = [];
+		jobs.forEach(function (j) {
+			var first = byUrl[j.url];
+			if (first) { first.also.push(j); return; }
+			byUrl[j.url] = first = { url: j.url, also: [] };
+			first.resolve = function (json) {
+				first.also.forEach(function (a) { a.resolve(JSON.parse(JSON.stringify(json))); });
+				j.resolve(json);
+			};
+			first.reject = function (e) {
+				first.also.forEach(function (a) { a.reject(e); });
+				j.reject(e);
+			};
+			out.push(first);
+		});
+		return out;
+	}
+
 	function flush() {
 		flushing = false;
-		var jobs = queue.splice(0, queue.length);
-		while (jobs.length) {
-			var chunk = jobs.splice(0, BATCH_MAX);
-			if (chunk.length === 1) {
-				var j = chunk[0];
-				send('GET', j.url).then(j.resolve, j.reject);
-				continue;
-			}
-			(function (chunk) {
-				send('POST', '/api/v1/batch', {
-					requests: chunk.map(function (j, i) { return { id: String(i), method: 'GET', path: j.url }; })
-				}).then(function (res) {
-					var byId = {};
-					(res.data || []).forEach(function (r) { byId[r.id] = r; });
-					chunk.forEach(function (j, i) {
-						var r = byId[String(i)];
-						if (r && r.status < 400) {
-							j.resolve(r.body || {});
-						} else {
-							j.reject(fail(r ? r.status : 0, r ? r.body : null));
-						}
-					});
-				}, function (e) {
-					chunk.forEach(function (j) { j.reject(e); });
-				});
-			})(chunk);
-		}
+		var fast = [];
+		merge(queue.splice(0, queue.length)).forEach(function (j) {
+			var ms = cost[source(j.url)];
+			(ms !== undefined && ms <= FAST_MS ? fast : alone).push(j);
+		});
+		while (fast.length > 1) batch(fast.splice(0, BATCH_MAX));
+		if (fast.length) alone.push(fast[0]);
+		lanes();
 	}
 
 	FS.api = {

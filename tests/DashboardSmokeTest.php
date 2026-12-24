@@ -79,6 +79,12 @@ check(strpos($inc, '!isAllowedPage($m[\'page\'])') !== false, 'the catalogue onl
 $core = file_get_contents("{$www}/js/fs-core.js");
 check(strpos($core, "fetch(url, init)") !== false && strpos($core, "'X-CSRF-Token': csrf()") !== false && strpos($core, "'/api/v1/batch'") !== false,
     'the API client uses fetch with the session token and batches GETs');
+check(strpos($core, '(ms !== undefined && ms <= FAST_MS ? fast : alone).push(j)') !== false && strpos($core, 'while (busy < LANES && alone.length)') !== false,
+    'only sources known to be fast share a batch, so a slow widget holds up no other, and few requests run at once');
+$sys = file_get_contents("{$www}/widgets/system.js");
+check(strpos($sys, 'jobs.push(info.then(') === false && strpos($sys, "FS.api.get('/system/version')") !== false,
+    'the System widget does not wait for the online update check');
+check(strpos(file_get_contents("{$www}/index.php"), "\$dash_config['layout'] = webui_layout_get(") !== false, 'the page brings the saved layout');
 $head = file_get_contents("{$www}/head.inc");
 $foot = file_get_contents("{$www}/foot.inc");
 check(strpos($head, '$fs_page_css') !== false && strpos($foot, '$fs_page_scripts') !== false, 'pages can add stylesheets and scripts');

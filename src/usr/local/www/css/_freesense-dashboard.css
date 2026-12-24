@@ -438,7 +438,12 @@
 /* a widget settles in with a small zoom-out; changing its size repeats it */
 .fs-widget { animation: fs-settle .42s var(--fs-ease) backwards; }
 .fs-widget.is-resized > .fs-widget-body { animation: fs-settle .32s var(--fs-ease) backwards; }
+/* the first data of a widget rises into place, its parts shortly after each other */
+.fs-widget-body.is-arriving > :not(.fs-skel) { animation: fs-arrive .42s var(--fs-ease) backwards; }
+.fs-widget-body.is-arriving > :not(.fs-skel):nth-child(2) { animation-delay: .06s; }
+.fs-widget-body.is-arriving > :not(.fs-skel):nth-child(n+3) { animation-delay: .12s; }
+@keyframes fs-arrive { from { opacity: 0; transform: translateY(10px); } }
 @keyframes fs-settle { from { opacity: 0; transform: scale(1.045); } to { opacity: 1; transform: scale(1); } }
 .fs-grid > .fs-widget:nth-child(2) { animation-delay: .04s; } .fs-grid > .fs-widget:nth-child(3) { animation-delay: .08s; }
 .fs-grid > .fs-widget:nth-child(4) { animation-delay: .12s; } .fs-grid > .fs-widget:nth-child(n+5) { animation-delay: .16s; }
-@media (prefers-reduced-motion: reduce) { .fs-widget, .fs-widget.is-resized > .fs-widget-body { animation: none; } .fs-skel-bar, .fs-skel-block, .fs-dash-loading > i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .fs-widget, .fs-widget.is-resized > .fs-widget-body, .fs-widget-body.is-arriving > * { animation: none; } .fs-skel-bar, .fs-skel-block, .fs-dash-loading > i { animation: none; } }
