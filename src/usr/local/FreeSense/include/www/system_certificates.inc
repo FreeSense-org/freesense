@@ -685,7 +685,7 @@ function pki_crl_unrevoke(array &$crl_item_config, $certref, $serial = null) {
 				$found = true;
 				$thiscert = $acert;
 			}
-		} elseif ($acert['refid'] == $certref) {
+		} elseif (!empty($certref) && ($acert['refid'] == $certref)) {
 			$found = true;
 			$thiscert = $acert;
 		}
