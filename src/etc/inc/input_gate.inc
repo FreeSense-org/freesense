@@ -81,19 +81,25 @@ const INPUT_GATE_REST_MULTILINE = [
 	'resultmatch', 'shared_key', 'termsconditions', 'text', 'tls', 'vouchers',
 ];
 
+/* REST routes whose bodies are larger than the general limits: lists of accounts, each with its own list (Fleet checks every field itself). */
+const INPUT_GATE_REST_ROUTES = [
+	'/v1/management/accounts' => ['multiline' => ['users'], 'depth' => 4, 'values' => 131072],
+];
+
 /*
  * The problems in a set of request values, as [field, class] pairs. Pure.
  * A multiline entry is a field name; "name*" also covers name0, name1 and so on.
  * Classes: control, newline, tab, encoding, name, depth, count.
  */
-function input_gate_scan(array $values, array $multiline = [], array $skip = []): array {
+function input_gate_scan(array $values, array $multiline = [], array $skip = [], int $max_depth = INPUT_GATE_MAX_DEPTH, int $max_values = INPUT_GATE_MAX_VALUES): array {
 	$hits = [];
 	$count = 0;
-	input_gate_walk($values, '', 1, false, $multiline, $skip, $hits, $count);
+	input_gate_walk($values, '', 1, false, $multiline, $skip, $hits, $count, $max_depth, $max_values);
 	return array_values($hits);
 }
 
-function input_gate_walk(array $values, string $prefix, int $depth, bool $inherited, array $multiline, array $skip, array &$hits, int &$count): void {
+function input_gate_walk(array $values, string $prefix, int $depth, bool $inherited, array $multiline, array $skip, array &$hits, int &$count,
+    int $max_depth, int $max_values): void {
 	foreach ($values as $key => $value) {
 		$key = (string)$key;
 		$top = ($prefix === '');
@@ -106,17 +112,17 @@ function input_gate_walk(array $values, string $prefix, int $depth, bool $inheri
 		if (!$valid) {
 			input_gate_hit($hits, $field, 'name');
 		}
-		if (++$count > INPUT_GATE_MAX_VALUES) {
+		if (++$count > $max_values) {
 			input_gate_hit($hits, '(request)', 'count');
 			return;
 		}
 		$allowed = $inherited || ($top && input_gate_field_is_multiline($key, $multiline));
 		if (is_array($value)) {
-			if ($depth >= INPUT_GATE_MAX_DEPTH) {
+			if ($depth >= $max_depth) {
 				input_gate_hit($hits, $field, 'depth');
 				continue;
 			}
-			input_gate_walk($value, $field, $depth + 1, $allowed, $multiline, $skip, $hits, $count);
+			input_gate_walk($value, $field, $depth + 1, $allowed, $multiline, $skip, $hits, $count, $max_depth, $max_values);
 			continue;
 		}
 		if (!is_string($value)) {
@@ -244,7 +250,10 @@ function input_gate_run_xml(mixed $definition): void {
  * response, so API clients get JSON and not the WebUI's plain text page.
  */
 function input_gate_run_rest(string $path, array $query, array $body): array {
-	$hits = array_merge(input_gate_scan($query, INPUT_GATE_REST_MULTILINE), input_gate_scan($body, INPUT_GATE_REST_MULTILINE));
+	$route = INPUT_GATE_REST_ROUTES[$path] ?? [];
+	$hits = array_merge(input_gate_scan($query, INPUT_GATE_REST_MULTILINE),
+	    input_gate_scan($body, array_merge(INPUT_GATE_REST_MULTILINE, $route['multiline'] ?? []), [],
+	    $route['depth'] ?? INPUT_GATE_MAX_DEPTH, $route['values'] ?? INPUT_GATE_MAX_VALUES));
 	if (!$hits) {
 		return [];
 	}
