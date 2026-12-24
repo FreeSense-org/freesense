@@ -673,7 +673,7 @@ events.push(function() {
 		fsConfirm({title: item.title, action: <?=json_encode(gettext('Remove'))?>, returnFocus: item}).then(function (ok) {
 			if (ok) {
 				$('#certid').val(item.id.match(/\d+$/)[0]);
-				$('#userid').val('<?=$id;?>');
+				$('#userid').val('<?=htmlspecialchars((string)($id ?? ''))?>');
 				$('#act').val('delcert');
 				$('form').submit();
 			}
@@ -685,7 +685,7 @@ events.push(function() {
 		fsConfirm({title: item.title + '?', action: <?=json_encode(gettext('Delete'))?>, returnFocus: item}).then(function (ok) {
 			if (ok) {
 				$('#privid').val(item.id.match(/\d+$/)[0]);
-				$('#userid').val('<?=$id;?>');
+				$('#userid').val('<?=htmlspecialchars((string)($id ?? ''))?>');
 				$('#act').val('delprivid');
 				$('form').submit();
 			}

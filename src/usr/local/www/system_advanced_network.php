@@ -349,7 +349,7 @@ events.push(function() {
 	setIpv6duid();
 	showHideIpv6duid();
 
-	if (<?=(int)$show_reboot_msg?>) {
+	if (<?=$show_reboot_msg ? 'true' : 'false'?>) {
 		fsRebootPrompt("<?=$reboot_msg?>");
 	}
 

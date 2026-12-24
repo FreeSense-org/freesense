@@ -890,7 +890,7 @@ function show_success(reboot) {
 	$('#final').removeClass("alert-info").addClass(reboot ? "alert-warning" : "alert-success");
 	if (reboot) {
 		$('#final').text(<?=json_encode($pkg_reboot_txt ?? '')?>);
-	} else if ("<?=$pkgmode?>" != "reinstallall") {
+	} else if (!<?=($pkgmode === 'reinstallall') ? 'true' : 'false'?>) {
 		$('#final').html("<?=$pkg_success_txt?>");
 	} else {
 		$('#final').html("<?=gettext('Reinstallation of all packages successfully completed.')?>");
@@ -1348,9 +1348,9 @@ events.push(function() {
 
 	// If we are just re-drawing the page after a successful install/remove/reinstall,
 	// we only need to re-populate the progress indicator and the status banner
-	if ("<?=$completed?>") {
+	if (<?=$completed ? 'true' : 'false'?>) {
 		setProgress('progressbar', 100, false);
-		show_success(<?=json_encode($firmwareupdate && $reboot_needed)?>);
+		show_success(<?=($firmwareupdate && $reboot_needed) ? 'true' : 'false'?>);
 		setTimeout(scrollToBottom, 200, true); /* force scroll */
 	}
 
