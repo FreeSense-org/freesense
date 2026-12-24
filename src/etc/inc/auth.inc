@@ -526,8 +526,8 @@ function local_sync_accounts($u2add, $u2del, $g2add, $g2del) {
 			local_group_del_user($user);
 		}
 
-		for ($i = 0; $i < count($users); $i++) {
-			if ($users[$i]['name'] == $user['name']) {
+		foreach ($users as $i => $local) {
+			if ($local['name'] == $user['name']) {
 				logger(LOG_INFO, localize_text("Removing user: %s", $user['name']), LOG_PREFIX_SYSTEM);
 				unset($users[$i]);
 				break;
@@ -536,6 +536,7 @@ function local_sync_accounts($u2add, $u2del, $g2add, $g2del) {
 	}
 
 	$groups = config_get_path('system/group', []);
+	$old_groups = $groups;
 	foreach($g2del as $group) {
 		if ($group['gid'] < 1999 || $group['gid'] > 65000) {
 			// dont' remove special groups
@@ -549,8 +550,8 @@ function local_sync_accounts($u2add, $u2del, $g2add, $g2del) {
 		}
 		mwexec($cmd);
 
-		for ($i = 0; $i < count($groups); $i++) {
-			if ($groups[$i]['name'] == $group['name']) {
+		foreach ($groups as $i => $local) {
+			if ($local['name'] == $group['name']) {
 				logger(LOG_INFO, localize_text("Removing group: %s", $group['name']), LOG_PREFIX_SYSTEM);
 				unset($groups[$i]);
 				break;
@@ -586,8 +587,22 @@ function local_sync_accounts($u2add, $u2del, $g2add, $g2del) {
 	$allgrp = $allgrp['item'];
 	local_group_set($allgrp, true);
 
-	foreach ($u2add as $user) {
-		local_user_set($user);
+	/* What an account may do (its shell, being locked) follows from its groups, looked up through these indexes. */
+	$GLOBALS['userindex'] = index_users();
+	index_groups();
+	$changed = array_column(array_merge($g2add, $g2del), 'name');
+	$member_uids = array();
+	foreach (array_merge($old_groups, $groups) as $group) {
+		if (in_array($group['name'], $changed, true)) {
+			$member_uids = array_merge($member_uids, array_map('intval', (array)($group['member'] ?? [])));
+		}
+	}
+	/* Also the old and new members of every changed group: nothing in their own entry says that they gained or lost a right. */
+	$added = array_column($u2add, 'name');
+	foreach (config_get_path('system/user', []) as $user) {
+		if (in_array($user['name'], $added, true) || in_array((int)$user['uid'], $member_uids, true)) {
+			local_user_set($user);
+		}
 	}
 
 	foreach ($g2add as $group) {
