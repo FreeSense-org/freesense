@@ -112,17 +112,26 @@
 		mount: function (w) { w.state.verAt = 0; w.state.infoAt = 0; },
 		load: function (w) {
 			var jobs = [FS.api.get('/status/system').then(function (r) { w.state.stats = r.data; })];
+			var info = Promise.resolve();
 			if (Date.now() - w.state.infoAt > INFO_EVERY) {
 				w.state.infoAt = Date.now();
-				jobs.push(FS.api.get('/system/info').then(function (r) { w.state.info = r.data; }));
+				info = FS.api.get('/system/info').then(function (r) { w.state.info = r.data; });
+				jobs.push(info);
 			}
 			if (Date.now() - w.state.verAt > VERSION_EVERY) {
 				w.state.verAt = Date.now();
-				jobs.push(FS.api.get('/system/version').then(function (r) {
-					w.state.version = r.data;
-				}, function (e) {
-					/* no Update Center privilege, or the check is off: leave the tag out */
-					w.state.version = (e.status === 403 || e.status === 404) ? null : { error: e.message };
+				jobs.push(info.then(function () {
+					/* System > Update > Update Settings > Dashboard Check is off: never ask */
+					if (w.state.info && w.state.info.update_check === false) {
+						w.state.version = null;
+						return;
+					}
+					return FS.api.get('/system/version').then(function (r) {
+						w.state.version = r.data;
+					}, function (e) {
+						/* no Update Center privilege: leave the tag out */
+						w.state.version = (e.status === 403 || e.status === 404) ? null : { error: e.message };
+					});
 				}));
 			}
 			return Promise.all(jobs).then(function () { render(w); });
