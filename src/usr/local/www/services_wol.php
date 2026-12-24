@@ -172,7 +172,9 @@ if ($savemsg) {
 </style>
 <?php
 /* wake any MAC address once (not saved) */
-fs_modal_form_begin('wol-wake', gettext('Wake a MAC address'));
+fs_modal_form_begin('wol-wake', gettext('Wake a MAC address'), '', [], (!empty($input_errors) && !isset($device_errors))
+    ? ['if' => (string)($_POST['if'] ?? ''), 'mac' => (string)($_POST['mac'] ?? '')]
+    : null);
 ?>
 	<div class="mb-3">
 		<label class="form-label" for="wol-wake-if"><?=gettext('Interface')?></label>
