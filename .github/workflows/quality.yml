@@ -82,6 +82,7 @@ jobs:
               PackageRegistrationSmokeTest \
               PackageRestoreSmokeTest \
               PackageRuntimeCompatibilitySmokeTest \
+              ReleaseCandidateVersionSmokeTest \
               RepositoryTrustSmokeTest \
               NicSettingsSmokeTest \
               NicTuningSmokeTest \
