@@ -73,6 +73,11 @@ body:has(> #topmenu.fixed-top) > .fs-main { padding-top: calc(var(--fs-navbar-h)
 .text-warning { color: var(--fs-warn) !important; }
 .text-danger  { color: var(--fs-block) !important; }
 
+/* first stop of the Tab key: over the menus, straight to the page */
+.fs-skip { position: absolute; left: var(--fs-sp-4); top: -10rem; z-index: 1100; padding: var(--fs-sp-2) var(--fs-sp-4); border-radius: 0 0 var(--fs-r-sm) var(--fs-r-sm); background: var(--fs-coral-down); color: #fff; }
+.fs-skip:focus { top: 0; color: #fff; }
+.fs-main:focus, .input-errors:focus { outline: none; }
+
 /* ============================ Page header ============================== */
 .header.fs-pagehead {
 	display: flex;
@@ -313,6 +318,22 @@ th[aria-sort="descending"]::after { content: " ↓"; color: var(--fs-coral-text)
 .fs-bulkbar-count { font-weight: 600; color: var(--fs-text-strong); font-size: var(--fs-fs-sm); }
 tr.fs-selected > td { background-color: var(--fs-accent-tint); box-shadow: inset 0 0 0 0 transparent; }
 tr.fs-selected > td:first-child { box-shadow: inset 3px 0 0 var(--fs-coral); }
+
+/* a sortable heading: the button only adds keyboard access, the look stays the header's */
+.fs-sort { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit; text-transform: inherit; }
+.fs-sort:focus-visible { outline: 2px solid var(--fs-coral); outline-offset: 2px; border-radius: 2px; }
+
+/* pager under a list of more than 50 rows (js/freesense-ui.js FsTable) */
+.fs-pager {
+	display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--fs-sp-2);
+	padding: var(--fs-sp-2) var(--fs-sp-4); border-top: 1px solid var(--fs-border); color: var(--fs-text-muted); font-size: var(--fs-fs-sm);
+}
+.fs-pager[hidden] { display: none; }
+.fs-pager-size { display: inline-flex; align-items: center; gap: var(--fs-sp-2); margin: 0 auto 0 0; }
+.fs-pager-size .form-select { width: auto; height: 2rem; padding-top: 0; padding-bottom: 0; font-size: var(--fs-fs-sm); }
+.fs-pager-range { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fs-pager .btn { margin-left: 0; min-width: var(--fs-hit); }
+.fs-pager .btn[aria-disabled="true"] { opacity: .5; cursor: default; }
 
 /* ============================ Row actions ============================== */
 .fs-actions { display: inline-flex; align-items: center; gap: 2px; justify-content: flex-end; }

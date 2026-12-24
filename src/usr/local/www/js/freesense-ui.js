@@ -25,7 +25,7 @@
  *   fsConfirm()        shared confirmation modal (#fs-confirm in foot.inc)
  *   [data-fs-confirm]  buttons / anchors that confirm before acting
  *   .fs-tabs           tabs that do not fit move into a "More" menu
- *   .fs-table          search, filters, count, no-results row, bulk selection
+ *   .fs-table          search, filters, paging, count, no-results row, bulk selection
  *                      (FreeSenseUI.initTables(root) for lists loaded later)
  *   [data-fs-copy]     copy an element's text to the clipboard
  */
@@ -540,15 +540,29 @@
 
 		var self = this;
 		var timer = null;
+		var params = new URLSearchParams(window.location.search);
+
+		/* the first list of a page has the plain parameter names, later ones a number (q, q-2) */
+		var n = Array.prototype.indexOf.call(document.querySelectorAll('.fs-table'), root);
+		this.suffix = (n > 0) ? '-' + (n + 1) : '';
+		this.size = PAGE_SIZES.indexOf(parseInt(params.get('rows' + this.suffix), 10)) !== -1 ?
+		    parseInt(params.get('rows' + this.suffix), 10) : PAGE_SIZES[0];
+		this.page = Math.max(1, parseInt(params.get('p' + this.suffix), 10) || 1);
 
 		if (this.search) {
-			var q = new URLSearchParams(window.location.search).get('q');
+			var q = params.get('q' + this.suffix);
 			if (q) {
 				this.search.value = q;
 			}
+			var last = this.search.value;
 			this.search.addEventListener('input', function () {
 				clearTimeout(timer);
 				timer = setTimeout(function () {
+					/* a page that added rows asks for a recount with the same term: stay where we are */
+					if (self.search.value !== last) {
+						last = self.search.value;
+						self.page = 1;
+					}
 					self.apply(true);
 				}, 150);
 			});
@@ -556,13 +570,19 @@
 				if (e.key === 'Escape' && self.search.value !== '') {
 					e.preventDefault();
 					self.search.value = '';
+					self.page = 1;
 					self.apply(true);
 				}
 			});
 		}
 		this.filters.forEach(function (sel) {
+			var v = params.get('f_' + sel.getAttribute('data-fs-filter') + self.suffix);
+			if (v !== null && Array.prototype.some.call(sel.options, function (o) { return o.value === v; })) {
+				sel.value = v;
+			}
 			sel.addEventListener('change', function () {
-				self.apply(false);
+				self.page = 1;
+				self.apply(true);
 			});
 		});
 
@@ -595,9 +615,79 @@
 			});
 		}
 
+		if (this.selAll) {
+			this.selAllLabel = this.selAll.getAttribute('aria-label') || '';
+		}
 		this.apply(false);
-		this.updateSelection();
+		this.watchRows();
+		/* sorting moves the rows: show the first page of the new order */
+		this.table.addEventListener('Sortable.sorted', function () {
+			self.page = 1;
+			self.apply(true);
+		});
+		/* pages set up dragging in their own ready handlers, after this */
+		window.addEventListener('load', function () {
+			if (self.pager && !self.canPage()) {
+				self.apply(false);
+			}
+		});
 	}
+
+	var PAGE_SIZES = [50, 100, 250, 0];    // 0 = all rows
+
+	/*
+	 * Lists whose order is edited (drag, "move here") always show every row, as
+	 * does a table marked data-fs-paging="off".
+	 */
+	FsTable.prototype.canPage = function () {
+		return !this.isOrdered() && this.root.getAttribute('data-fs-paging') !== 'off' &&
+		    this.table.getAttribute('data-fs-paging') !== 'off';
+	};
+
+	FsTable.prototype.isOrdered = function () {
+		return this.table.hasAttribute('data-fs-rowselect') ||
+		    !!this.table.querySelector(':scope > tbody.user-entries, :scope > tbody.ui-sortable');
+	};
+
+	/* Rows that a page adds, removes or replaces (live refresh) are filtered and paged again. */
+	FsTable.prototype.watchRows = function () {
+		var self = this;
+		var observer = new MutationObserver(function (records) {
+			if (records.some(function (r) { return r.target === self.table; })) {
+				observe();
+			}
+			if (!self.isOrdered()) {
+				self.apply(false);
+			}
+		});
+		function observe() {
+			observer.disconnect();
+			observer.observe(self.table, {childList: true});
+			Array.prototype.forEach.call(self.table.tBodies, function (tb) {
+				observer.observe(tb, {childList: true});
+			});
+		}
+		observe();
+	};
+
+	/* Show the page a row is on, e.g. for a field the browser refuses to submit. */
+	FsTable.prototype.reveal = function (tr) {
+		if (!this.matches(tr, this.criteria())) {
+			if (this.search) {
+				this.search.value = '';
+			}
+			this.filters.forEach(function (s) {
+				s.value = '';
+			});
+		}
+		var criteria = this.criteria();
+		var self = this;
+		var at = this.rows().filter(function (r) { return self.matches(r, criteria); }).indexOf(tr);
+		if (at !== -1 && this.size) {
+			this.page = Math.floor(at / this.size) + 1;
+		}
+		this.apply(true);
+	};
 
 	FsTable.prototype.rows = function () {
 		var out = [];
@@ -628,31 +718,62 @@
 		return tr._fsText;
 	};
 
+	FsTable.prototype.criteria = function () {
+		return {
+			q: this.search ? this.search.value.trim().toLowerCase() : '',
+			active: this.filters.filter(function (s) {
+				return s.value !== '';
+			})
+		};
+	};
+
+	FsTable.prototype.matches = function (tr, criteria) {
+		var ok = (criteria.q === '') || (this.rowText(tr).indexOf(criteria.q) !== -1);
+		for (var i = 0; ok && i < criteria.active.length; i++) {
+			ok = (tr.getAttribute('data-fs-filter-' + criteria.active[i].getAttribute('data-fs-filter')) === criteria.active[i].value);
+		}
+		return ok;
+	};
+
 	FsTable.prototype.apply = function (updateUrl) {
 		var self = this;
-		var q = this.search ? this.search.value.trim().toLowerCase() : '';
-		var active = this.filters.filter(function (s) {
-			return s.value !== '';
-		});
+		var criteria = this.criteria();
+		var q = criteria.q;
 		var rows = this.rows();
-		var shown = 0;
+		var matching = rows.filter(function (tr) {
+			return self.matches(tr, criteria);
+		});
+		var shown = matching.length;
+		var paged = this.canPage() && shown > PAGE_SIZES[0];
+		var size = paged ? this.size : 0;
+		var pages = size ? Math.ceil(shown / size) : 1;
+
+		this.page = Math.min(this.page, pages);
+		var visible = new Set(size ? matching.slice((this.page - 1) * size, this.page * size) : matching);
+		var cleared = false;
 
 		rows.forEach(function (tr) {
-			var ok = (q === '') || (self.rowText(tr).indexOf(q) !== -1);
-			for (var i = 0; ok && i < active.length; i++) {
-				ok = (tr.getAttribute('data-fs-filter-' + active[i].getAttribute('data-fs-filter')) === active[i].value);
+			var hide = !visible.has(tr);
+			if (tr.hidden !== hide) {
+				tr.hidden = hide;
 			}
-			tr.hidden = !ok;
-			if (!ok) {
-				var cb = tr.querySelector('[data-fs-select]');
-				if (cb) {
-					cb.checked = false;
-				}
+			if (!hide) {
+				return;
 			}
-			shown += ok ? 1 : 0;
+			/* a row that is not on screen is never selected: Delete must not reach it */
+			var cb = tr.querySelector('[data-fs-select], input[type=checkbox][name="rule[]"]');
+			if (cb && cb.checked) {
+				cb.checked = false;
+				tr.classList.remove('active');
+				cleared = true;
+			}
 		});
+		if (cleared && this.table.hasAttribute('data-fs-rowselect') && window.buttonsmode) {
+			window.buttonsmode('frc', ['del_x', 'toggle_x', 'copy_x']);    // the rule lists' own buttons
+		}
+		this.updatePager(paged, pages, shown);
 
-		var filtered = (q !== '') || active.length > 0;
+		var filtered = (q !== '') || criteria.active.length > 0;
 		var tb = this.toolbar;
 
 		if (this.countEl && rows.length) {
@@ -675,6 +796,7 @@
 					self.filters.forEach(function (s) {
 						s.value = '';
 					});
+					self.page = 1;
 					self.apply(true);
 					if (self.search) {
 						self.search.focus();
@@ -690,17 +812,117 @@
 			nr.remove();
 		}
 
-		if (updateUrl && this.search && window.history.replaceState) {
+		if (updateUrl && window.history.replaceState) {
 			var url = new URL(window.location.href);
-			if (this.search.value.trim() === '') {
-				url.searchParams.delete('q');
-			} else {
-				url.searchParams.set('q', this.search.value.trim());
+			var keep = function (name, value) {
+				if (value === '') {
+					url.searchParams.delete(name + self.suffix);
+				} else {
+					url.searchParams.set(name + self.suffix, value);
+				}
+			};
+			if (this.search) {
+				keep('q', this.search.value.trim());
 			}
+			this.filters.forEach(function (s) {
+				keep('f_' + s.getAttribute('data-fs-filter'), s.value);
+			});
+			keep('p', this.page > 1 ? String(this.page) : '');
+			keep('rows', this.size !== PAGE_SIZES[0] ? String(this.size) : '');
 			window.history.replaceState(window.history.state, '', url.toString());
 		}
 
 		this.updateSelection();
+	};
+
+	/* The pager under a long list; its controls have no name, so a form around the list does not post them. */
+	FsTable.prototype.buildPager = function () {
+		var self = this;
+		var el = document.createElement('nav');
+		el.className = 'fs-pager';
+		el.setAttribute('aria-label', I18N.pagerLabel || 'Pages');
+
+		var label = document.createElement('label');
+		label.className = 'fs-pager-size';
+		label.appendChild(document.createTextNode((I18N.pagerRows || 'Rows per page') + ' '));
+		var size = document.createElement('select');
+		size.className = 'form-select form-select-sm';
+		PAGE_SIZES.forEach(function (n) {
+			size.appendChild(new Option(n ? String(n) : (I18N.pagerAll || 'All'), String(n)));
+		});
+		size.addEventListener('change', function (e) {
+			e.stopPropagation();
+			self.size = parseInt(size.value, 10);
+			self.page = 1;
+			self.apply(true);
+		});
+		label.appendChild(size);
+		el.appendChild(label);
+
+		var range = document.createElement('span');
+		range.className = 'fs-pager-range';
+		range.setAttribute('aria-live', 'polite');
+		el.appendChild(range);
+
+		function step(icon, text, by) {
+			var btn = document.createElement('button');
+			btn.type = 'button';
+			btn.className = 'btn btn-sm btn-outline-secondary';
+			btn.title = text;
+			btn.setAttribute('aria-label', text);
+			btn.innerHTML = '<i class="fa-solid ' + icon + '" aria-hidden="true"></i>';
+			/* aria-disabled, not disabled: the button keeps the focus on the first and last page */
+			btn.addEventListener('click', function () {
+				if (btn.getAttribute('aria-disabled') === 'true') {
+					return;
+				}
+				self.page += by;
+				self.apply(true);
+				if (self.root.getBoundingClientRect().top < 0) {
+					self.root.scrollIntoView({block: 'start'});
+				}
+			});
+			el.appendChild(btn);
+			return btn;
+		}
+		this.pager = {
+			el: el, size: size, range: range,
+			prev: step('fa-chevron-left', I18N.pagerPrev || 'Previous page', -1),
+			next: step('fa-chevron-right', I18N.pagerNext || 'Next page', 1)
+		};
+
+		/* below the part of the card that holds the table */
+		var part = this.table;
+		while (part.parentNode && part.parentNode !== this.root) {
+			part = part.parentNode;
+		}
+		this.root.insertBefore(el, part.nextSibling);
+	};
+
+	FsTable.prototype.updatePager = function (paged, pages, shown) {
+		if (paged && !this.pager) {
+			this.buildPager();
+		}
+		if (this.selAll) {
+			this.selAll.setAttribute('aria-label', (pages > 1) ? (I18N.selectPage || 'Select all on this page') : this.selAllLabel);
+			this.selAll.title = (pages > 1) ? this.selAll.getAttribute('aria-label') : '';
+		}
+		if (!this.pager) {
+			return;
+		}
+		this.pager.el.hidden = !paged;
+		if (!paged) {
+			return;
+		}
+		var from = this.size ? (this.page - 1) * this.size + 1 : 1;
+		var to = this.size ? Math.min(shown, this.page * this.size) : shown;
+		var text = fmt(I18N.pagerRange || '%1$s–%2$s of %3$s', [from, to, shown]);
+		if (this.pager.range.textContent !== text) {
+			this.pager.range.textContent = text;
+		}
+		this.pager.size.value = String(this.size);
+		this.pager.prev.setAttribute('aria-disabled', this.page <= 1 ? 'true' : 'false');
+		this.pager.next.setAttribute('aria-disabled', this.page >= pages ? 'true' : 'false');
 	};
 
 	FsTable.prototype.updateSelection = function () {
@@ -1702,6 +1924,12 @@
 			var body = e.target.closest ? e.target.closest('.panel-body.collapse:not(.show)') : null;
 			if (body && window.bootstrap && window.bootstrap.Collapse) {
 				window.bootstrap.Collapse.getOrCreateInstance(body, {toggle: false}).show();
+			}
+			// or in a list row that a filter or the pager hides
+			var row = e.target.closest ? e.target.closest('tr[hidden]') : null;
+			var list = row ? row.closest('.fs-table') : null;
+			if (list && list._fsTable && list._fsTable.table) {
+				list._fsTable.reveal(row);
 			}
 		}, true);
 		document.querySelectorAll('select[multiple][data-fs-checklist]').forEach(initChecklist);

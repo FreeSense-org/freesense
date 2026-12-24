@@ -140,7 +140,7 @@ fs_tile(gettext('Queues'), $nqueues);
 	<div class="fs-tile"><div class="fs-tile-label"><?=gettext('Drops')?></div><div class="fs-tile-value" data-queue-total="drops">–</div><div class="fs-tile-hint"><?=gettext('Root queues')?></div></div>
 </div>
 
-<div class="panel panel-default fs-table" id="queue-status">
+<div class="panel panel-default fs-table" id="queue-status" data-fs-paging="off">
 <?php fs_table_toolbar([
 	'title' => gettext('Queues'),
 	'search' => false,

@@ -415,7 +415,7 @@ $toolbar_actions = ob_get_clean();
 
 <form action="pkg.php" name="pkgform" method="get">
 	<input type="hidden" name="xml" value="<?=fs_h($_REQUEST['xml'])?>" />
-	<div class="panel panel-default fs-table">
+	<div class="panel panel-default fs-table" data-fs-paging="off">
 <?php fs_table_toolbar([
 	'title' => $list_title,
 	'noun' => gettext('entries'),

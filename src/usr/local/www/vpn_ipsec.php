@@ -286,7 +286,7 @@ fs_tile(gettext('Phase 2 entries'), $counts['p2'], null, $counts['p2_disabled'] 
 </div>
 
 <form name="mainform" method="post" id="fs-ipsec-form">
-<div class="panel panel-default fs-table fs-ipsec">
+<div class="panel panel-default fs-table fs-ipsec" data-fs-paging="off">
 <?php fs_table_toolbar([
 	'title' => gettext('IPsec tunnels'),
 	'search' => gettext('Search tunnels, gateways, networks…'),
