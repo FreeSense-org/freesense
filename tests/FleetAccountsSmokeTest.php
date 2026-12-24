@@ -83,4 +83,16 @@ for ($i = 0; $i < 500; $i++) {
 check(input_gate_run_rest('/v1/management/accounts', array(), $big) === array(), 'an accounts sync passes the input gate');
 check(input_gate_run_rest('/v1/other', array(), $big) !== array() && input_gate_run_rest('/v1/management/accounts', array(), array('format' => "a\nb")) !== array() &&
     input_gate_run_rest('/v1/management/accounts', array(), array('users' => array(array('name' => "a\x01")))) !== array(), 'other routes and control characters are still refused');
+
+/* HA user sync: the secondary keeps its own Fleet accounts (seen in the lab: the first sync removed fleet-hasync, the second could not log in). */
+$plocal = array(array('name' => 'admin', 'uid' => '0'), array('name' => 'fleet-controller', 'uid' => '2000'), array('name' => 'fleet-hasync', 'uid' => '2001'), array('name' => 'old', 'uid' => '2005'));
+$pin = array(array('name' => 'admin', 'uid' => '0'), array('name' => 'fleet-controller', 'uid' => '2000'), array('name' => 'anna', 'uid' => '2001'), array('name' => 'bo', 'uid' => '64999'));
+$pgroups = array(array('name' => 'ops', 'gid' => '2000', 'member' => array('2000', '2001')), array('name' => 'empty', 'gid' => '2001'));
+$pr = fleet_accounts_from_primary($pin, $pgroups, $plocal);
+check(array_column($pr['users'], 'name') === array('admin', 'anna', 'bo'), "the primary's own Fleet accounts are not copied to the secondary");
+check($pr['groups'][0]['member'] === array('2001') && !isset($pr['groups'][1]['member']), 'a group does not give its rights to the number of an account that was left out');
+check($pr['renumber'] === array('fleet-hasync' => 64998), 'a local Fleet account makes room for a synced user with its number, and takes a free one');
+check(fleet_accounts_from_primary(array(array('name' => 'admin', 'uid' => '0')), array(), $plocal)['renumber'] === array(), 'without a clash the numbers stay');
+$xmlrpc = file_get_contents($root . '/src/usr/local/www/xmlrpc.php');
+check(strpos($xmlrpc, 'fleet_accounts_from_primary(') !== false && strpos($xmlrpc, "if (in_array(\$user['name'], FLEET_SERVICE_USERS, true)) {") !== false, 'the HA sync uses it and never deletes a Fleet account');
 echo "FleetAccountsSmokeTest: OK\n";

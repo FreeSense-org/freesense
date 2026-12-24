@@ -40,6 +40,41 @@ define('FLEET_ACCOUNTS_FORMAT', 'fleet-users-v1');
 define('FLEET_ACCOUNTS_RESERVED_USERS', array('root', 'admin', 'fleet-controller', 'fleet-hasync', 'nobody', 'toor', 'daemon', 'operator', 'www', 'sshd', 'uucp', 'unbound', 'dhcpd'));
 define('FLEET_ACCOUNTS_RESERVED_GROUPS', array('admins', 'all', 'wheel', 'nobody', 'nogroup', 'operator'));
 define('FLEET_ACCOUNTS_MAX', 500);
+/* The accounts Fleet and the HA sync log in with: each firewall has its own. */
+define('FLEET_SERVICE_USERS', array('fleet-controller', 'fleet-hasync'));
+
+/*
+ * pure: users and groups from the HA primary, made safe for this secondary. A user
+ * sync replaces the local accounts, but FLEET_SERVICE_USERS belong to this firewall:
+ * without fleet-hasync the next sync cannot log in, without fleet-controller Fleet
+ * loses the firewall. The primary's own ones are left out, also as group members,
+ * and a local one whose number a synced user brings gets another number.
+ * Returns {users, groups, renumber: name => uid}.
+ */
+function fleet_accounts_from_primary(array $users, array $groups, array $local_users): array {
+	$is_service = function ($u) { return in_array($u['name'] ?? '', FLEET_SERVICE_USERS, true); };
+	$uids = function (array $list) { return array_map('intval', array_column($list, 'uid')); };
+	$dropped = $uids(array_filter($users, $is_service));
+	$users = array_values(array_filter($users, function ($u) use ($is_service) { return !$is_service($u); }));
+	$incoming = $uids($users);
+	$gone = array_diff($dropped, $incoming);
+	foreach ($groups as $k => $group) {
+		if (is_array($group['member'] ?? null)) {
+			$groups[$k]['member'] = array_values(array_filter($group['member'], function ($m) use ($gone) { return !in_array((int)$m, $gone, true); }));
+		}
+	}
+	$taken = array_flip(array_merge($incoming, $uids($local_users)));
+	$renumber = array();
+	foreach (array_filter($local_users, $is_service) as $u) {
+		if (in_array((int)$u['uid'], $incoming, true)) {
+			/* From the top, so the numbers new users get on the primary do not reach it. */
+			for ($uid = 64999; isset($taken[$uid]); $uid--);
+			$taken[$uid] = true;
+			$renumber[$u['name']] = $uid;
+		}
+	}
+	return array('users' => $users, 'groups' => $groups, 'renumber' => $renumber);
+}
 
 /* pure: an account name the box accepts (users and groups). */
 function fleet_accounts_valid_name($name): bool {

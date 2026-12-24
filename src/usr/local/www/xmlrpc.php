@@ -252,6 +252,19 @@ class freesense_xmlrpc_server {
 			}
 		}
 
+		if (is_array($sections['system']['user'] ?? null) && is_array($sections['system']['group'] ?? null)) {
+			require_once('fleet_accounts.inc');
+			$accounts = fleet_accounts_from_primary($sections['system']['user'], $sections['system']['group'], config_get_path('system/user', []));
+			$sections['system']['user'] = $accounts['users'];
+			$sections['system']['group'] = $accounts['groups'];
+			foreach (config_get_path('system/user', []) as $idx => $user) {
+				if (isset($accounts['renumber'][$user['name']])) {
+					config_set_path("system/user/{$idx}/uid", (string)$accounts['renumber'][$user['name']]);
+					local_user_set(config_get_path("system/user/{$idx}"));
+				}
+			}
+		}
+
 		$group_config = config_get_path('system/group', []);
 		/* Only touch users if users are set to synchronize from the primary node
 		 * See upstream issue 8450
@@ -324,6 +337,9 @@ class freesense_xmlrpc_server {
 			}
 			if (is_array($user_config)) {
 				foreach ($user_config as $idx => $user) {
+					if (in_array($user['name'], FLEET_SERVICE_USERS, true)) {
+						continue;	/* this firewall's own, see fleet_accounts_from_primary() */
+					}
 					if (array_search($idx, $u2keep) === false &&
 					    array_search($idx, $u2del_idx) === false) {
 						$u2del[] = $user;
