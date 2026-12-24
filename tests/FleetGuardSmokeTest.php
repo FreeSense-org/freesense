@@ -221,8 +221,93 @@ foreach (array('firewall_rules.php', 'firewall_nat.php') as $pg) {
 	check((strpos($src, "items: '> tr:not([data-fs-locked])'") !== false) && (strpos($src, 'FLEET_AUTO_LOCKED_TEXT') !== false), "{$pg} shows Fleet entries locked and never drags them");
 }
 
-/* one commit-confirm window per firewall */
-$guard_src = (string)file_get_contents(dirname(__DIR__) . '/src/etc/inc/fleet_guard.inc');
-check(preg_match('/function fleet_confirm_begin.*?fleet_confirm_pending\(\).*?DomainException/s', $guard_src) === 1, 'a second commit-confirm window is refused while one is open');
+/* ---- change windows on a stand-in firewall ---- */
+$box = sys_get_temp_dir() . '/fleetguard' . getmypid();
+mkdir("{$box}/inc", 0700, true);
+foreach (array('fleet_node.inc', 'fleet_guard.inc') as $f) {
+	file_put_contents("{$box}/inc/{$f}", str_replace("'/cf/conf/fleet'", "'{$box}/fleet'", file_get_contents("{$root}/src/etc/inc/{$f}")));
+}
+file_put_contents("{$box}/test.php", '<?php
+set_include_path(' . var_export("{$box}/inc", true) . ');
+const BOX = ' . var_export($box, true) . ';
+$boot = "boot-a"; $restores = 0; $restore_ok = true; $during = null; $started = array();
+function conf_now() { return json_decode(file_get_contents(BOX . "/config.xml"), true); }
+function conf_set(array $c) { file_put_contents(BOX . "/config.xml", json_encode($c)); }
+function config_get_path($p, $d = null) { $v = $GLOBALS["mem"]; foreach (explode("/", $p) as $k) { if (!isset($v[$k])) { return $d; } $v = $v[$k]; } return $v; }
+function config_read_file($b, $c) { $GLOBALS["mem"] = conf_now(); return true; }
+function config_restore($path, $descr, $keep = true) {
+	$GLOBALS["restores"]++;
+	if ($GLOBALS["during"]) { ($GLOBALS["during"])(); }
+	return $GLOBALS["restore_ok"] && ($keep === false) && copy($path, BOX . "/config.xml");
+}
+function g_get($k) { return BOX; }
+function get_single_sysctl($n) { return $GLOBALS["boot"]; }
+function mwexec_bg($c) { $GLOBALS["started"][] = $c; }
+function logger(...$a) {}
+function localize_text($f, ...$a) { return vsprintf($f, $a); }
+function file_notice(...$a) {}
+function ok($c, $m) { if (!$c) { echo "FAIL: {$m}\n"; exit(1); } }
+function thrown(callable $f) { try { $f(); } catch (Throwable $e) { return get_class($e) . $e->getCode(); } return null; }
+$fleet = array("fleet" => array("node_id" => "node-1"));
+conf_set($fleet + array("v" => 1));
+config_read_file(true, false);
+require "fleet_guard.inc";
+$a = "c-00000000000000aa"; $b = "c-00000000000000bb"; $c = "c-00000000000000cc"; $d = "c-00000000000000dd";
+
+$r = fleet_confirm_begin(60, "one", "x", $a);
+ok($r["id"] === $a && fleet_confirm_begin(60, "one", "x", $a) == $r && count($started) === 1, "a repeated begin gives the same window and one watchdog");
+ok(thrown(function () use ($b) { fleet_confirm_begin(60, "two", "x", $b); }) === "DomainException0", "one window at a time");
+ok(fleet_confirm_accept($a) === "confirmed" && fleet_confirm_accept($a) === "confirmed" && fleet_confirm_pending() === array(), "a repeated confirm gives the same answer");
+ok(!fleet_confirm_rollback($a, "late") && fleet_confirm_result($a) === "confirmed" && $restores === 0, "a confirmed change is not reverted");
+ok(thrown(function () use ($a) { fleet_confirm_begin(60, "one", "x", $a); }) === "DomainException1", "a finished window is not opened again");
+ok(fleet_confirm_accept($b) === "unknown", "an unknown window");
+
+fleet_confirm_begin(60, "two", "x", $b);
+conf_set($fleet + array("v" => 2));
+$during = function () use ($b) { $GLOBALS["seen"] = fleet_confirm_accept($b); };
+ok(fleet_confirm_rollback($b, "test") && $seen === "reverting" && conf_now()["v"] === 1, "a confirm while the snapshot goes back is refused, at once");
+$during = null;
+ok(fleet_confirm_accept($b) === "reverted" && fleet_confirm_result($b) === "reverted" && glob(BOX . "/fleet/confirm/c-*") === array(), "a confirm after it says reverted");
+
+fleet_confirm_begin(60, "three", "x", $c);
+$restore_ok = false;
+ok(!fleet_confirm_rollback($c, "test") && count(fleet_confirm_pending()) === 1, "a failed restore keeps the window for the next try");
+$restore_ok = true;
+fleet_confirm_boot();
+ok(fleet_confirm_result($c) === "reverted", "and boot finishes it");
+
+fleet_confirm_begin(60, "four", "x", $d);
+$n = $restores;
+conf_set(array("v" => 3));
+ok(!fleet_confirm_rollback($d, "test") && $restores === $n && conf_now() === array("v" => 3) && fleet_confirm_pending() === array(), "a firewall that left the fleet keeps its configuration");
+conf_set($fleet); config_read_file(true, false);
+fleet_confirm_begin(60, "five", "x", "c-00000000000000ee");
+fleet_confirm_locked("fleet_confirm_discard");
+ok(fleet_confirm_pending() === array() && fleet_confirm_watch("c-00000000000000ee") === 0 && $restores === $n, "leaving drops the open window; its watchdog ends");
+
+$t = microtime(true);
+$h = fopen(BOX . "/fleet/confirm/window.lock", "ce"); flock($h, LOCK_EX);
+ok(thrown(function () { fleet_confirm_locked(function () {}, 1); }) === "FleetLockBusy0" && (microtime(true) - $t) < 5, "a lock that is not free gives up");
+echo "OK";
+');
+$out = (string)shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("{$box}/test.php") . ' 2>&1');
+foreach (array_merge(glob("{$box}/fleet/confirm/*"), glob("{$box}/inc/*"), glob("{$box}/*.*")) as $f) {
+	unlink($f);
+}
+foreach (array('fleet/confirm', 'fleet', 'inc', '') as $d) {
+	@rmdir("{$box}/{$d}");
+}
+check($out === 'OK', "change windows: {$out}");
+check(preg_match('/function fleet_leave_unlocked\([^{]*\{\s*fleet_confirm_discard\(\);/', $agent) === 1, 'leaving the fleet drops open change windows first');
+
+/* ---- Lock covers restores, and never the upgrade of the configuration or an HA peer's accounts ---- */
+check(preg_match('/function convert_config\(\).*?fleet_lock_bypass\(true\);.*?convert_config_run\(\);.*?finally/s', $cfg) === 1, 'a configuration upgrade is not refused by Lock');
+check(preg_match('/function config_restore\(.*?config_fleet_candidate\(\$path\).*?=== null\).*?return false;/s', $cfg) === 1 &&
+    preg_match('/function config_install\(.*?config_fleet_candidate\(\$conffile\).*?copy\(\$source,/s', $cfg) === 1, 'both ways to restore a configuration check it first');
+$xmlrpc = file_get_contents("{$root}/src/usr/local/www/xmlrpc.php");
+check(substr_count($xmlrpc, 'write_config(') === 1 && substr_count($xmlrpc, '$this->save_synced(') === 2 && strpos($xmlrpc, 'fleet_lock_accounts_bypass(true);') !== false,
+    'an HA sync may change the Fleet users, and a save that fails is an error for the other node');
+$um = file_get_contents("{$root}/src/usr/local/FreeSense/include/www/system_usermanager.inc");
+check(substr_count($um, "usermgr_fleet_refusal('user', \$user)") === 1 && substr_count($um, "usermgr_fleet_refusal('group', ") === 2, 'the User Manager asks Lock before it touches a system account');
 
 echo "FleetGuardSmokeTest: OK\n";

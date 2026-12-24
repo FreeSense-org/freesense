@@ -451,6 +451,18 @@ function conf_mount_ro() {
  ******/
 /* convert configuration, if necessary */
 function convert_config() {
+	/* FreeSense Fleet: policy Lock is for changes people make; it must never keep the configuration at an old version. */
+	require_once('fleet_guard.inc');
+	$fleet_was = fleet_lock_bypass();
+	fleet_lock_bypass(true);
+	try {
+		convert_config_run();
+	} finally {
+		fleet_lock_bypass($fleet_was);
+	}
+}
+
+function convert_config_run() {
 	global $g;
 	$now = date("H:i:s");
 	logger(LOG_INFO, localize_text("Start Configuration upgrade at %s, set execution timeout to 15 minutes", $now), LOG_PREFIX_CONFIG);
