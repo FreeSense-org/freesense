@@ -135,4 +135,9 @@ check(($tseed(array('version' => 1, 'link' => $tlink, 'mode' => 'attended', 'tai
     ($tseed(array('version' => 1, 'link' => $tlink, 'mode' => 'unattended', 'key' => $tshown, 'tailscale' => array('key' => 'tskey-api-x1234567890'))) === null) &&
     ($tseed(array('version' => 1, 'link' => $tlink, 'mode' => 'unattended', 'key' => $tshown, 'tailscale' => 'x')) === null),
     'a plain Tailscale key outside an unattended seed, or a wrong one, makes the seed invalid');
+check(fleet_seed_retry_delay('E105', 1) === 10 && fleet_seed_retry_delay('E108', 5) === 120 && fleet_seed_retry_delay('E133', 99) === 300 && fleet_seed_retry_delay('E109', 1) === 10,
+    'an unattended seed waits for the network, the clock and Tailscale');
+foreach (array('E101', 'E102', 'E103', 'E104', 'E110', 'E121', 'E131') as $code) {
+	check(fleet_seed_retry_delay($code, 1) === null, "{$code} is not tried again");
+}
 echo "FleetHandoffSeedSmokeTest: OK\n";

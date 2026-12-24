@@ -537,13 +537,18 @@ function fleet_breakglass_set(int $hours, string $reason, string $who): array {
 	return $record;
 }
 
-function fleet_breakglass_clear(): void {
-	@unlink(FLEET_LOCK_BREAKGLASS);
+/* Take down the notices with this id. */
+function fleet_notice_close(string $id): void {
 	foreach ((array)get_notices() as $time => $n) {
-		if (($n['id'] ?? '') === 'fleet-breakglass') {
+		if (($n['id'] ?? '') === $id) {
 			close_notice($time);
 		}
 	}
+}
+
+function fleet_breakglass_clear(): void {
+	@unlink(FLEET_LOCK_BREAKGLASS);
+	fleet_notice_close('fleet-breakglass');
 	logger(LOG_NOTICE, localize_text('Fleet: break-glass ended; policy Lock is active again.'));
 }
 

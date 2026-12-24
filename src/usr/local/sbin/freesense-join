@@ -31,7 +31,7 @@
  *   freesense-join menu                               the console menu entry (interactive)
  *   freesense-join breakglass <hours 1-24> <reason>   suspend policy Lock (alerts at once)
  *   freesense-join breakglass off                     Lock is active again
- *   freesense-join seed                               join from an unattended seed (run at boot)
+ *   freesense-join seed                               join from an unattended seed, trying again (run at boot)
  *   freesense-join handoff-users [user ...]           users the controller's "Open WebUI" may sign in as (none: off)
  *
  * The join key is secret: prefer the prompt over --key, which stays in the
@@ -205,8 +205,7 @@ try {
 			fwrite(STDERR, "No unattended join seed is waiting.\n");
 			exit(1);
 		}
-		do_join($seed['link'], (string)$seed['key'], $seed);
-		break;
+		exit(fleet_seed_join('progress') ? 0 : 1);
 	case 'menu':
 		if (show_status()) {
 			if (strtolower(ask('Leave the fleet? (type "leave" to confirm, Enter to go back): ')) === 'leave') {

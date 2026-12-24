@@ -29,7 +29,8 @@
  *   {"version": 1, "link": "...", "mode": "unattended", "key": "FLT-..."}
  *
  * rc.ecl copies the file to /cf/conf/fleet/seed.json early in boot. At the
- * end of boot an unattended seed joins in the background; an attended or PIN
+ * end of boot an unattended seed joins in the background, and tries again
+ * while the network, the clock or Tailscale is not ready; an attended or PIN
  * seed waits for console option 17, which asks for the key or the PIN, so
  * boot never stops at a prompt. The seed is deleted once the box joined, and
  * the key is never logged. Functions marked "pure" touch neither the system
@@ -164,6 +165,58 @@ function fleet_seed_pending(): ?array {
 /* Forget the seed (after joining, or when an admin discards it). */
 function fleet_seed_clear(): void {
 	@unlink(FLEET_SEED_FILE);
+}
+
+/*
+ * pure: how long an unattended seed waits after its try number $try (from 1)
+ * failed with this FLEET-E code, or null when trying again cannot help. It
+ * waits for what is often not ready after a first boot: the way to the
+ * controller (E105), the clock (E108), the package repository or Tailscale
+ * (E133), or another join that is running (E109).
+ */
+function fleet_seed_retry_delay(string $code, int $try): ?int {
+	if (!in_array($code, array('E105', 'E108', 'E109', 'E133'), true)) {
+		return null;
+	}
+	return array(10, 20, 30, 60, 120)[$try - 1] ?? 300;
+}
+
+/*
+ * Join with the unattended seed, trying again until it joined, the seed
+ * expired or was used, or an error that waiting does not solve. Runs in the
+ * background from boot. $step: progress. Returns whether this firewall joined.
+ */
+function fleet_seed_join(callable $step): bool {
+	require_once('fleet_agent.inc');
+	$told = '';
+	for ($try = 1; ; $try++) {
+		/* As it is now: an administrator may have joined it by hand meanwhile. */
+		config_read_file(true, true);
+		$seed = fleet_seed_pending();
+		if (($seed === null) || ($seed['mode'] !== 'unattended') || (config_get_path('fleet/node_id', '') !== '')) {
+			return false;
+		}
+		try {
+			fleet_join($seed['link'], (string)$seed['key'], $seed, '', null, $step);
+			fleet_notice_close('fleet-seed');
+			return true;
+		} catch (FleetJoinError $e) {
+			$delay = fleet_seed_retry_delay($e->fleet_code, $try);
+			$text = sprintf('FLEET-%s: %s', $e->fleet_code, $e->getMessage());
+		} catch (Throwable $e) {
+			$delay = null;
+			$text = $e->getMessage();
+		}
+		if ($text !== $told) {
+			$told = $text;
+			logger(LOG_WARNING, localize_text('Fleet: joining with the seed failed (%s); %s', $text, ($delay === null) ? 'not tried again' : 'trying again until it works'));
+			file_notice('fleet-seed', 'Joining the fleet with the seed failed: ' . $text . (($delay === null) ? '' : ' It is tried again by itself.'), 'Fleet', '', 1, true);
+		}
+		if ($delay === null) {
+			return false;
+		}
+		sleep($delay);
+	}
 }
 
 /* At the end of boot: start an unattended join, or tell the admin a seed waits. */
