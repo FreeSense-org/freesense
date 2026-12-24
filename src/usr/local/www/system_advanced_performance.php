@@ -383,18 +383,22 @@ if (in_array('microcode', $reboot, true)) {
 if (in_array('pti', $reboot, true)) {
 	$reboot_msg[] = gettext('The kernel PTI setting takes effect at the next reboot.');
 }
-$reboot_confirm_prompt = '';
-if (!empty($reboot_msg)) {
-	$reboot_msg[] = gettext('Reboot now?');
-	$reboot_confirm_prompt = implode('\n\n', $reboot_msg);
-}
 ?>
 
 <script type="text/javascript">
 //<![CDATA[
 events.push(function() {
-	if (<?= (int) !empty($reboot_confirm_prompt) ?> && confirm("<?=$reboot_confirm_prompt?>")) {
-		postSubmit({rebootmode : 'Reboot', Submit: 'Yes'}, 'diag_reboot.php')
+	var rebootDetail = <?=json_encode(implode(' ', $reboot_msg), JSON_HEX_TAG | JSON_HEX_AMP)?>;
+	if (rebootDetail) {
+		fsConfirm({
+			title: <?=json_encode(gettext('Reboot now?'), JSON_HEX_TAG | JSON_HEX_AMP)?>,
+			detail: rebootDetail,
+			action: <?=json_encode(gettext('Reboot now'), JSON_HEX_TAG | JSON_HEX_AMP)?>
+		}).then(function(yes) {
+			if (yes) {
+				postSubmit({rebootmode: 'reboot', Submit: 'Yes'}, 'diag_reboot.php');
+			}
+		});
 	}
 });
 //]]>
