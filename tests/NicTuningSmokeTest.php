@@ -105,8 +105,29 @@ check(nic_tuning_is_loader_key('dev.igb.1.iflib.override_nrxqs') && nic_tuning_i
     !nic_tuning_is_loader_key('dev.igb.1.iflib.tx_abdicate') && !nic_tuning_is_loader_key('net.isr.maxthreads'),
     'Only the iflib overrides FreeSense writes are managed loader keys.');
 
+/* VirtIO: values from a Proxmox VM with four queues on the network device */
+$vt_nodes = ['%driver' => 'vtnet', '%desc' => 'VirtIO Networking Adapter', 'max_vq_pairs' => '4', 'act_vq_pairs' => '4'];
+$vt = nic_tuning_detect('vtnet0', $vt_nodes);
+check($vt['rxqs'] === 4 && $vt['txqs'] === 4 && $vt['max_queues'] === 4 && $vt['controls'] === ['queues' => '4'],
+    'vtnet queues must be read and offered: ' . json_encode($vt));
+check(nic_tuning_detect('em0', $nodes)['max_queues'] === null, 'Only vtnet reports an upper limit.');
+check(nic_tuning_loader_lines([['device' => 'vtnet1', 'tuning' => ['queues' => '2', 'rxds' => '1024']]]) === ['hw.vtnet.1.mq_max_pairs="2"'],
+    'A vtnet queue count is a hw.vtnet variable and vtnet has no descriptor override.');
+check(nic_tuning_vtnet_lines(false) === ['hw.vtnet.altq_disable="1"', 'hw.vtnet.mq_disable="0"'], 'Multiqueue is on by default.');
+check(nic_tuning_vtnet_lines(true) === ['hw.vtnet.altq_disable="0"', 'hw.vtnet.mq_disable="1"'], 'ALTQ turns multiqueue off.');
+check(nic_tuning_is_loader_key('hw.vtnet.mq_disable') && nic_tuning_is_loader_key('hw.vtnet.0.mq_max_pairs') &&
+    !nic_tuning_is_loader_key('hw.vtnet.0.mq_disable') && !nic_tuning_is_loader_key('hw.vtnet.csum_disable'),
+    'Only the vtnet variables FreeSense writes are managed loader keys.');
+check(nic_tuning_notes($vt, 4, 'kvm') === [], 'Four queues need no advice.');
+$vt_one = nic_tuning_detect('vtnet0', ['max_vq_pairs' => '1', 'act_vq_pairs' => '1'] + $vt_nodes);
+check(count(nic_tuning_notes($vt_one, 4, 'kvm')) === 1 && nic_tuning_notes($vt_one, 1, 'kvm') === [],
+    'One queue from the hypervisor gets the Proxmox advice when there is more than one CPU.');
+check(count(nic_tuning_notes($vt_one, 4, 'kvm', true)) === 1 && strpos(nic_tuning_notes($vt_one, 4, 'kvm', true)[0], 'ALTQ') !== false,
+    'With ALTQ on, the advice names ALTQ instead of the hypervisor.');
+
 /* advice */
-check(count(nic_tuning_notes($vmx, 4, 'vmware')) === 1, 'vmx with one vector on VMware gets the MSI-X note.');
+check(count(nic_tuning_notes($vmx, 4, 'vmware')) === 1 && nic_tuning_notes($vmx, 1, 'vmware') === [],
+    'vmx with one vector gets a note when there is more than one CPU.');
 check(nic_tuning_notes($em, 4, 'vmware') === [], 'em0 with one vector gets no queue note.');
 check(count(nic_tuning_notes(['driver' => 'ix', 'iflib' => true, 'rxqs' => 1, 'msix' => 9], 8, 'none')) === 1,
     'A multi-vector adapter left on one queue gets the queue note.');

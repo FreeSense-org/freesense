@@ -34,7 +34,7 @@ $tuning_help = [
 	'fc' => gettext('Pause frames let a busy link stop its sender. On a router they stall every flow behind one slow port, so off is recommended.'),
 	'aim' => gettext('Adapts the interrupt rate to the load. Low latency spends more CPU time for shorter delays.'),
 	'tx_abdicate' => gettext('Hands transmit work to the queue thread instead of finishing it on the sending CPU. Measured at about 20% more forwarded packets per second on FreeBSD 16.'),
-	'queues' => gettext('Receive and transmit queue pairs. Empty lets the driver choose, usually one per CPU up to the hardware limit.'),
+	'queues' => gettext('Queues let several CPUs share the traffic of one adapter (multiqueue). Empty is automatic: one queue per CPU, up to what the adapter offers. 1 turns multiqueue off.'),
 	'rxds' => gettext('Receive ring size per queue. Larger rings absorb bursts but use more memory.'),
 	'txds' => gettext('Transmit ring size per queue.'),
 ];
@@ -171,6 +171,7 @@ fs_view_switch(['adapters' => gettext('Adapters'), 'profile' => gettext('Profile
 				<tr>
 					<th data-fs-search><?=gettext('Adapter')?></th>
 					<th data-fs-search><?=gettext('Hardware')?></th>
+					<th><?=gettext('Queues')?></th>
 					<th><?=gettext('Link')?></th>
 					<th><?=gettext('MTU')?></th>
 					<th><?=gettext('Offloads')?></th>
@@ -195,6 +196,7 @@ fs_view_switch(['adapters' => gettext('Adapters'), 'profile' => gettext('Profile
 						<?=htmlspecialchars(($nic['dmesg'] ?? '') ?: strtoupper($nic['driver']))?>
 						<div class="fs-mono fs-muted small"><?=htmlspecialchars($nic['hwaddr'] ?? $nic['macaddr'] ?? $nic['mac'] ?? '')?></div>
 					</td>
+					<td class="fs-mono" title="<?=gettext('Receive queues in use')?>"><?=$nic['tuning']['rxqs'] > 0 ? (int)$nic['tuning']['rxqs'] : '-'?></td>
 					<td>
 						<?=fs_badge($nic['up'] ? 'up' : 'down')?>
 						<div class="fs-muted small"><?=htmlspecialchars(isset($nic['media']) ? trim(preg_replace('/[<>\s]+/', ' ', $nic['media'])) : gettext('Virtual'))?></div>
@@ -221,7 +223,7 @@ fs_view_switch(['adapters' => gettext('Adapters'), 'profile' => gettext('Profile
 				</tr>
 <?php endforeach; ?>
 <?php if (empty($inventory)) {
-	fs_empty_row(6, gettext('No network adapters were found.'));
+	fs_empty_row(7, gettext('No network adapters were found.'));
 } ?>
 			</tbody>
 		</table>
@@ -308,7 +310,7 @@ foreach ($inventory as $nic):
 <?php else: ?>
 			<input class="form-control fs-mono" type="number" id="<?=htmlspecialchars($field)?>" name="<?=htmlspecialchars($field)?>" value="<?=htmlspecialchars($value)?>"
 			    <?=$control['type'] === 'count' ? 'min="1" max="' . $ncpu . '"' : 'min="64" max="16384"'?>
-			    placeholder="<?=htmlspecialchars($setting === 'queues' ? sprintf(gettext('driver default (now %d)'), $nic['tuning']['rxqs']) : gettext('driver default'))?>">
+			    placeholder="<?=htmlspecialchars($setting === 'queues' ? sprintf(gettext('automatic (now %d)'), $nic['tuning']['rxqs']) : gettext('driver default'))?>">
 <?php endif; ?>
 			<div class="form-text"><?=htmlspecialchars($tuning_help[$setting])?></div>
 		</div>
@@ -326,9 +328,9 @@ foreach ($inventory as $nic):
 	$differences = nic_tuning_differences($detect, $recommended);
 	$hints = [];
 	if (nic_settings_checksum_guarded($nic['device'])) {
-		$hints[] = gettext('Virtual adapter: checksum offload stays off unless you turn it on for this adapter; multiqueue changes need a reboot.');
+		$hints[] = gettext('Virtual adapter: checksum offload stays off unless you turn it on for this adapter.');
 	}
-	$hints = array_merge($hints, nic_tuning_notes($detect, $ncpu, $vm_guest));
+	$hints = array_merge($hints, nic_tuning_notes($detect, $ncpu, $vm_guest, config_path_enabled('system', 'hn_altq_enable')));
 	$pci = $detect['pci'] ? sprintf('%s:%s', $detect['pci']['vendor'] ?? '?', $detect['pci']['device'] ?? '?') : '';
 ?>
 <div class="modal fade" id="nic-info-<?=htmlspecialchars($nic['id'])?>" tabindex="-1" aria-labelledby="nic-info-<?=htmlspecialchars($nic['id'])?>-title" aria-hidden="true">
@@ -351,7 +353,7 @@ foreach ($inventory as $nic):
 				</div><div class="form-text"><?=gettext('Highlighted capabilities are currently enabled.')?></div></dd>
 <?php if ($detect['found']): ?>
 				<dt><?=gettext('Device')?></dt><dd><?=htmlspecialchars($detect['desc'] ?: '-')?><?php if ($pci !== ''): ?> <span class="fs-mono fs-muted small"><?=htmlspecialchars(sprintf(gettext('PCI %s'), $pci))?></span><?php endif; ?></dd>
-<?php if ($detect['iflib']): ?>
+<?php if ($detect['rxqs'] > 0): ?>
 				<dt><?=gettext('Queues')?></dt><dd><?=htmlspecialchars(sprintf(gettext('%1$d receive, %2$d transmit on %3$d CPUs'), $detect['rxqs'], $detect['txqs'], $ncpu))?><?php if ($detect['msix'] !== null): ?> <span class="fs-muted small"><?=htmlspecialchars(sprintf(gettext('(%d interrupt vectors)'), $detect['msix']))?></span><?php endif; ?>
 <?php if ($detect['queue_cpus']): ?><div class="fs-muted small"><?=htmlspecialchars(sprintf(gettext('Receive queues run on CPU %s'), implode(', ', $detect['queue_cpus'])))?></div><?php endif; ?></dd>
 <?php endif; ?>
@@ -436,7 +438,7 @@ foreach ($inventory as $nic):
 		<div class="form-check">
 			<input class="form-check-input" type="checkbox" id="hn_altq_enable" name="hn_altq_enable" value="yes"<?=config_path_enabled('system', 'hn_altq_enable') ? ' checked' : ''?>>
 			<label class="form-check-label" for="hn_altq_enable"><?=gettext('Enable ALTQ traffic shaping on vtnet and hn adapters')?></label>
-			<div class="form-text"><?=gettext('Applies to the whole driver and turns off multiqueue. Takes effect after a reboot.')?></div>
+			<div class="form-text"><?=gettext('Turns off multiqueue on these adapters, so one CPU handles all of their traffic. Leave this off unless you use ALTQ queues; limiters work without it. Takes effect after a reboot.')?></div>
 		</div>
 	</div>
 	<div class="panel-footer small fs-muted">

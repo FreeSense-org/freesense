@@ -1312,7 +1312,7 @@ function load_loader_conf($loader_conf = NULL, $local = false) {
 			continue;
 		}
 		$name = explode('=', $line, 2)[0];
-		/* per-adapter iflib overrides from Interfaces > NIC Settings */
+		/* queue and descriptor settings from Interfaces > NIC Settings; loader.conf.local may override them */
 		$skip = (!$local && nic_tuning_is_loader_key($name));
 		foreach($remove as $rkey) {
 			if (strncasecmp(trim($name), $rkey, strlen($rkey)) == 0) {
@@ -1563,10 +1563,8 @@ function setup_loader_settings($path = "", $upgrade = false) {
 	if (config_path_enabled('system','hn_altq_enable')) {
 		$data[] = 'hw.hn.vf_transparent="0"';
 		$data[] = 'hw.hn.use_if_start="1"';
-		$data[] = 'hw.vtnet.altq_disable="0"';
-	} else {
-		$data[] = 'hw.vtnet.altq_disable="1"';
 	}
+	$data = array_merge($data, nic_tuning_vtnet_lines(config_path_enabled('system', 'hn_altq_enable')));
 
 	/* Set maximum send queue length. */
 	$data[] = 'net.link.ifqmaxlen="128"';

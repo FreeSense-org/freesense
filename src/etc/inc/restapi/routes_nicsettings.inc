@@ -103,7 +103,7 @@ function restapi_nic_map(array $map) {
 }
 
 /* pure: one adapter as the API shows it, from an inventory entry */
-function restapi_nic_out(array $nic, array $saved_values, string $profile, int $ncpu, string $vm_guest): array {
+function restapi_nic_out(array $nic, array $saved_values, string $profile, int $ncpu, string $vm_guest, bool $altq = false): array {
 	$detect = $nic['tuning'];
 	$supported = array();
 	foreach (array_keys(nic_ui_setting_labels()) as $setting) {
@@ -135,6 +135,7 @@ function restapi_nic_out(array $nic, array $saved_values, string $profile, int $
 			'iflib' => $detect['iflib'],
 			'rx_queues' => $detect['rxqs'],
 			'tx_queues' => $detect['txqs'],
+			'max_queues' => $detect['max_queues'],
 			'queue_cpus' => array_values($detect['queue_cpus']),
 			'interrupt_vectors' => $detect['msix'],
 			'counters' => restapi_nic_map($detect['counters']),
@@ -148,7 +149,7 @@ function restapi_nic_out(array $nic, array $saved_values, string $profile, int $
 			'recommended' => restapi_nic_map($recommended),
 			'differences' => restapi_nic_map(nic_tuning_differences($detect, $recommended)),
 		),
-		'notes' => nic_tuning_notes($detect, $ncpu, $vm_guest),
+		'notes' => nic_tuning_notes($detect, $ncpu, $vm_guest, $altq),
 	);
 }
 
@@ -171,14 +172,14 @@ function restapi_nic_lookup(array $inventory, $id) {
 
 function restapi_nic_one(array $nic) {
 	list($ncpu, $vm_guest, $profile) = restapi_nic_context();
-	return restapi_nic_out($nic, nic_ui_adapter_values($nic), $profile, $ncpu, $vm_guest);
+	return restapi_nic_out($nic, nic_ui_adapter_values($nic), $profile, $ncpu, $vm_guest, config_path_enabled('system', 'hn_altq_enable'));
 }
 
 function restapi_h_nic_list($req) {
 	list($ncpu, $vm_guest, $profile) = restapi_nic_context();
 	$adapters = array();
 	foreach (nic_ui_inventory() as $nic) {
-		$adapters[] = restapi_nic_out($nic, nic_ui_adapter_values($nic), $profile, $ncpu, $vm_guest);
+		$adapters[] = restapi_nic_out($nic, nic_ui_adapter_values($nic), $profile, $ncpu, $vm_guest, config_path_enabled('system', 'hn_altq_enable'));
 	}
 	return array('data' => array(
 		'profile' => $profile,

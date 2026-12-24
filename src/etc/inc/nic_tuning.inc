@@ -32,6 +32,12 @@
  * hardware_offloading_applyflags()); boot settings become loader.conf lines
  * (nic_tuning_loader_lines(), written by setup_loader_settings()).
  *
+ * Multiqueue is on by default. Hardware drivers use one queue per CPU by
+ * themselves; FreeBSD leaves it off for VirtIO (vtnet), so nic_tuning_vtnet_lines()
+ * turns it on for the whole driver. That needs the per-queue DMA tags in the
+ * FreeSense kernel (freesense-os-base patches/0011): without them two CPUs
+ * can corrupt each other's packets (FreeBSD PR 301386).
+ *
  * The recommendations follow FreeBSD 16 forwarding measurements (netbenches,
  * Olivier Cochard-Labbe): flow control off on a router, iflib TX abdicate on
  * (+22 % packets per second on an 82599). They are offered, never applied
@@ -42,7 +48,8 @@ define('NIC_TUNING_SYSCTL', '/sbin/sysctl');
 
 /* The subtrees read per adapter; reading the whole device tree also runs register dumps. */
 define('NIC_TUNING_NODES', ['%desc', '%driver', '%pnpinfo', '%location', 'iflib', 'fc', 'enable_aim',
-    'dropped', 'rx_overruns', 'mac_stats.missed_packets', 'mac_stats.recv_no_buff']);
+    'dropped', 'rx_overruns', 'mac_stats.missed_packets', 'mac_stats.recv_no_buff',
+    'max_vq_pairs', 'act_vq_pairs']);
 
 /* Drivers whose adaptive interrupt moderation has a low-latency mode (2). */
 define('NIC_TUNING_AIM_LOW_LATENCY', ['em', 'igb', 'lem', 'igc']);
@@ -97,7 +104,8 @@ function nic_tuning_controls(): array {
 		'fc' => ['mib' => 'fc', 'apply' => 'live', 'type' => 'choice'],
 		'aim' => ['mib' => 'enable_aim', 'apply' => 'live', 'type' => 'choice'],
 		'tx_abdicate' => ['mib' => 'iflib.tx_abdicate', 'apply' => 'live', 'type' => 'choice'],
-		'queues' => ['mib' => 'iflib.override_nrxqs', 'apply' => 'boot', 'type' => 'count'],
+		/* vtnet has no override node: its queue count is a loader variable (nic_tuning_loader_lines()) */
+		'queues' => ['mib' => 'iflib.override_nrxqs', 'mib_vtnet' => 'max_vq_pairs', 'apply' => 'boot', 'type' => 'count'],
 		'rxds' => ['mib' => 'iflib.override_nrxds', 'apply' => 'boot', 'type' => 'descriptors'],
 		'txds' => ['mib' => 'iflib.override_ntxds', 'apply' => 'boot', 'type' => 'descriptors'],
 	];
@@ -163,12 +171,16 @@ function nic_tuning_detect(string $device, array $nodes): array {
 		}
 	}
 
+	/* a VirtIO queue pair is one receive and one transmit queue */
+	$vq_pairs = ($driver === 'vtnet' && ctype_digit(trim($nodes['act_vq_pairs'] ?? ''))) ? (int)$nodes['act_vq_pairs'] : null;
+
 	$controls = [];
 	foreach (nic_tuning_controls() as $setting => $control) {
-		if (!isset($nodes[$control['mib']])) {
+		$mib = ($driver === 'vtnet') ? ($control['mib_vtnet'] ?? $control['mib']) : $control['mib'];
+		if (!isset($nodes[$mib])) {
 			continue;
 		}
-		$value = trim($nodes[$control['mib']]);
+		$value = trim($nodes[$mib]);
 		if ($control['type'] === 'descriptors' && !preg_match('/^[0-9]+$/D', $value)) {
 			continue;
 		}
@@ -202,8 +214,10 @@ function nic_tuning_detect(string $device, array $nodes): array {
 		'iflib' => isset($nodes['iflib.override_nrxqs']),
 		'iflib_version' => trim($nodes['iflib.driver_version'] ?? ''),
 		'msix' => isset($nodes['iflib.allocated_msix_vectors']) ? (int)$nodes['iflib.allocated_msix_vectors'] : null,
-		'rxqs' => count($rxqs),
-		'txqs' => count($txqs),
+		'rxqs' => $vq_pairs ?? count($rxqs),
+		'txqs' => $vq_pairs ?? count($txqs),
+		/* queue pairs the hypervisor offers and the driver may use, null when the driver does not say */
+		'max_queues' => isset($nodes['max_vq_pairs']) ? (int)$nodes['max_vq_pairs'] : null,
 		'queue_cpus' => $cpus,
 		'controls' => $controls,
 		'counters' => $counters,
@@ -323,8 +337,14 @@ function nic_tuning_loader_lines(array $adapters): array {
 		if ($split === null) {
 			continue;
 		}
-		$base = "dev.{$split['driver']}.{$split['unit']}.iflib";
 		$tuning = nic_tuning_saved($adapter);
+		if ($split['driver'] === 'vtnet') {
+			if (isset($tuning['queues'])) {
+				$lines[] = "hw.vtnet.{$split['unit']}.mq_max_pairs=\"{$tuning['queues']}\"";
+			}
+			continue;
+		}
+		$base = "dev.{$split['driver']}.{$split['unit']}.iflib";
 		if (isset($tuning['queues'])) {
 			$lines[] = "{$base}.override_nrxqs=\"{$tuning['queues']}\"";
 			$lines[] = "{$base}.override_ntxqs=\"{$tuning['queues']}\"";
@@ -339,16 +359,26 @@ function nic_tuning_loader_lines(array $adapters): array {
 	return $lines;
 }
 
-/* pure: whether a loader.conf variable is one nic_tuning_loader_lines() writes */
+/*
+ * pure: loader.conf lines for the VirtIO driver as a whole. ALTQ needs the
+ * single legacy transmit queue, so it and multiqueue exclude each other.
+ */
+function nic_tuning_vtnet_lines(bool $altq): array {
+	return $altq ? ['hw.vtnet.altq_disable="0"', 'hw.vtnet.mq_disable="1"'] :
+	    ['hw.vtnet.altq_disable="1"', 'hw.vtnet.mq_disable="0"'];
+}
+
+/* pure: whether a loader.conf variable is one nic_tuning_loader_lines() or nic_tuning_vtnet_lines() writes */
 function nic_tuning_is_loader_key(string $name): bool {
-	return (bool)preg_match('/^dev\.[a-z][a-z0-9_]*\.[0-9]+\.iflib\.override_n(rx|tx)(qs|ds)$/D', trim($name));
+	return (bool)preg_match('/^(dev\.[a-z][a-z0-9_]*\.[0-9]+\.iflib\.override_n(rx|tx)(qs|ds)|' .
+	    'hw\.vtnet\.([0-9]+\.mq_max_pairs|mq_disable))$/D', trim($name));
 }
 
 /*
  * pure: advice for one adapter as a list of sentences: driver quirks and
  * queue layout. $vm_guest is kern.vm_guest ("none" on bare metal).
  */
-function nic_tuning_notes(array $detect, int $ncpu, string $vm_guest): array {
+function nic_tuning_notes(array $detect, int $ncpu, string $vm_guest, bool $altq = false): array {
 	$notes = [];
 	switch ($detect['driver'] ?? '') {
 		case 're':
@@ -367,11 +397,16 @@ function nic_tuning_notes(array $detect, int $ncpu, string $vm_guest): array {
 			break;
 		case 'vtnet':
 		case 'hn':
-			$notes[] = gettext('ALTQ traffic shaping on this driver turns multiqueue off (Profile view, needs a reboot).');
+			if ($altq) {
+				$notes[] = gettext('Multiqueue is off because ALTQ traffic shaping is on for virtual adapters (Profile view, needs a reboot).');
+			} elseif (($detect['max_queues'] ?? null) === 1 && $ncpu > 1) {
+				$notes[] = sprintf(gettext('The hypervisor gives this adapter one queue, so one CPU handles all of its traffic. In Proxmox VE, ' .
+				    'set Multiqueue on the virtual network device to %d (the number of CPUs), then stop and start the virtual machine.'), $ncpu);
+			}
 			break;
 	}
-	if (($detect['driver'] ?? '') === 'vmx' && ($detect['msix'] ?? 2) <= 1 && $vm_guest === 'vmware') {
-		$notes[] = gettext('Only one interrupt vector: VMware multiqueue needs the loader tunable hw.pci.honor_msi_blacklist="0".');
+	if (($detect['driver'] ?? '') === 'vmx' && ($detect['msix'] ?? 2) <= 1 && $ncpu > 1 && $vm_guest === 'vmware') {
+		$notes[] = gettext('Only one interrupt vector, so this adapter runs with one queue.');
 	}
 	if (!empty($detect['iflib']) && ($detect['rxqs'] ?? 0) === 1 && $ncpu > 1 && ($detect['msix'] ?? 0) > 1) {
 		$notes[] = sprintf(gettext('One receive queue on a %d-CPU system: all traffic from this adapter is handled by one CPU.'), $ncpu);
