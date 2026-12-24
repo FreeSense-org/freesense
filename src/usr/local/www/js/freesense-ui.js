@@ -974,6 +974,27 @@
 		}
 	}
 
+	/*
+	 * A top bar menu opens centered under its name, but never past the edges of
+	 * the page: the menus at either end line up with the content below them.
+	 */
+	function placeMenu(toggle, menu) {
+		menu.style.left = '';
+		menu.style.right = '';
+		if (window.innerWidth < 992 || document.body.classList.contains('fs-nav-side')) {
+			return;
+		}
+		var row = toggle.closest('.fs-page').querySelector('.fs-topbar-row').getBoundingClientRect();
+		var name = toggle.getBoundingClientRect();
+		var width = menu.offsetWidth;
+		var left = name.left + (name.width - width) / 2;
+		left = Math.max(row.left, Math.min(left, row.right - width));
+		// a panel wider than the page stays inside the window
+		left = Math.max(8, Math.min(left, document.documentElement.clientWidth - width - 8));
+		menu.style.left = Math.round(left - menu.offsetParent.getBoundingClientRect().left) + 'px';
+		menu.style.right = 'auto';
+	}
+
 	function initNavigation() {
 		document.addEventListener('input', function (e) {
 			if (e.target.matches && e.target.matches('[data-fs-menu-filter]')) {
@@ -995,17 +1016,11 @@
 
 		document.addEventListener('shown.bs.dropdown', function (e) {
 			var menu = e.target.nextElementSibling;
+			if (menu && e.target.closest('.fs-topbar-menu')) {
+				placeMenu(e.target, menu);
+			}
 			if (!menu || !menu.classList.contains('fs-megamenu')) {
 				return;
-			}
-			// keep the wide panel inside the viewport
-			menu.style.left = '';
-			if (window.innerWidth >= 992) {
-				var r = menu.getBoundingClientRect();
-				var over = r.right - (document.documentElement.clientWidth - 16);
-				if (over > 0) {
-					menu.style.left = (-over) + 'px';
-				}
 			}
 			var input = menu.querySelector('[data-fs-menu-filter]');
 			if (input && window.matchMedia('(pointer: fine)').matches) {

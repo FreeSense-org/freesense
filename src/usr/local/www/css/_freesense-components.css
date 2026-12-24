@@ -604,13 +604,15 @@ form > .fs-actionbar .btn + .btn { margin-left: 0; }
 	break-inside: avoid;
 	page-break-inside: avoid;
 	margin-bottom: var(--fs-sp-3);
+	/* padding, not a margin: a column break drops margins, and the first column would sit lower */
+	padding-top: var(--fs-sp-2);
 	min-width: 0;
 }
 .fs-megamenu-group-title {
 	display: flex;
 	align-items: center;
 	gap: .45rem;
-	margin: var(--fs-sp-2) 0 var(--fs-sp-1);
+	margin: 0 0 var(--fs-sp-1);
 	padding: 0 .8rem;
 	color: var(--fs-chrome-fg);
 	font-size: .7rem;
