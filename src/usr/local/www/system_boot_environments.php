@@ -15,6 +15,7 @@ require_once('guiconfig.inc');
 
 require_once('system_boot_environments.inc');
 
+$input_errors = [];
 if ($_POST) {
 	$action = $_POST['action'] ?? '';
 	if ($action === 'settings') {
@@ -67,6 +68,18 @@ function be_health_badge(string $health): string {
 		return fs_badge('neutral', $health);
 	}
 }
+
+/* The posted fields of a failed create, edit or clone, to open its dialog again; null otherwise. */
+$be_reopen = function (string $form, array $fields) use ($input_errors): ?array {
+	if (empty($input_errors) || (($_POST['action'] ?? '') !== $form)) {
+		return null;
+	}
+	$values = [];
+	foreach ($fields as $field) {
+		$values[$field] = (string)($_POST[$field] ?? '');
+	}
+	return $values;
+};
 
 $be_name_pattern = '[A-Za-z0-9][A-Za-z0-9._\-]{0,63}';
 ?>
@@ -183,7 +196,7 @@ if ($view === 'environments'):
 
 <?php
 /* create: snapshot of the running system */
-fs_modal_form_begin('be-create', gettext('Create snapshot'));
+fs_modal_form_begin('be-create', gettext('Create snapshot'), '', [], $be_reopen('create', ['name']));
 ?>
 	<p class="fs-muted"><?=gettext('Saves the currently running system as a new boot environment you can boot back into.')?></p>
 	<div class="mb-3">
@@ -195,7 +208,7 @@ fs_modal_form_begin('be-create', gettext('Create snapshot'));
 fs_modal_form_end(gettext('Create snapshot'), 'action', 'create', 'fa-camera');
 
 /* edit: rename and/or description */
-fs_modal_form_begin('be-edit', gettext('Edit boot environment'));
+fs_modal_form_begin('be-edit', gettext('Edit boot environment'), '', [], $be_reopen('edit', ['name', 'target', 'description']));
 ?>
 	<input type="hidden" name="name" value="">
 	<div class="mb-3">
@@ -210,7 +223,7 @@ fs_modal_form_begin('be-edit', gettext('Edit boot environment'));
 fs_modal_form_end(gettext('Save'), 'action', 'edit', 'fa-floppy-disk');
 
 /* clone: copy an environment under a new name (handler: name = new, target = source) */
-fs_modal_form_begin('be-clone', gettext('Clone boot environment'));
+fs_modal_form_begin('be-clone', gettext('Clone boot environment'), '', [], $be_reopen('clone', ['name', 'target']));
 ?>
 	<div class="mb-3">
 		<label class="form-label" for="be-clone-source"><?=gettext('Source')?></label>
