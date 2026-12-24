@@ -130,7 +130,9 @@ if (!$m['enrolled'] && ((($go !== '') && ($go !== 'paste')) || isset($_POST['joi
 			file_put_contents(FLEET_JOIN_REQUEST_FILE, json_encode(array('text' => $paste['link_text'], 'key' => $key . fleet_join_key_check($key))), LOCK_EX);
 			umask($old_umask);
 			chmod(FLEET_JOIN_REQUEST_FILE, 0600);
+			phpsession_begin();
 			$_SESSION['fleet_join_mode'] = $link['mode'];
+			phpsession_end(true);
 			mwexec_bg('/usr/local/bin/php /usr/local/sbin/freesense-join webjob');
 			header('Location: /system_fleet.php?view=progress');
 			exit;
@@ -216,7 +218,7 @@ if ($m['enrolled']):
 	<div class="panel-body">
 		<p><?=gettext('The controller is told, the Fleet connection and access are removed, and this firewall keeps its configuration. Its last configuration from the fleet stays in the archive.')?></p>
 		<form method="post">
-			<button class="btn btn-sm btn-outline-danger do-confirm" type="submit" name="leave" value="leave" title="<?=gettext('Leave the fleet')?>"><i class="fa-solid fa-right-from-bracket icon-embed-btn" aria-hidden="true"></i><?=gettext('Leave the fleet')?></button>
+			<button class="btn btn-sm btn-outline-danger" type="submit" name="leave" value="leave" data-fs-confirm="<?=gettext('Leave the fleet?')?>" data-fs-confirm-detail="<?=gettext('The controller can no longer reach this firewall. To come back it needs a new invitation.')?>" data-fs-confirm-action="<?=gettext('Leave the fleet')?>"><i class="fa-solid fa-right-from-bracket icon-embed-btn" aria-hidden="true"></i><?=gettext('Leave the fleet')?></button>
 		</form>
 	</div>
 </div>

@@ -59,7 +59,9 @@ if (isset($_POST['closenotice'])) {
 
 /* "Add to fleet" hint dismissed: remembered for this user (in the session for users without a local account). */
 if (($_POST['fleet_hint'] ?? '') === 'dismiss') {
+	phpsession_begin();
 	$_SESSION['fleet_hint_dismissed'] = true;
+	phpsession_end(true);
 	$fleet_user = getUserEntry($_SESSION['Username'] ?? '');
 	if (isset($fleet_user['idx'])) {
 		config_set_path("system/user/{$fleet_user['idx']}/fleet_hint_dismissed", '');
