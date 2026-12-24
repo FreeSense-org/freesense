@@ -80,6 +80,9 @@ if ($act == "dup") {
 	$vpnid = 0;
 	$parentid = $id;
 	unset($id);
+} elseif (($act == "new") && is_numericint($_POST['parentid'])) {
+	/* A copy shown again after an input error: its stored passwords still come from the original. */
+	$parentid = $_POST['parentid'];
 }
 
 if ($_POST['save']) {
