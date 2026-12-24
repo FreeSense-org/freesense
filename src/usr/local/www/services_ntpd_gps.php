@@ -738,6 +738,9 @@ events.push(function() {
 
 	// Show advanced GPS options ==============================================
 	var showadvgps = false;
+	/* after an input error these come from the submitted form */
+	var gpsInitcmd = '<?=htmlspecialchars((string)($pconfig['initcmd'] ?? ''))?>';	/* base64 */
+	var gpsType = '<?=in_array($pconfig['type'] ?? null, $gpstypes, true) ? htmlspecialchars($pconfig['type']) : ''?>';
 
 	function show_advgps(ispageload) {
 		var text;
@@ -745,8 +748,7 @@ events.push(function() {
 		if (ispageload) {
 			// If the string in initcmd matches the GPS string for the currently-selected type or is empty
 			// then we have default settings - do not show the advanced stuff.
-			if (('<?=$pconfig['initcmd'] ?>' == get_base64_gps_string($('#gpstype').val())) ||
-			    ('<?=$pconfig['initcmd']?>' == '')) {
+			if ((gpsInitcmd == get_base64_gps_string($('#gpstype').val())) || (gpsInitcmd == '')) {
 				showadvgps = false;
 			} else {
 				showadvgps = true;
@@ -786,10 +788,10 @@ events.push(function() {
 		set_gps_default($(this).val());
 		hideInput('processpgrmf', ($(this).val() !== "Garmin" && $(this).val() !== "Custom"));
 	});
-	hideInput('processpgrmf', (<?=json_encode($pconfig['type'])?> !== "Garmin" && <?=json_encode($pconfig['type'])?> !== "Custom"));
+	hideInput('processpgrmf', (gpsType !== "Garmin" && gpsType !== "Custom"));
 
-	if ('<?=$pconfig['initcmd']?>' == '') {
-		set_gps_default(<?=json_encode($pconfig['type'])?>);
+	if (gpsInitcmd == '') {
+		set_gps_default(gpsType);
 	}
 
 	//	Checkboxes gpsprefer and gpsnoselect are mutually exclusive

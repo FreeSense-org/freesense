@@ -692,7 +692,7 @@ events.push(function() {
 	$('[id^=delcert]').click(function(event) {
 		if (confirm(event.target.title)) {
 			$('#certid').val(event.target.id.match(/\d+$/)[0]);
-			$('#userid').val('<?=$id;?>');
+			$('#userid').val('<?=htmlspecialchars((string)($id ?? ''))?>');
 			$('#act').val('delcert');
 			$('form').submit();
 		}
@@ -701,7 +701,7 @@ events.push(function() {
 	$('[id^=delprivid]').click(function(event) {
 		if (confirm(event.target.title)) {
 			$('#privid').val(event.target.id.match(/\d+$/)[0]);
-			$('#userid').val('<?=$id;?>');
+			$('#userid').val('<?=htmlspecialchars((string)($id ?? ''))?>');
 			$('#act').val('delprivid');
 			$('form').submit();
 		}

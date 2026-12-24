@@ -368,7 +368,7 @@ if ($act == "new" || $act == gettext("Save")) {
 						<td><?=$openssl_crl_status[$cert['reason']]; ?></td>
 						<td><?=date("D M j G:i:s T Y", $cert['revoke_time']); ?></td>
 						<td class="list">
-							<a href="system_crlmanager.php?act=delcert&amp;id=<?=$crl['refid']; ?>&amp;<?=!empty($cert['refid']) ? 'certref=' . $cert['refid'] : 'serial=' . urlencode($serial)?>" usepost>
+							<a href="system_crlmanager.php?act=delcert&amp;id=<?=htmlspecialchars(urlencode($crl['refid']))?>&amp;<?=htmlspecialchars(!empty($cert['refid']) ? 'certref=' . urlencode($cert['refid']) : 'serial=' . urlencode($serial))?>" usepost>
 								<i class="fa-solid fa-trash-can" title="<?=gettext("Delete this certificate from the CRL")?>" alt="<?=gettext("Delete this certificate from the CRL")?>"></i>
 							</a>
 						</td>
