@@ -393,6 +393,7 @@ $form->add($section);
 
 $eitems = array_get_path($pconfig, 'encryption/item', []);
 $rowcount = count($eitems);
+$counter = 0;
 $section = new Form_Section('Proposal');
 foreach($eitems as $key => $p1enc) {
 	$lastrow = ($counter == $rowcount - 1);
