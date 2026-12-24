@@ -1003,6 +1003,15 @@ body { --fs-navbar-h: 6.9rem; }
 .fs-topbar .fs-nav-notices.is-clear { color: var(--fs-pass); cursor: default; }
 .fs-topbar .fs-nav-notices.is-clear i { filter: drop-shadow(0 0 4px color-mix(in srgb, var(--fs-pass) 45%, transparent)); }
 .fs-topbar .navbar-toggler { margin-left: var(--fs-sp-1); }
+/* phones: logo, search, notices, account and menu button fit in 360px */
+@media (max-width: 459.98px) {
+	.fs-topbar-row { gap: 0; }
+	.fs-topbar-row .navbar-brand { padding-right: .25rem; }
+	.fs-topbar-row .navbar-brand svg#logo { width: 136px; }
+	.fs-topbar .fs-topbar-tools { gap: 0; }
+	.fs-topbar .fs-topbar-tools .nav-link { padding: .5rem .4rem; }
+	.fs-topbar .navbar-toggler { padding: .25rem .45rem; }
+}
 @media (min-width: 992px) {
 	.fs-topbar .fs-topbar-menu { flex-wrap: nowrap; }
 	.fs-topbar .fs-topbar-menu > .nav-item > .nav-link { padding-top: .8rem; padding-bottom: .7rem; margin-bottom: -1px; white-space: nowrap; position: relative; top: 1px; }
