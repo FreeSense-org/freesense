@@ -46,20 +46,83 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['service'], $_POST['ac
 
 $pgtitle = [gettext('System'), gettext('Package Manager'), $meta['display_name']];
 $pglinks = ['', '/pkg_mgr_installed.php', '@self'];
+if (!empty($meta['configure_path'])) {
+	fs_page_action(gettext('Open configuration'), $meta['configure_path'], 'fa-sliders');
+}
 include('head.inc');
-if ($input_errors) print_input_errors($input_errors);
-if ($savemsg) print_info_box(htmlspecialchars($savemsg), 'info');
+if ($input_errors) {
+	print_input_errors($input_errors);
+}
+if ($savemsg) {
+	print_info_box(htmlspecialchars($savemsg), 'info');
+}
+
+fs_summary_card([
+	'icon' => 'fa-cube',
+	'title' => $meta['display_name'],
+	'subtitle' => $package['desc'],
+	'label' => gettext('Package summary'),
+	'facts' => [
+		[gettext('Integration version'), $package['installed_version'] ?? $package['version'] ?? '', 'mono' => true, 'empty' => gettext('Unknown')],
+		[gettext('Category'), $meta['category'], 'chips' => [ucfirst($meta['resource_profile'])]],
+		[gettext('Support'), ucfirst($meta['support']), 'note' => gettext('Last tested') . ': ' . $meta['last_tested_release']],
+		[gettext('Security capabilities'), '', 'empty' => gettext('No elevated capabilities declared.'),
+		    'chips' => array_map(fn($capability) => str_replace('-', ' ', $capability), $meta['capabilities'] ?: [])],
+	],
+]);
 ?>
-<div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
-	<div><h1 class="h3 mb-1"><?=htmlspecialchars($meta['display_name'])?></h1><div class="text-body-secondary"><?=htmlspecialchars($package['desc'])?></div></div>
-	<?php if (!empty($meta['configure_path'])): ?><a class="btn btn-primary" href="<?=htmlspecialchars($meta['configure_path'])?>"><i class="fa-solid fa-sliders me-1"></i><?=gettext('Open configuration')?></a><?php endif; ?>
+<div class="panel panel-default">
+	<div class="panel-heading"><h2 class="panel-title"><?=gettext('Services')?></h2></div>
+	<div class="panel-body table-responsive">
+		<table class="table table-hover">
+			<thead>
+				<tr>
+					<th class="fs-col-status"><?=gettext('Status')?></th>
+					<th><?=gettext('Service')?></th>
+					<th class="fs-col-actions"><span class="visually-hidden"><?=gettext('Actions')?></span></th>
+				</tr>
+			</thead>
+			<tbody>
+<?php foreach ($meta['services'] ?: [] as $service):
+	$running = is_service_running($service);
+?>
+				<tr>
+					<td><?=$running ? fs_badge('up', gettext('Running')) : fs_badge('down', gettext('Stopped'))?></td>
+					<td class="fs-mono"><?=htmlspecialchars($service)?></td>
+					<td class="fs-col-actions">
+						<form method="post" class="fs-actions">
+							<input type="hidden" name="service" value="<?=htmlspecialchars($service)?>">
+<?php	foreach ($running ? ['restart' => ['fa-solid fa-arrow-rotate-right', gettext('Restart %s')], 'stop' => ['fa-regular fa-circle-stop', gettext('Stop %s')]] :
+	    ['start' => ['fa-solid fa-play', gettext('Start %s')]] as $action => list($icon, $label)): ?>
+							<button<?=fs_attrs(['type' => 'submit', 'class' => 'fs-action', 'name' => 'action', 'value' => $action,
+							    'title' => sprintf($label, $service), 'aria-label' => sprintf($label, $service),
+							    'data-fs-confirm' => ($action === 'stop') ? sprintf(gettext('Stop %s?'), $service) : null,
+							    'data-fs-confirm-action' => ($action === 'stop') ? gettext('Stop') : null])?>><i class="<?=$icon?>" aria-hidden="true"></i></button>
+<?php	endforeach; ?>
+						</form>
+					</td>
+				</tr>
+<?php endforeach; ?>
+<?php if (empty($meta['services'])) {
+	fs_empty_row(3, gettext('This integration does not own a background service.'));
+} ?>
+			</tbody>
+		</table>
+	</div>
 </div>
-<div class="row g-3 mb-3">
-	<div class="col-md-4"><div class="card h-100"><div class="card-body"><div class="text-body-secondary"><?=gettext('Integration version')?></div><div class="fs-4 fw-semibold"><?=htmlspecialchars($package['installed_version'] ?? $package['version'] ?? gettext('Unknown'))?></div></div></div></div>
-	<div class="col-md-4"><div class="card h-100"><div class="card-body"><div class="text-body-secondary"><?=gettext('Category')?></div><div class="fs-4 fw-semibold"><?=htmlspecialchars($meta['category'])?></div><span class="badge text-bg-secondary"><?=htmlspecialchars(ucfirst($meta['resource_profile']))?></span></div></div></div>
-	<div class="col-md-4"><div class="card h-100"><div class="card-body"><div class="text-body-secondary"><?=gettext('Support')?></div><div class="fs-4 fw-semibold"><?=htmlspecialchars(ucfirst($meta['support']))?></div><div class="small"><?=gettext('Last tested')?>: <?=htmlspecialchars($meta['last_tested_release'])?></div></div></div></div>
+
+<div class="panel panel-default">
+	<div class="panel-heading"><h2 class="panel-title"><?=gettext('Runtime dependencies')?></h2></div>
+	<div class="content">
+<?php if (!empty($package['deps'])): ?>
+		<div class="fs-chips">
+<?php	foreach ($package['deps'] as $dependency): ?>
+			<span class="fs-chip fs-chip--mono"><?=htmlspecialchars(basename($dependency['origin']) . ' ' . $dependency['version'])?></span>
+<?php	endforeach; ?>
+		</div>
+<?php else: ?>
+		<span class="fs-muted"><?=gettext('No external runtime dependencies.')?></span>
+<?php endif; ?>
+	</div>
 </div>
-<div class="card mb-3"><div class="card-header"><h2 class="h5 mb-0"><?=gettext('Security capabilities')?></h2></div><div class="card-body"><?php if ($meta['capabilities']): foreach ($meta['capabilities'] as $capability): ?><span class="badge text-bg-warning me-1 mb-1"><?=htmlspecialchars(str_replace('-', ' ', $capability))?></span><?php endforeach; else: ?><span class="text-body-secondary"><?=gettext('No elevated capabilities declared.')?></span><?php endif; ?></div></div>
-<div class="card mb-3"><div class="card-header"><h2 class="h5 mb-0"><?=gettext('Services')?></h2></div><div class="card-body table-responsive"><?php if ($meta['services']): ?><table class="table table-hover align-middle"><thead><tr><th><?=gettext('Service')?></th><th><?=gettext('Status')?></th><th><?=gettext('Actions')?></th></tr></thead><tbody><?php foreach ($meta['services'] as $service): $running=is_service_running($service); ?><tr><td><code><?=htmlspecialchars($service)?></code></td><td><span class="badge <?=$running?'text-bg-success':'text-bg-secondary'?>"><?=$running?gettext('Running'):gettext('Stopped')?></span></td><td><form method="post" class="btn-group"><input type="hidden" name="service" value="<?=htmlspecialchars($service)?>"><?php if (!$running): ?><button class="btn btn-outline-secondary btn-sm" name="action" value="start"><?=gettext('Start')?></button><?php else: ?><button class="btn btn-secondary btn-sm" name="action" value="restart"><?=gettext('Restart')?></button><button class="btn btn-danger btn-sm" name="action" value="stop"><?=gettext('Stop')?></button><?php endif; ?></form></td></tr><?php endforeach; ?></tbody></table><?php else: ?><span class="text-body-secondary"><?=gettext('This integration does not own a background service.')?></span><?php endif; ?></div></div>
-<div class="card"><div class="card-header"><h2 class="h5 mb-0"><?=gettext('Runtime dependencies')?></h2></div><div class="card-body"><?php if (!empty($package['deps'])): ?><div class="d-flex flex-wrap gap-2"><?php foreach ($package['deps'] as $dependency): ?><span class="badge text-bg-light border text-dark"><?=htmlspecialchars(basename($dependency['origin']) . ' ' . $dependency['version'])?></span><?php endforeach; ?></div><?php else: ?><span class="text-body-secondary"><?=gettext('No external runtime dependencies.')?></span><?php endif; ?></div></div>
 <?php include('foot.inc'); ?>

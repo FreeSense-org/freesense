@@ -280,8 +280,8 @@ if ($tab === 'profile') {
 	print($reset);
 } else {
 	?>
-	<div class="card mb-3"><div class="card-header"><h2 class="card-title"><?=gettext('Password')?></h2></div>
-	<div class="card-body">
+	<div class="panel panel-default"><div class="panel-heading"><h2 class="panel-title"><?=gettext('Password')?></h2></div>
+	<div class="content">
 		<?php if ($local && isAllowedPage('system_usermanager_passwordmg.php')): ?>
 		<a class="btn btn-primary" href="/system_usermanager_passwordmg.php"><i class="fa-solid fa-key icon-embed-btn" aria-hidden="true"></i><?=gettext('Change password')?></a>
 		<?php else: ?>
@@ -289,8 +289,8 @@ if ($tab === 'profile') {
 		<?php endif; ?>
 	</div></div>
 
-	<div class="card mb-3"><div class="card-header"><h2 class="card-title"><?=gettext('Signed-in sessions')?></h2></div>
-	<div class="card-body">
+	<div class="panel panel-default"><div class="panel-heading"><h2 class="panel-title"><?=gettext('Signed-in sessions')?></h2></div>
+	<div class="content">
 	<?php foreach (webui_sessions_list($username, session_id()) as $s): ?>
 		<form method="post" class="fs-session">
 			<input type="hidden" name="tab" value="security"><input type="hidden" name="action" value="revoke_session">
@@ -298,7 +298,7 @@ if ($tab === 'profile') {
 			<i class="fa-solid fa-display" aria-hidden="true"></i>
 			<div>
 				<strong><?=htmlspecialchars($s['address'])?></strong>
-				<?=$s['current'] ? '<span class="badge bg-success ms-1">' . gettext('This session') . '</span>' : ''?>
+				<?=$s['current'] ? ' ' . fs_badge('active', gettext('This session')) : ''?>
 				<small><?=htmlspecialchars(mb_substr($s['agent'], 0, 120))?></small>
 				<small><?=sprintf(gettext('Signed in %s, last seen %s'),
 				    htmlspecialchars($s['signed_in'] ? str_replace('T', ' ', substr($s['signed_in'], 0, 16)) . ' UTC' : '-'),
@@ -311,8 +311,8 @@ if ($tab === 'profile') {
 	<?php endforeach; ?>
 	</div></div>
 
-	<div class="card mb-3"><div class="card-header"><h2 class="card-title"><?=gettext('API keys')?></h2></div>
-	<div class="card-body">
+	<div class="panel panel-default"><div class="panel-heading"><h2 class="panel-title"><?=gettext('API keys')?></h2></div>
+	<div class="content">
 		<p><?=gettext('Keys you created for the REST API act with your permissions. Revoke them all if one may have leaked; create new ones in System > REST API.')?></p>
 		<form method="post">
 			<input type="hidden" name="tab" value="security"><input type="hidden" name="action" value="revoke_keys">
