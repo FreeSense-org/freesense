@@ -117,6 +117,19 @@ if ($pkg['custom_php_command_before_form'] != "") {
 	eval($pkg['custom_php_command_before_form']);
 }
 
+/* The rows of a "rowhelper" field in the form post: row number => field name => value. */
+function pkg_rows_from_post(array $rowfields, array $post): array {
+	$rows = [];
+	foreach ($rowfields as $rowfield) {
+		foreach ($post as $key => $value) {
+			if (preg_match("/^{$rowfield['fieldname']}(\d+)$/", $key, $matches)) {
+				$rows[$matches[1]][$rowfield['fieldname']] = ($rowfield['type'] == "textarea") ? unixnewlines($value) : $value;
+			}
+		}
+	}
+	return $rows;
+}
+
 if ($_POST) {
 	$rows = 0;
 
@@ -181,17 +194,8 @@ if ($_POST) {
 						// save rowhelper items.
 						#$rowhelpername=($fields['fieldname'] ? $fields['fieldname'] : "row");
 						$rowhelpername="row";
-						foreach ($fields['rowhelper']['rowhelperfield'] as $rowhelperfield) {
-							foreach ($_POST as $key => $value) {
-								$matches = array();
-								if (preg_match("/^{$rowhelperfield['fieldname']}(\d+)$/", $key, $matches)) {
-									if ($rowhelperfield['type'] == "textarea") {
-										$pkgarr[$rowhelpername][$matches[1]][$rowhelperfield['fieldname']] = unixnewlines($value);
-									} else {
-										$pkgarr[$rowhelpername][$matches[1]][$rowhelperfield['fieldname']] = $value;
-									}
-								}
-							}
+						foreach (pkg_rows_from_post($fields['rowhelper']['rowhelperfield'], $_POST) as $rowid => $rowvalues) {
+							$pkgarr[$rowhelpername][$rowid] = array_merge($pkgarr[$rowhelpername][$rowid] ?? [], $rowvalues);
 						}
 						break;
 					case "textarea":
@@ -203,6 +207,7 @@ if ($_POST) {
 						if ($fieldname) {
 							$pkgarr[$fieldname] = $fieldvalue;
 						}
+						break;
 					default:
 						$fieldname = $fields['fieldname'];
 						if ($fieldname == "interface_array") {
@@ -1490,11 +1495,13 @@ foreach ($pkg['fields']['field'] as $pkga) {
 				$trc = 0;
 				$this_pkg_config = isset($id) ? config_get_path("{$pkg_config_path}/{$id}") : null;
 
-				//Use assigned $this_pkg_config or create an empty array to enter loop
-				if (is_array($this_pkg_config) && isset($this_pkg_config[$rowhelpername])) {
+				// After an input error show the posted rows, otherwise the saved ones or one empty row
+				if ($get_from_post) {
+					$saved_rows = array_values(pkg_rows_from_post($pkga['rowhelper']['rowhelperfield'], $_POST)) ?: [[]];
+				} elseif (is_array($this_pkg_config) && isset($this_pkg_config[$rowhelpername])) {
 					$saved_rows=$this_pkg_config[$rowhelpername];
 				} else {
-					$saved_rows[] = array();
+					$saved_rows = [[]];
 				}
 
 				$numrows = count($saved_rows) - 1;
@@ -1510,9 +1517,9 @@ foreach ($pkg['fields']['field'] as $pkga) {
 						$fieldname = $rowhelper['fieldname'];
 						$fielddescr = $rowhelper['fielddescr'];
 
-						// If input validation failed, read the value from the POST data so that the user's input is not lost
-						if ($get_from_post && isset($_POST[$fieldname.$rowcounter])) {
-							$value = $_POST[$fieldname.$rowcounter];
+						// An unticked checkbox is not in the posted row
+						if ($get_from_post) {
+							$value = $row[$fieldname] ?? '';
 						} elseif (isset($id) && $this_pkg_config) {
 							$value = $row[$fieldname];
 						} elseif ($rowhelper['value'] != "") {
