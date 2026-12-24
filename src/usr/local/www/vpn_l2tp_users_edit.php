@@ -35,14 +35,14 @@
  * validation errors with the entered values.
  */
 
-$pgtitle = array(gettext("VPN"), gettext("L2TP"), gettext("Users"), gettext("Edit"));
-$pglinks = array("", "vpn_l2tp.php", "vpn_l2tp_users.php", "@self");
-$shortcut_section = "l2tps";
-
 require_once("guiconfig.inc");
 require_once("freesense-utils.inc");
 require_once("vpn.inc");
 require_once("vpn_l2tp.inc");
+
+$pgtitle = array(gettext("VPN"), gettext("L2TP"), gettext("Users"), fs_editing_record() ? gettext('Edit user') : gettext('Add user'));
+$pglinks = array("", "vpn_l2tp.php", "vpn_l2tp_users.php", "@self");
+$shortcut_section = "l2tps";
 
 if (isset($_REQUEST['id']) && is_numericint($_REQUEST['id'])) {
 	$id = $_REQUEST['id'];

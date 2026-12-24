@@ -193,7 +193,7 @@ $pglinks = array("", "system_camanager.php", "system_certmanager.php");
 
 if (($act == "new" || ($_POST['save'] == gettext("Save") && $input_errors)) ||
     ($act == "csr" || ($_POST['save'] == gettext("Update") && $input_errors))) {
-	$pgtitle[] = gettext('Edit');
+	$pgtitle[] = (($act == "csr") || ($_POST['save'] == gettext("Update"))) ? gettext('Edit signing request') : gettext('Add certificate');
 	$pglinks[] = "@self";
 }
 if (!(in_array($act, ['new', 'edit', 'csr']) ||

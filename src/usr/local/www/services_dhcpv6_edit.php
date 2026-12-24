@@ -78,7 +78,7 @@ $ifname = '';
 if (!empty($if) && isset($iflist[$if])) {
 	$ifname = $iflist[$if];
 }
-$pgtitle = [gettext('Services'), gettext('DHCPv6 Server'), $ifname, gettext('Static Mapping'), gettext('Edit')];
+$pgtitle = [gettext('Services'), gettext('DHCPv6 Server'), $ifname, gettext('Static Mapping'), fs_editing_record() ? gettext('Edit static mapping') : gettext('Add static mapping')];
 $pglinks = [null, 'services_dhcpv6.php', "services_dhcpv6.php?if={$if}", "services_dhcpv6.php?if={$if}&view=mappings", '@self'];
 $shortcut_section = 'dhcp6';
 if (dhcp_is_backend('kea')) {

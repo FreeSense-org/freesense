@@ -36,7 +36,7 @@ require_once("shaper.inc");
 require_once("captiveportal.inc");
 require_once("xmlparse.inc");
 
-$pgtitle = array(gettext("Services"), gettext("Captive Portal"), gettext("Add Zone"));
+$pgtitle = array(gettext("Services"), gettext("Captive Portal"), gettext('Add zone'));
 $pglinks = array("", "services_captiveportal_zones.php", "@self");
 $shortcut_section = "captiveportal";
 

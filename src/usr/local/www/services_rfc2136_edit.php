@@ -59,7 +59,7 @@ if ($_POST['save'] || $_POST['force']) {
 	}
 }
 
-$pgtitle = array(gettext("Services"), gettext("Dynamic DNS"), gettext("RFC 2136 Clients"), gettext("Edit"));
+$pgtitle = array(gettext("Services"), gettext("Dynamic DNS"), gettext("RFC 2136 Clients"), fs_editing_record() ? gettext('Edit client') : gettext('Add client'));
 $pglinks = array("", "services_dyndns.php", "services_rfc2136.php", "@self");
 include("head.inc");
 

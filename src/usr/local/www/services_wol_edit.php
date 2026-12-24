@@ -63,7 +63,7 @@ if ($_POST['save']) {
 	}
 }
 
-$pgtitle = array(gettext("Services"), gettext("Wake-on-LAN"), gettext("Edit"));
+$pgtitle = array(gettext("Services"), gettext("Wake-on-LAN"), fs_editing_record() ? gettext('Edit device') : gettext('Add device'));
 $pglinks = array("", "services_wol.php", "@self");
 include("head.inc");
 

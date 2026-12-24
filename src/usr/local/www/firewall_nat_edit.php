@@ -153,7 +153,7 @@ function localtype_selected() {
 	return($pconfig['localip']);
 }
 
-$pgtitle = array(gettext("Firewall"), gettext("NAT"), gettext("Port Forward"), gettext("Edit"));
+$pgtitle = array(gettext("Firewall"), gettext("NAT"), gettext("Port Forward"), fs_editing_record() ? gettext('Edit rule') : gettext('Add rule'));
 $pglinks = array("", "firewall_nat.php", "firewall_nat.php", "@self");
 include("head.inc");
 

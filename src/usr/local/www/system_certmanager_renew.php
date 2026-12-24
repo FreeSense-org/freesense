@@ -93,7 +93,7 @@ if ($_POST['renew']) {
 	}
 }
 
-$pgtitle = array(gettext("System"), gettext("Certificate Manager"), gettext("Renew or Reissue"));
+$pgtitle = array(gettext("System"), gettext('Certificates'), gettext("Renew or Reissue"));
 $pglinks = array("", "system_camanager.php", "@self");
 
 include("head.inc");

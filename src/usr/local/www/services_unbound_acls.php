@@ -107,7 +107,7 @@ $pgtitle = array(gettext("Services"), gettext("DNS Resolver"), gettext("Access L
 $pglinks = array("", "services_unbound.php", "@self");
 
 if ($act == "new" || $act == "edit") {
-	$pgtitle[] = gettext('Edit');
+	$pgtitle[] = $act === 'edit' ? gettext('Edit access list') : gettext('Add access list');
 }
 $shortcut_section = "resolver";
 if (!($act == "new" || $act == "edit")) {

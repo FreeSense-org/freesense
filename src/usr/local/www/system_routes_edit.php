@@ -75,7 +75,7 @@ if ($_POST['save']) {
 	}
 }
 
-$pgtitle = array(gettext("System"), gettext("Routing"), gettext("Static Routes"), gettext("Edit"));
+$pgtitle = array(gettext("System"), gettext("Routing"), gettext("Static Routes"), fs_editing_record() ? gettext('Edit route') : gettext('Add route'));
 $pglinks = array("", "system_gateways.php", "system_routes.php", "@self");
 $shortcut_section = "routing";
 include("head.inc");

@@ -233,6 +233,8 @@ function fs_view_param(array $allowed, $default, $key = 'view') {
 function fs_view_switch(array $views, $current, $key = 'view') {
 	$params = $_GET;
 	unset($params[$key]);
+	/* a list's page and filters (js/freesense-ui.js) belong to the view being left */
+	$params = array_filter($params, fn($name) => !preg_match('/^(f_.*|(p|rows)(-\d+)?)$/D', (string)$name), ARRAY_FILTER_USE_KEY);
 	$base = strtok($_SERVER['REQUEST_URI'] ?? '', '?');
 
 	echo '<nav class="fs-viewswitch" aria-label="' . fs_h(gettext('View')) . '">';
@@ -450,6 +452,19 @@ function fs_badge($state, $label = null, $title = null) {
 
 	return '<span' . fs_attrs($attrs) . '><i class="fa-solid ' . $icon . '" aria-hidden="true"></i>'
 	    . fs_h($label ?? $default) . '</span>';
+}
+
+/* ----------------------------------------------------------------- editor title */
+
+/*
+ * Whether an editor page (?id=N) shows an existing record. A copy (?dup=N) and
+ * a page without a record number add one. For the last title element:
+ *   fs_editing_record() ? gettext('Edit alias') : gettext('Add alias')
+ */
+function fs_editing_record(): bool {
+	$id = $_REQUEST['id'] ?? null;
+
+	return is_string($id) && ctype_digit($id) && !isset($_REQUEST['dup']);
 }
 
 /* ---------------------------------------------------------------- summary card */
@@ -681,7 +696,8 @@ function fs_empty_row($colspan, $message, $add_href = null, $add_label = null) {
 	echo '<tr class="fs-empty"><td colspan="' . (int)$colspan . '">';
 	echo '<span class="fs-empty-message">' . fs_h($message) . '</span>';
 	if ($add_href !== null && $add_label !== null) {
-		echo '<a class="btn btn-sm btn-primary" href="' . fs_h($add_href) . '">'
+		/* outline: the page header already has the primary Add button */
+		echo '<a class="btn btn-sm btn-outline-secondary" href="' . fs_h($add_href) . '">'
 		    . '<i class="fa-solid fa-plus icon-embed-btn" aria-hidden="true"></i>' . fs_h($add_label) . '</a>';
 	}
 	echo '</td></tr>';

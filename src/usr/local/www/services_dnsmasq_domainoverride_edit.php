@@ -57,7 +57,7 @@ if ($_POST['save']) {
 	$input_errors = $rv['input_errors'];
 }
 
-$pgtitle = array(gettext("Services"), gettext("DNS Forwarder"), gettext("Edit Domain Override"));
+$pgtitle = array(gettext("Services"), gettext("DNS Forwarder"), fs_editing_record() ? gettext('Edit domain override') : gettext('Add domain override'));
 $pglinks = array("", "services_dnsmasq.php?view=domains", "@self");
 $shortcut_section = "forwarder";
 include("head.inc");

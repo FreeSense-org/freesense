@@ -61,7 +61,7 @@ if ($_POST['save']) {
 	}
 }
 
-$pgtitle = array(gettext("Interfaces"), gettext("GIFs"), gettext("Edit"));
+$pgtitle = array(gettext("Interfaces"), gettext("GIFs"), fs_editing_record() ? gettext('Edit GIF') : gettext('Add GIF'));
 $pglinks = array("", "interfaces_gif.php", "@self");
 $shortcut_section = "interfaces";
 include("head.inc");

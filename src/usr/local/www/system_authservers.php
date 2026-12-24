@@ -120,7 +120,7 @@ $pgtitle = array(gettext("System"), gettext("User Manager"), gettext("Authentica
 $pglinks = array("", "system_usermanager.php", "system_authservers.php");
 
 if ($act == "new" || $act == "edit" || $input_errors) {
-	$pgtitle[] = gettext('Edit');
+	$pgtitle[] = !in_array($_REQUEST['act'] ?? '', ['new', 'dup'], true) ? gettext('Edit server') : gettext('Add server');
 	$pglinks[] = "@self";
 }
 $shortcut_section = "authentication";

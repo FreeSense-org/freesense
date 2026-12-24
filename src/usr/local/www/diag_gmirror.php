@@ -328,7 +328,7 @@ else:
 		endforeach;
 	endforeach;
 	if (count($mirror_status) == 0) {
-		fs_empty_row(4, gettext("No Mirrors Found"));
+		fs_empty_row(4, gettext('No mirrors found.'));
 	}
 ?>
 				</tbody>
@@ -405,7 +405,7 @@ else:
 <?php
 	endforeach;
 	if (count($unused_consumers) == 0) {
-		fs_empty_row(3, gettext("No unused consumers found"));
+		fs_empty_row(3, gettext('No unused consumers found.'));
 	}
 ?>
 				</tbody>

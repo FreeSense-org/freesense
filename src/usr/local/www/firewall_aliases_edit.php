@@ -135,7 +135,7 @@ if (empty($tab)) {
 	}
 }
 
-$pgtitle = array(gettext("Firewall"), gettext("Aliases"), gettext("Edit"));
+$pgtitle = array(gettext("Firewall"), gettext("Aliases"), fs_editing_record() ? gettext('Edit alias') : gettext('Add alias'));
 $pglinks = array("", "firewall_aliases.php?tab=" . $tab, "@self");
 
 if ($_POST['save']) {

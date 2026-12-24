@@ -72,7 +72,7 @@ if ($_POST['scan']) {
 	}
 }
 
-$pgtitle = array(gettext('Diagnostics'), htmlspecialchars(gettext('Backup & Restore')), gettext('Remote Backup'), gettext('Edit Target'));
+$pgtitle = array(gettext('Diagnostics'), htmlspecialchars(gettext('Backup & Restore')), gettext('Remote Backup'), isset($existing) ? gettext('Edit target') : gettext('Add target'));
 $pglinks = array('', 'diag_backup.php', 'diag_backup_remote.php', '@self');
 include("head.inc");
 

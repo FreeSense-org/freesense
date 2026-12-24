@@ -497,7 +497,7 @@ if ($_POST['save']) {
 	}
 } // end if ($_POST)
 
-$pgtitle = array(gettext("Interfaces"), gettext("PPPs"), gettext("Edit"));
+$pgtitle = array(gettext("Interfaces"), gettext("PPPs"), fs_editing_record() ? gettext('Edit PPP') : gettext('Add PPP'));
 $pglinks = array("", "interfaces_ppps.php", "@self");
 $shortcut_section = "interfaces";
 include("head.inc");

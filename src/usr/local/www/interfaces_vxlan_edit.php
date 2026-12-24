@@ -53,7 +53,7 @@ if ($_POST['save']) {
 	}
 }
 
-$pgtitle = array(gettext("Interfaces"), gettext("VXLANs"), gettext("Edit"));
+$pgtitle = array(gettext("Interfaces"), gettext("VXLANs"), fs_editing_record() ? gettext('Edit VXLAN') : gettext('Add VXLAN'));
 $pglinks = array("", "interfaces_vxlan.php", "@self");
 $shortcut_section = "interfaces";
 include("head.inc");

@@ -61,7 +61,7 @@ if (empty($cpzone) || empty(config_get_path("captiveportal/{$cpzone}"))) {
 
 $cpzoneid = config_get_path("captiveportal/{$cpzone}/zoneid");
 
-$pgtitle = array(gettext("Services"), gettext("Captive Portal"), htmlspecialchars($cpzone), gettext("Allowed IP Addresses"), gettext("Edit"));
+$pgtitle = array(gettext("Services"), gettext("Captive Portal"), htmlspecialchars($cpzone), gettext("Allowed IP Addresses"), fs_editing_record() ? gettext('Edit IP address') : gettext('Add IP address'));
 $pglinks = array("", "services_captiveportal_zones.php", "services_captiveportal.php?zone=" . $cpzone, "services_captiveportal_ip.php?zone=" . $cpzone, "@self");
 $shortcut_section = "captiveportal";
 $id = is_numericint($_REQUEST['id']) ? $_REQUEST['id'] : null;

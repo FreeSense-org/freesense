@@ -29,12 +29,12 @@
 ##|*MATCH=interfaces_qinq_edit.php*
 ##|-PRIV
 
-$pgtitle = array(gettext("Interfaces"), gettext("QinQs"), gettext("Edit"));
-$pglinks = array("", "interfaces_qinq.php", "@self");
-$shortcut_section = "interfaces";
-
 require_once("guiconfig.inc");
 require_once("interfaces_l2.inc");
+
+$pgtitle = array(gettext("Interfaces"), gettext("QinQs"), fs_editing_record() ? gettext('Edit QinQ') : gettext('Add QinQ'));
+$pglinks = array("", "interfaces_qinq.php", "@self");
+$shortcut_section = "interfaces";
 
 $portlist = interfaces_vlan_parent_list();
 

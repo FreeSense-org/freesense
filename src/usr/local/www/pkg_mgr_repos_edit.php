@@ -53,7 +53,7 @@ if ($_POST['save']) {
 	$pconfig = array('enable' => true, 'signature_type' => 'fingerprints');
 }
 
-$pgtitle = array(gettext('System'), gettext('Package Manager'), gettext('Repositories'), gettext('Edit Repository'));
+$pgtitle = array(gettext('System'), gettext('Package Manager'), gettext('Repositories'), isset($existing) ? gettext('Edit repository') : gettext('Add repository'));
 $pglinks = array('', 'pkg_mgr_installed.php', 'pkg_mgr_repos.php', '@self');
 include("head.inc");
 

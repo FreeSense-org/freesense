@@ -79,7 +79,7 @@ if ($_POST['save']) {
 $ipaliashelp = gettext('The mask must be the network\'s subnet mask. It does not specify a CIDR range.');
 $proxyarphelp = gettext('Enter a CIDR block of proxy ARP addresses.');
 
-$pgtitle = array(gettext("Firewall"), gettext("Virtual IPs"), gettext("Edit"));
+$pgtitle = array(gettext("Firewall"), gettext("Virtual IPs"), fs_editing_record() ? gettext('Edit virtual IP') : gettext('Add virtual IP'));
 $pglinks = array("", "firewall_virtual_ip.php", "@self");
 include("head.inc");
 

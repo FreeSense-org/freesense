@@ -33,11 +33,11 @@
 ##|*MATCH=services_igmpproxy_edit.php*
 ##|-PRIV
 
-$pgtitle = array(gettext("Services"), gettext("IGMP Proxy"), gettext("Edit"));
-$pglinks = array("", "services_igmpproxy.php", "@self");
-
 require_once("guiconfig.inc");
 require_once("services_igmpproxy.inc");
+
+$pgtitle = array(gettext("Services"), gettext("IGMP Proxy"), fs_editing_record() ? gettext('Edit IGMP entry') : gettext('Add IGMP entry'));
+$pglinks = array("", "services_igmpproxy.php", "@self");
 
 //igmpproxy_sort();
 

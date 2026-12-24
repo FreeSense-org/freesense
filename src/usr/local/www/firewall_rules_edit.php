@@ -161,7 +161,7 @@ if ($is_floating_rule) {
 	$pglinks = array("", "firewall_rules.php");
 }
 
-$pgtitle[] = gettext("Edit");
+$pgtitle[] = fs_editing_record() ? gettext('Edit rule') : gettext('Add rule');
 $pglinks[] = "@self";
 $shortcut_section = "firewall";
 

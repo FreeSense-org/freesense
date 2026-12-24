@@ -145,9 +145,7 @@ if (!empty($if) && isset($iflist[$if])) {
 	$pglinks[] = '/services_dhcpv6.php?if='.$if;
 
 	if (is_numeric($pool) || ($act === 'newpool')) {
-		$pgtitle[] = gettext('Address Pool');
-		$pglinks[] = '@self';
-		$pgtitle[] = gettext('Edit');
+		$pgtitle[] = $act !== 'newpool' ? gettext('Edit address pool') : gettext('Add address pool');
 		$pglinks[] = '@self';
 	}
 }

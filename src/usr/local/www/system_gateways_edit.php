@@ -111,7 +111,7 @@ if ($_POST['save']) {
 	}
 }
 
-$pgtitle = array(gettext("System"), gettext("Routing"), gettext("Gateways"), gettext("Edit"));
+$pgtitle = array(gettext("System"), gettext("Routing"), gettext("Gateways"), fs_editing_record() ? gettext('Edit gateway') : gettext('Add gateway'));
 $pglinks = array("", "system_gateways.php", "system_gateways.php", "@self");
 $shortcut_section = "gateways";
 

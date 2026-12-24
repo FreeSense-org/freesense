@@ -128,7 +128,7 @@ $pgtitle = array(gettext("System"), gettext("User Manager"), gettext("Groups"));
 $pglinks = array("", "system_usermanager.php", "system_groupmanager.php");
 
 if ($act == "new" || $act == "edit") {
-	$pgtitle[] = gettext('Edit');
+	$pgtitle[] = $act === 'edit' ? gettext('Edit group') : gettext('Add group');
 	$pglinks[] = "@self";
 }
 

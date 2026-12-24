@@ -108,7 +108,7 @@ $pgtitle = array(gettext('System'), gettext('Certificates'), gettext('Authoritie
 $pglinks = array("", "system_camanager.php", "system_camanager.php");
 
 if ($act == "new" || $act == "edit" || $act == gettext("Save") || !empty($input_errors)) {
-	$pgtitle[] = gettext('Edit');
+	$pgtitle[] = $act !== 'new' ? gettext('Edit CA') : gettext('Add CA');
 	$pglinks[] = "@self";
 }
 if (!($act == "new" || $act == "edit" || $act == gettext("Save") || !empty($input_errors))) {

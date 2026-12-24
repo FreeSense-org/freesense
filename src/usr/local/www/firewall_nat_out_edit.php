@@ -66,7 +66,7 @@ if ($_POST['save']) {
 	}
 }
 
-$pgtitle = array(gettext("Firewall"), gettext("NAT"), gettext("Outbound"), gettext("Edit"));
+$pgtitle = array(gettext("Firewall"), gettext("NAT"), gettext("Outbound"), fs_editing_record() ? gettext('Edit mapping') : gettext('Add mapping'));
 $pglinks = array("", "firewall_nat.php", "firewall_nat_out.php", "@self");
 include("head.inc");
 

@@ -103,7 +103,7 @@ if ($_POST) {
 	}
 }
 
-$pgtitle = array(gettext("Services"), gettext("Dynamic DNS"), gettext("Check IP Services"), gettext("Edit"));
+$pgtitle = array(gettext("Services"), gettext("Dynamic DNS"), gettext("Check IP Services"), fs_editing_record() ? gettext('Edit service') : gettext('Add service'));
 $pglinks = array("", "services_dyndns.php", "services_checkip.php", "@self");
 include("head.inc");
 

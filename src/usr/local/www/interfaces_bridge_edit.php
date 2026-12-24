@@ -115,7 +115,7 @@ if ($_POST['save']) {
 	$pconfig = interfaces_bridge_form_values($_POST);
 }
 
-$pgtitle = array(gettext("Interfaces"), gettext("Bridges"), gettext("Edit"));
+$pgtitle = array(gettext("Interfaces"), gettext("Bridges"), fs_editing_record() ? gettext('Edit bridge') : gettext('Add bridge'));
 $pglinks = array("", "interfaces_bridge.php", "@self");
 $shortcut_section = "interfaces";
 include("head.inc");

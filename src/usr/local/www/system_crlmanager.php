@@ -139,7 +139,7 @@ $pgtitle = array(gettext('System'), gettext('Certificates'), gettext('Revocation
 $pglinks = array("", "system_camanager.php", "system_crlmanager.php");
 
 if ($act == "new" || $act == gettext("Save") || $input_errors || $act == "edit") {
-	$pgtitle[] = gettext('Edit');
+	$pgtitle[] = $act !== 'new' ? gettext('Edit revocation list') : gettext('Add revocation list');
 	$pglinks[] = "@self";
 }
 include("head.inc");

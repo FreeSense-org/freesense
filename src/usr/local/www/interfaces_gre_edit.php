@@ -64,7 +64,7 @@ if ($_POST['save']) {
 	}
 }
 
-$pgtitle = array(gettext("Interfaces"), gettext("GREs"), gettext("Edit"));
+$pgtitle = array(gettext("Interfaces"), gettext("GREs"), fs_editing_record() ? gettext('Edit GRE') : gettext('Add GRE'));
 $pglinks = array("", "interfaces_gre.php", "@self");
 $shortcut_section = "interfaces";
 include("head.inc");

@@ -160,7 +160,7 @@ function build_parent_list() {
 	}
 }
 
-$pgtitle = array(gettext("Interfaces"), gettext("Wireless"), gettext("Edit"));
+$pgtitle = array(gettext("Interfaces"), gettext("Wireless"), fs_editing_record() ? gettext('Edit wireless interface') : gettext('Add wireless interface'));
 $pglinks = array("", "interfaces_wireless.php", "@self");
 include("head.inc");
 

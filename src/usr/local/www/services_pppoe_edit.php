@@ -337,7 +337,7 @@ function build_interface_list() {
 	return($list);
 }
 
-$pgtitle = array(gettext("Services"), gettext("PPPoE Server"), gettext("Edit"));
+$pgtitle = array(gettext("Services"), gettext("PPPoE Server"), fs_editing_record() ? gettext('Edit PPPoE server') : gettext('Add PPPoE server'));
 $pglinks = array("", "services_pppoe.php", "@self");
 $shortcut_section = "pppoes";
 include("head.inc");

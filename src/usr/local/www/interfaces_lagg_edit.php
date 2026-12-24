@@ -146,7 +146,7 @@ function build_member_list() {
 	return($memberlist);
 }
 
-$pgtitle = array(gettext("Interfaces"), gettext("LAGGs"), gettext("Edit"));
+$pgtitle = array(gettext("Interfaces"), gettext("LAGGs"), fs_editing_record() ? gettext('Edit LAGG') : gettext('Add LAGG'));
 $pglinks = array("", "interfaces_lagg.php", "@self");
 $shortcut_section = "interfaces";
 include("head.inc");

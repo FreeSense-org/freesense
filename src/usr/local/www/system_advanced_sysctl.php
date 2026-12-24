@@ -88,7 +88,7 @@ $pgtitle = array(gettext("System"), gettext("Advanced"), gettext("System Tunable
 $pglinks = array("", "system_advanced_admin.php", "system_advanced_sysctl.php");
 
 if ($act == "edit") {
-	$pgtitle[] = gettext('Edit');
+	$pgtitle[] = fs_editing_record() ? gettext('Edit tunable') : gettext('Add tunable');
 	$pglinks[] = "@self";
 }
 

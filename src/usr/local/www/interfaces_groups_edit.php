@@ -34,7 +34,7 @@ require_once("guiconfig.inc");
 require_once("functions.inc");
 require_once("interfaces_l2.inc");
 
-$pgtitle = array(gettext("Interfaces"), gettext("Interface Groups"), gettext("Edit"));
+$pgtitle = array(gettext("Interfaces"), gettext("Interface Groups"), fs_editing_record() ? gettext('Edit group') : gettext('Add group'));
 $pglinks = array("", "interfaces_groups.php", "@self");
 $shortcut_section = "interfaces";
 

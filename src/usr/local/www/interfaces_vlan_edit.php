@@ -86,7 +86,7 @@ function build_interfaces_list() {
 	return($list);
 }
 
-$pgtitle = array(gettext("Interfaces"), gettext("VLANs"), gettext("Edit"));
+$pgtitle = array(gettext("Interfaces"), gettext("VLANs"), fs_editing_record() ? gettext('Edit VLAN') : gettext('Add VLAN'));
 $pglinks = array("", "interfaces_vlan.php", "@self");
 $shortcut_section = "interfaces";
 include("head.inc");
