@@ -118,7 +118,7 @@ function fleet_accounts_desired(array $body): array {
 /* pure: the config.xml form of a Fleet user (without uid). */
 function fleet_accounts_user_entry(array $u): array {
 	$e = array('name' => $u['name'], 'descr' => $u['fullname'], 'scope' => 'user', 'bcrypt-hash' => $u['bcrypt_hash'],
-	    'expires' => ($u['expires'] === '') ? '' : date('m/d/Y', strtotime($u['expires'] . ' 00:00:00 UTC')),
+	    'expires' => (string)preg_replace('/^(\d{4})-(\d{2})-(\d{2})$/D', '$2/$3/$1', $u['expires']),
 	    'authorizedkeys' => empty($u['ssh_keys']) ? '' : base64_encode(implode("\n", $u['ssh_keys'])), 'ipsecpsk' => '', 'fleet' => '1');
 	if ($u['disabled']) {
 		$e['disabled'] = '';
@@ -196,6 +196,31 @@ function fleet_accounts_plan(array $desired, array $users, array $groups, array 
 	return $out;
 }
 
+/*
+ * pure: the uids whose group privileges may differ after a sync: the old and
+ * new members of every group that came, went or changed.
+ */
+function fleet_accounts_affected_uids(array $old_groups, array $new_groups): array {
+	$index = function (array $groups): array {
+		$out = array();
+		foreach ($groups as $g) {
+			if (is_array($g)) {
+				$out[(string)($g['gid'] ?? '')] = array('priv' => array_values((array)($g['priv'] ?? array())), 'member' => array_map('strval', array_values((array)($g['member'] ?? array()))));
+			}
+		}
+		return $out;
+	};
+	$old = $index($old_groups);
+	$new = $index($new_groups);
+	$uids = array();
+	foreach (array_keys($old + $new) as $gid) {
+		if (($old[$gid] ?? null) !== ($new[$gid] ?? null)) {
+			$uids = array_merge($uids, $old[$gid]['member'] ?? array(), $new[$gid]['member'] ?? array());
+		}
+	}
+	return array_values(array_unique($uids));
+}
+
 /* The privileges this version knows: name => description. */
 function fleet_accounts_catalog(): array {
 	require_once('priv.inc');
@@ -222,6 +247,7 @@ function fleet_accounts_apply(array $body, bool $dry_run): array {
 		return $plan;
 	}
 	require_once('auth.inc');
+	$groups_before = $groups;
 	$changed_users = array();
 	$removed_users = array();
 	$removed_groups = array();
@@ -243,6 +269,11 @@ function fleet_accounts_apply(array $body, bool $dry_run): array {
 			$changed_users[] = $entry['name'];
 		} elseif ($action === 'update') {
 			$entry = fleet_accounts_user_entry($desired['users'][$key]);
+			if ((($users[$idx]['bcrypt-hash'] ?? '') !== $entry['bcrypt-hash']) || (($users[$idx]['expires'] ?? '') !== $entry['expires']) ||
+			    (isset($users[$idx]['disabled']) !== isset($entry['disabled']))) {
+				/* Like the User Manager: a new password (or end date) ends the sessions made with the old one. */
+				$entry['session_generation'] = bin2hex(random_bytes(16));
+			}
 			unset($users[$idx]['disabled']);
 			$users[$idx] = array_merge($users[$idx], $entry);
 			$changed_users[] = $name;
@@ -314,6 +345,12 @@ function fleet_accounts_apply(array $body, bool $dry_run): array {
 			$plan['groups'][$g['name']] = 'update';
 		}
 	}
+	$gone = array_map(function ($u) { return (string)$u['uid']; }, $removed_users);
+	foreach ($groups as $i => $g) {
+		if (!empty($gone) && is_array($g['member'] ?? null) && !empty(array_intersect($g['member'], $gone))) {
+			$groups[$i]['member'] = array_values(array_diff($g['member'], $gone));
+		}
+	}
 	$groups = array_values($groups);
 	$touched = array_filter($plan['users'], function ($a) { return $a !== 'same'; }) + array_filter($plan['groups'], function ($a) { return $a !== 'same'; });
 	if (empty($touched)) {
@@ -321,24 +358,33 @@ function fleet_accounts_apply(array $body, bool $dry_run): array {
 	}
 	config_set_path('system/user', $users);
 	config_set_path('system/group', $groups);
+	/* REST API keys of a user that is gone would work again for a new one with that name. */
+	foreach ($removed_users as $u) {
+		local_user_revoke_api_keys((string)$u['name']);
+	}
 	$was = fleet_lock_bypass();
 	fleet_lock_bypass(true);
 	write_config('Fleet: users and groups synced');
 	fleet_lock_bypass($was);
+	/* getUserEntry() and getGroupEntry() read indexes built when auth.inc loaded. */
+	$GLOBALS['userindex'] = index_users();
+	index_groups();
 	foreach ($removed_users as $u) {
 		local_user_del($u);
 	}
 	foreach ($removed_groups as $g) {
 		local_group_del($g);
 	}
+	/* Users before groups: a group can only get members that exist. A member's shell and lock follow from its groups, so those are set again too. */
+	$affected = fleet_accounts_affected_uids($groups_before, $groups);
+	foreach ($users as $u) {
+		if (in_array($u['name'], $changed_users, true) || in_array((string)$u['uid'], $affected, true)) {
+			local_user_set($u);
+		}
+	}
 	foreach ($groups as $g) {
 		if (!empty($g['fleet'])) {
 			local_group_set($g);
-		}
-	}
-	foreach ($users as $u) {
-		if (in_array($u['name'], $changed_users, true)) {
-			local_user_set($u);
 		}
 	}
 	logger(LOG_NOTICE, sprintf('Fleet: users and groups synced (%d changes).', count($touched)));

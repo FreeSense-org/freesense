@@ -58,4 +58,29 @@ $same = fleet_accounts_plan(fleet_accounts_desired(array('format' => 'fleet-user
     array(array('uid' => '2002') + fleet_accounts_user_entry(fleet_accounts_desired(array('format' => 'fleet-users-v1', 'users' => array(array('name' => 'carl', 'bcrypt_hash' => $hash))))['users']['carl'])), array(), array());
 check($same['users'] === array('carl' => 'same'), 'an unchanged user is left alone');
 
+foreach (array('America/New_York', 'Pacific/Auckland', 'UTC') as $tz) {
+	date_default_timezone_set($tz);
+	check(fleet_accounts_user_entry($d['users']['anna'])['expires'] === '01/31/2027', "the end date is the same day in {$tz}");
+}
+$g1 = array(array('gid' => '1', 'priv' => array('user-shell-access'), 'member' => array('2001', '2002')), array('gid' => '2', 'member' => array('2003')), array('gid' => '3', 'member' => array('2004')));
+$g2 = array(array('gid' => '1', 'priv' => array('user-shell-access'), 'member' => array('2002')), array('gid' => '2', 'member' => array('2003')), array('gid' => '4', 'member' => array('2005')));
+check(fleet_accounts_affected_uids($g1, $g2) === array('2001', '2002', '2004', '2005') && fleet_accounts_affected_uids($g1, $g1) === array(),
+    'members of a group that changed, went or came get their system account set again');
+$g3 = $g1;
+$g3[0]['priv'] = array();
+check(fleet_accounts_affected_uids($g1, $g3) === array('2001', '2002'), 'also when only its privileges changed');
+/* The input gate lets the whole body through, also with two SSH keys and many users. */
+require_once('input_gate.inc');
+if (!function_exists('config_get_path')) {
+	function config_get_path($p, $d = null) { return ($p === 'system/webgui/input_gate') ? 'enforce' : $d; }
+	function logger(...$a) {}
+	define('LOG_PREFIX_WEBGUI', 'webgui');
+}
+$big = array('format' => 'fleet-users-v1', 'groups' => array(array('name' => 'g', 'privs' => array('page-all'))), 'users' => array());
+for ($i = 0; $i < 500; $i++) {
+	$big['users'][] = array('name' => "u{$i}", 'fullname' => 'U', 'bcrypt_hash' => 'x', 'ssh_keys' => "ssh-ed25519 A\nssh-ed25519 B", 'expires' => '', 'disabled' => false, 'groups' => array('a', 'b', 'c'));
+}
+check(input_gate_run_rest('/v1/management/accounts', array(), $big) === array(), 'an accounts sync passes the input gate');
+check(input_gate_run_rest('/v1/other', array(), $big) !== array() && input_gate_run_rest('/v1/management/accounts', array(), array('format' => "a\nb")) !== array() &&
+    input_gate_run_rest('/v1/management/accounts', array(), array('users' => array(array('name' => "a\x01")))) !== array(), 'other routes and control characters are still refused');
 echo "FleetAccountsSmokeTest: OK\n";
