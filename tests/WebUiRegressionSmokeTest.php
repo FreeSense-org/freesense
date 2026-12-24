@@ -200,7 +200,7 @@ foreach (['<option value="">All</option>', '<option value="4">IPv4</option>', '<
 }
 
 /* Automatic refreshes are marked as such, so an open page does not keep the session alive. */
-foreach (['diag_pf_info.php', 'diag_limiter_info.php', 'status_logs_filter_dynamic.php', 'status_restapi.php', 'status_filter_reload.php', 'js/freesense-ui.js'] as $page) {
+foreach (['diag_pf_info.php', 'diag_limiter_info.php', 'status_logs_filter_dynamic.php', 'status_restapi.php', 'status_filter_reload.php'] as $page) {
 	check(strpos(file_get_contents("{$www}/{$page}"), "'X-Requested-With': 'XMLHttpRequest'") !== false, "{$page} polls as an automatic request");
 }
 

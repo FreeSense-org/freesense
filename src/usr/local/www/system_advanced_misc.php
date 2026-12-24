@@ -537,7 +537,7 @@ if (!empty($reboot_msg)) {
 events.push(function() {
 	// Has the Use ramdisk checkbox changed state?
 	if (<?= (int) !empty($reboot_confirm_prompt) ?> && confirm("<?=$reboot_confirm_prompt?>")) {
-		postSubmit({rebootmode : 'Reboot', Submit: 'Yes'}, 'diag_reboot.php')
+		postSubmit({rebootmode : 'reboot', Submit: 'Yes'}, 'diag_reboot.php')
 	}
 
 	// source track timeout field is disabled if sticky connections not enabled
