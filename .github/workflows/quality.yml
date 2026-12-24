@@ -112,6 +112,7 @@ jobs:
               WebUiPrefsSmokeTest \
               WebUiStepperSmokeTest \
               WebUiFormSmokeTest \
+              WebUiRegressionSmokeTest \
               RestApiSchemaSmokeTest \
               RestApiInterfacesConfigSmokeTest \
               RestApiUpdateCenterSmokeTest \

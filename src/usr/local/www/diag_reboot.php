@@ -46,7 +46,24 @@ $guiretry = 20;		// Seconds to try again if $guitimeout was not long enough
 $pgtitle = array(gettext("Diagnostics"), gettext("Reboot"));
 $platform = system_identify_specific_platform();
 
+$rebootmodes = diag_reboot_modes();
+$modeslist = $rebootmodes['modes'];
+
+/* Only an offered method starts a reboot; anything else shows the form again, never the "Rebooting" page. */
+$rebooting = false;
+$input_errors = [];
+if (isset($_POST['rebootmode'])) {
+	$rebooting = is_string($_POST['rebootmode']) && array_key_exists($_POST['rebootmode'], $modeslist);
+	if (!$rebooting) {
+		$input_errors[] = gettext('Select a reboot method. The system was not rebooted.');
+	}
+}
+
 include("head.inc");
+
+if ($input_errors) {
+	print_input_errors($input_errors);
+}
 ?>
 
 <style>
@@ -64,14 +81,12 @@ include("head.inc");
 </style>
 
 <?php
-if (isset($_POST['rebootmode'])):
+if ($rebooting):
 	if (g_get('debug')) {
 		print_info_box(gettext("Not actually rebooting (DEBUG is set true)."), 'success');
 	} else {
 		print('<div><pre class="fs-console">');
-		if (!diag_reboot_run($_POST['rebootmode'])) {
-			header('Location: /diag_reboot.php');
-		}
+		diag_reboot_run($_POST['rebootmode']);
 		print('</pre></div>');
 	}
 ?>
@@ -119,8 +134,6 @@ events.push(function() {
 <?php
 else:
 
-$rebootmodes = diag_reboot_modes();
-$modeslist = $rebootmodes['modes'];
 $mode_help = [
 	'reboot' => gettext('Restarts the system right away.'),
 	'fsckreboot' => gettext('Restarts and checks the filesystem during boot. Boot takes longer.'),
