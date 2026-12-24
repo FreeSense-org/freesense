@@ -559,6 +559,7 @@ events.push(function() { setTimeout(function() {
 	var body = document.getElementById('ipsec-body');
 	var open = {};		// child SA lists the user expanded, kept across refreshes
 	var busy = false;
+	var ended = false;	// the session timed out: stop asking
 
 	/* child SA rows follow their tunnel: shown only while expanded and the tunnel row is visible */
 	function syncChildren() {
@@ -623,14 +624,17 @@ events.push(function() { setTimeout(function() {
 		busy = true;
 		$.ajax({url: '/status_ipsec.php', type: 'post', data: {ajax: 'ajax'}})
 		.done(function (response) {
-			if (!$('.modal:visible').length) {
+			ended = fsSessionEnded(response);
+			if (!ended && !$('.modal:visible').length) {
 				$(body).html(response);
 				refreshed();
 			}
 		})
 		.always(function () {
 			busy = false;
-			setTimeout(update, 5000);
+			if (!ended) {
+				setTimeout(update, 5000);
+			}
 		});
 	}
 

@@ -189,4 +189,24 @@ foreach (['step7_submitphpaction' => 6, 'step9_submitphpaction' => 8] as $fn => 
 	check(($submit($fn, $at, ['descr' => 'VPN'] + $ca) === $at + 1) && empty($input_errors), "{$fn}: a good name goes on");
 }
 
+/* List filters keep their values, also numbers (IPv4 is 4, not 0). */
+require_once("{$www}/includes/fs_ui.inc");
+ob_start();
+fs_table_toolbar(['search' => false, 'filters' => ['family' => ['All', '4' => 'IPv4', '6' => 'IPv6'], 'roll' => ['' => 'All rolls'] + [0 => 'Roll 0', 5 => 'Roll 5']]]);
+$toolbar = ob_get_clean();
+foreach (['<option value="">All</option>', '<option value="4">IPv4</option>', '<option value="6">IPv6</option>',
+    '<option value="">All rolls</option>', '<option value="0">Roll 0</option>', '<option value="5">Roll 5</option>'] as $option) {
+	check(strpos($toolbar, $option) !== false, "the toolbar has {$option}");
+}
+
+/* Automatic refreshes are marked as such, so an open page does not keep the session alive. */
+foreach (['diag_pf_info.php', 'diag_limiter_info.php', 'status_logs_filter_dynamic.php', 'status_restapi.php', 'status_filter_reload.php', 'js/freesense-ui.js'] as $page) {
+	check(strpos(file_get_contents("{$www}/{$page}"), "'X-Requested-With': 'XMLHttpRequest'") !== false, "{$page} polls as an automatic request");
+}
+
+/* Pages are UTF-8. */
+foreach (array_merge(glob("{$www}/*.php"), glob("{$www}/*.inc"), glob("{$www}/js/*.js"), glob("{$www}/widgets/*")) as $file) {
+	check(mb_check_encoding(file_get_contents($file), 'UTF-8'), basename($file) . ' is valid UTF-8');
+}
+
 echo "WebUiRegressionSmokeTest: OK\n";

@@ -2284,7 +2284,7 @@
 		function poll() {
 			var since = store(key);
 			var q = url + (url.indexOf('?') >= 0 ? '&' : '?') + 'since=' + encodeURIComponent(since || '');
-			fetch(q, { credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'application/json' } })
+			fetch(q, { credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
 				.then(function (r) { return r.ok ? r.json() : null; })
 				.then(function (d) {
 					if (d) {

@@ -864,7 +864,13 @@ events.push(function() {
 				maxRead: <?=(int)$max_view_size?>,
 				file: <?=json_encode((string)$plog_file_current)?>
 			},
+			error: function() {
+				setTimeout(function() { refreshOutput(bytes); }, 5000);
+			},
 			success: function(result) {
+				if (fsSessionEnded(result)) {
+					return;
+				}
 				var response = JSON.parse(result);
 				if (!isLive && !(response.bytesRead > 0)) {
 					// the decoded output of a stopped capture may still be written in the background

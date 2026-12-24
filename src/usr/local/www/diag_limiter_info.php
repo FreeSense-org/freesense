@@ -109,10 +109,14 @@ events.push(function() {
 		if (!document.getElementById('refresh').checked || document.hidden) {
 			return;
 		}
-		fetch(window.location.href, {credentials: 'same-origin'}).then(function (r) {
+		fetch(window.location.href, {credentials: 'same-origin', headers: {'X-Requested-With': 'XMLHttpRequest'}}).then(function (r) {
 			return r.ok ? r.text() : null;
 		}).then(function (text) {
 			if (!text) {
+				return;
+			}
+			if (fsSessionEnded(text)) {
+				clearInterval(timer);
 				return;
 			}
 			var doc = new DOMParser().parseFromString(text, 'text/html');
@@ -133,7 +137,7 @@ events.push(function() {
 		}).catch(function () {});
 	}
 
-	setInterval(refresh, 2500);
+	var timer = setInterval(refresh, 2500);
 });
 //]]>
 </script>

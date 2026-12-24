@@ -125,6 +125,7 @@ fs_tile(gettext('Threads'), '…');
 //<![CDATA[
 events.push(function() {
 	var busy = false;
+	var timer = null;
 	var text = {
 		updated: <?=json_encode(gettext('Updated %s'))?>,
 		paused: <?=json_encode(gettext('Paused'))?>,
@@ -251,6 +252,10 @@ events.push(function() {
 			data: {getactivity: 'yes'},
 			dataType: 'text'
 		}).done(function (response) {
+			if (fsSessionEnded(response)) {
+				clearInterval(timer);
+				return;
+			}
 			$('#xhrOutput').text(response);
 			render(response);
 			$('#activity-updated').text(text.updated.replace('%s', new Date().toLocaleTimeString()));
@@ -270,7 +275,7 @@ events.push(function() {
 	});
 
 	getcpuactivity();
-	setInterval(getcpuactivity, 2500);
+	timer = setInterval(getcpuactivity, 2500);
 });
 //]]>
 </script>

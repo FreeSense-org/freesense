@@ -515,9 +515,14 @@ events.push(function() {
 		p.set('json', 'log');
 		p.set('offset', append ? loaded : 0);
 		download.href = 'status_restapi.php?download=log&' + query().toString();
-		fetch('status_restapi.php?' + p.toString(), {credentials: 'same-origin', cache: 'no-store'})
-		.then(function(r) { if (!r.ok) { throw new Error(r.status); } return r.json(); })
-		.then(function(data) {
+		fetch('status_restapi.php?' + p.toString(), {credentials: 'same-origin', cache: 'no-store', headers: {'X-Requested-With': 'XMLHttpRequest'}})
+		.then(function(r) { if (!r.ok) { throw new Error(r.status); } return r.text(); })
+		.then(function(text) {
+			if (fsSessionEnded(text)) {
+				clearInterval(live);
+				return;
+			}
+			var data = JSON.parse(text);
 			if (!append) {
 				rows.textContent = '';
 				loaded = 0;
