@@ -1672,7 +1672,9 @@ function ipsec_p2_save(array &$pconfig, $p2index) {
 		$input_errors[] = gettext("Automatically ping host must be an IP address.");
 	}
 
-	if (($pconfig['mode'] == "vti") && $pconfig['disabled']) {
+	if (($pconfig['mode'] == "vti") && $pconfig['disabled'] && ($p2index !== null) &&
+	    (config_get_path('ipsec/phase2/' . $p2index . '/mode') == 'vti') &&
+	    is_interface_ipsec_vti_assigned(config_get_path('ipsec/phase2/' . $p2index))) {
 		$input_errors[] = gettext("Cannot disable a VTI Phase 2 while the interface is assigned. Remove the interface assignment before disabling this P2.");
 	}
 

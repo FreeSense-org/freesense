@@ -553,11 +553,11 @@ events.push(function() {
 			hideClass('opt_localid', false);
 			hideClass('opt_natid', true);
 			hideClass('opt_remoteid', false);
-			address_is_blank = !/\S/.test($('#localid_type').val());
+			address_is_blank = !/\S/.test($('#localid_address').val());
 			if (address_is_blank) {
 				$('#localid_type').val('address');
 				disableInput('localid_type', false);
-				typesel_change_remote(0);
+				typesel_change_local(0);
 			}
 			address_is_blank = !/\S/.test($('#remoteid_address').val());
 			if (address_is_blank) {
@@ -736,7 +736,7 @@ events.push(function() {
 	function change_protocol() {
 		var hide = ($('#proto').val() != 'esp');
 		hideClass('encalg', hide);
-		$("input[name='halgos[]']").prop("disabled", !hide);
+		change_aead();
 	}
 
 	function change_aead() {
@@ -787,7 +787,6 @@ events.push(function() {
 
 	change_mode();
 	change_protocol();
-	change_aead();
 	typesel_change_local(<?=htmlspecialchars($pconfig['localid_netbits'])?>);
 	typesel_change_natlocal(<?=htmlspecialchars($pconfig['natlocalid_netbits'])?>);
 <?php
