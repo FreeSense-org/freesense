@@ -626,10 +626,14 @@
 		 * between the time it is saved here and applied at the end of the wizard.
 		 * See upstream issue 8524
 		 */
-		$althosts_before = config_get_path('system/webgui/althostnames');
-		$althosts = explode(' ', config_get_path('system/webgui/althostnames'));
-		$althosts[] = get_interface_ip('lan');
-		config_set_path('system/webgui/althostnames', implode(' ', $althosts));
+		$althosts = array_filter(explode(' ', config_get_path('system/webgui/althostnames', '')), 'strlen');
+		$old_lan_ip = (string)get_interface_ip('lan');
+		if (($old_lan_ip !== '') && !in_array($old_lan_ip, $althosts, true)) {
+			$althosts[] = $old_lan_ip;
+			config_set_path('system/webgui/althostnames', implode(' ', $althosts));
+			/* The last step is another request: it removes this address again and keeps the user's own names. */
+			config_set_path('wizardtemp/althostname', $old_lan_ip);
+		}
 		]]>
 	</stepsubmitbeforesave>
 	<stepsubmitphpaction>
@@ -726,19 +730,19 @@
 	<![CDATA[
 	global $input_errors, $stepid, $savemsg;
 	$input_errors = [];
-	if (!empty($_POST['newadminpassword']) &&
-	    ($_POST['newadminpassword'] == $_POST['confirmadminpassword'])) {
+	if (!empty($_POST['newadminpassword'])) {
+		if ($_POST['newadminpassword'] != $_POST['confirmadminpassword']) {
+			$input_errors[] = gettext("New and Confirm Passwords do not match!");
+		}
+		$input_errors = array_merge($input_errors, validate_password('admin', $_POST['newadminpassword']));
+	}
+	/* Only a password without errors is set. */
+	if (!empty($_POST['newadminpassword']) && empty($input_errors)) {
 		$user_item_config = getUserEntryByUID(0);
 		$admin_user = &$user_item_config['item'];
 		local_user_set_password($user_item_config, $_POST['newadminpassword']);
 		local_user_set($admin_user);
 		write_config(gettext("Setup wizard changed admin account password."));
-	} elseif (!empty($_POST['newadminpassword']) &&
-		  ($_POST['newadminpassword'] != $_POST['confirmadminpassword'])) {
-		$input_errors[] = gettext("New and Confirm Passwords do not match!");
-	}
-	if (!empty($_POST['newadminpassword'])) {
-		$input_errors = array_merge($input_errors, validate_password('admin', $_POST['newadminpassword']));
 	}
 
 	if (count($input_errors) > 0) {
@@ -800,9 +804,17 @@
 				config_set_path('interfaces/wan/gateway', "WANGW");
 			}
 		}
+		/* Remove the old LAN address the LAN step added. See upstream issue 8524 */
+		$old_lan_ip = config_get_path('wizardtemp/althostname', '');
+		if ($old_lan_ip !== '') {
+			$althosts = array_diff(array_filter(explode(' ', config_get_path('system/webgui/althostnames', '')), 'strlen'), [$old_lan_ip]);
+			if ($althosts) {
+				config_set_path('system/webgui/althostnames', implode(' ', $althosts));
+			} else {
+				config_del_path('system/webgui/althostnames');
+			}
+		}
 		config_del_path('wizardtemp');
-		/* See upstream issue 8524 */
-		config_set_path('system/webgui/althostnames', $althosts_before);
 		write_config(gettext("Configuration saved on completion of the FreeSense setup wizard."));
 		reload_all();
 		mwexec_bg("/etc/rc.update_bogons.sh now");

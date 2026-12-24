@@ -425,7 +425,7 @@ if ($input_errors) {
 	print_input_errors($input_errors);
 }
 if ($savemsg) {
-	print_info_box($savemsg, 'success');
+	print_info_box($savemsg, 'danger');
 }
 if ($_REQUEST['message'] != "") {
 	print_info_box(htmlspecialchars($_REQUEST['message']));

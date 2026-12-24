@@ -78,4 +78,115 @@ check($shown('new-secret', ['bad host']) === '', 'a password typed before an inp
 check($shown(DMYPWD, ['bad host']) === DMYPWD, 'an unchanged password stays unchanged after an input error');
 check($shown('new-secret', []) === DMYPWD, 'a saved password shows as the placeholder');
 
+/* The wizards, step by step: the step code runs as wizard.php runs it, on a small config. */
+$config = [];
+function config_get_path($path, $default = null) {
+	$el = $GLOBALS['config'];
+	foreach (explode('/', $path) as $key) {
+		if (!is_array($el) || !array_key_exists($key, $el)) {
+			return $default;
+		}
+		$el = $el[$key];
+	}
+	return (($default !== null) && ($el === '')) ? $default : $el;
+}
+function config_set_path($path, $value) {
+	$el = &$GLOBALS['config'];
+	foreach (explode('/', $path) as $key) {
+		$el = &$el[$key];
+	}
+	$el = $value;
+}
+function config_del_path($path) {
+	$keys = explode('/', $path);
+	$last = array_pop($keys);
+	$el = &$GLOBALS['config'];
+	foreach ($keys as $key) {
+		if (!isset($el[$key])) {
+			return;
+		}
+		$el = &$el[$key];
+	}
+	unset($el[$last]);
+}
+function write_config($message) { $GLOBALS['written'][] = $message; }
+function get_interface_ip($interface) { return '192.168.1.1'; }
+function reload_all() {}
+function mwexec_bg($command) {}
+function validate_password($username, $password) { return ($username === $password) ? ['same as the user name'] : []; }
+function getUserEntryByUID($uid) { return ['idx' => 0, 'item' => ['name' => 'admin']]; }
+function local_user_set_password(&$user, $password) { $GLOBALS['password_set'] = $password; }
+function local_user_set($user) {}
+function is_port($port) { return ctype_digit((string)$port) && ($port >= 1) && ($port <= 65535); }
+function is_fqdn($name) { return strpos($name, '.') !== false; }
+function is_ipaddr($ip) { return filter_var($ip, FILTER_VALIDATE_IP) !== false; }
+function auth_get_authserver($name) { return null; }
+function cert_get_subject_hash($crt) { return ['CN' => $crt]; }
+
+$setup = simplexml_load_file("{$www}/wizards/setup_wizard.xml", 'SimpleXMLElement', LIBXML_NOCDATA);
+check($setup !== false, 'setup_wizard.xml is well-formed');
+$step = [];
+foreach ($setup->step as $s) {
+	$step[(int)$s->id] = $s;
+}
+$g = ['cf_conf_path' => sys_get_temp_dir()];
+/* Every submit is a request of its own: only the configuration survives (a function call has no older variables). */
+$request = function (string $code): void {
+	global $g;
+	eval($code);
+};
+
+/* The LAN step adds the old address to the alternate hostnames; the last step takes only that one away. */
+$finish = str_replace('touch(', 'strlen(', (string)$step[9]->stepafterformdisplay);
+foreach (['fw.example.net alt' => 'fw.example.net alt', '' => null, '192.168.1.1 fw' => '192.168.1.1 fw'] as $before => $after) {
+	$config = ['system' => ['webgui' => ['althostnames' => $before]], 'interfaces' => [], 'wizardtemp' => ['system' => ['hostname' => 'h', 'domain' => 'd']]];
+	$request((string)$step[6]->stepsubmitbeforesave);
+	$request((string)$step[6]->stepsubmitbeforesave);	/* again after an input error */
+	check(in_array('192.168.1.1', explode(' ', config_get_path('system/webgui/althostnames')), true), 'the old LAN address is allowed until the wizard ends');
+	$request($finish);
+	check((config_get_path('system/webgui/althostnames') === $after) && (config_get_path('wizardtemp') === null),
+	    "the wizard keeps the alternate hostnames '{$before}'");
+}
+$config = ['system' => ['webgui' => ['althostnames' => 'keep.me']], 'wizardtemp' => ['system' => ['hostname' => 'h', 'domain' => 'd']]];
+$request($finish);
+check(config_get_path('system/webgui/althostnames') === 'keep.me', 'the alternate hostnames stay when the LAN step was skipped');
+
+/* The admin password is only set when it is accepted. */
+foreach ([['admin', 'admin', null, 1], ['good', 'other', null, 1], ['good', 'good', 'good', 0], ['', '', null, 0]] as list($new, $confirm, $set, $errors)) {
+	$_POST = ['newadminpassword' => $new, 'confirmadminpassword' => $confirm];
+	$password_set = null;
+	$stepid = 6;
+	$request((string)$step[7]->stepsubmitphpaction);
+	check(($password_set === $set) && (count($input_errors) === $errors) && ($stepid === (6 - $errors)), "wizard password '{$new}' / '{$confirm}'");
+}
+
+/* OpenVPN: an input error stays on its step (wizard.php adds one), a good answer goes on. */
+$ovpn = file_get_contents("{$www}/wizards/openvpn_wizard.inc");
+foreach (['step3_submitphpaction', 'step5_submitphpaction', 'step7_submitphpaction', 'step9_submitphpaction'] as $fn) {
+	eval(fn_source($ovpn, $fn));
+}
+$submit = function (string $fn, int $at, array $post): int {
+	global $stepid, $savemsg, $input_errors;
+	$GLOBALS['config'] = [];
+	$_POST = $post;
+	$stepid = $at;
+	$savemsg = null;
+	$input_errors = null;
+	$fn();
+	return $stepid + 1;
+};
+$ldap = ['name' => 'l', 'ip' => 'ldap.example.net', 'transport' => 'Standard TCP', 'scope' => 'one', 'basedn' => 'dc=x', 'authscope' => 'x', 'nameattr' => 'cn'];
+check($submit('step3_submitphpaction', 2, ['port' => 'abc'] + $ldap) === 2, 'a wrong LDAP port stays on the LDAP step');
+check($submit('step3_submitphpaction', 2, ['port' => 'abc', 'name' => ''] + $ldap) === 2, 'two errors go back one step only');
+check(($submit('step3_submitphpaction', 2, ['port' => ''] + $ldap) === 5) && (config_get_path('ovpnserver/step2/port') === 389), 'an empty LDAP port takes the default and goes on');
+$radius = ['name' => 'r', 'ip' => '192.0.2.1', 'secret' => 's'];
+check($submit('step5_submitphpaction', 4, ['port' => '0', 'secret' => ''] + $radius) === 4, 'a wrong RADIUS port with a missing secret stays on the step');
+check($submit('step5_submitphpaction', 4, ['port' => '1812'] + $radius) === 5, 'a good RADIUS server goes on');
+$dn_cc = ['US' => 'United States'];
+$ca = ['descr' => "Bob's CA", 'keylength' => '2048', 'lifetime' => '3650', 'country' => 'US'];
+foreach (['step7_submitphpaction' => 6, 'step9_submitphpaction' => 8] as $fn => $at) {
+	check(($submit($fn, $at, $ca) === $at) && !empty($input_errors), "{$fn}: a name with invalid characters stays on the step");
+	check(($submit($fn, $at, ['descr' => 'VPN'] + $ca) === $at + 1) && empty($input_errors), "{$fn}: a good name goes on");
+}
+
 echo "WebUiRegressionSmokeTest: OK\n";

@@ -105,9 +105,6 @@ function step3_submitphpaction() {
 			config_set_path('ovpnserver/step2/port', 389);
 		elseif ($_POST['transport'] == "SSL/TLS Encrypted")
 			config_set_path('ovpnserver/step2/port', 636);
-	} elseif (!is_port($_POST['port'])) {
-		$stepid--;
-		$savemsg = "Please enter a valid port number.";
 	}
 
 	if (empty($_POST['name']) || empty($_POST['ip']) ||empty($_POST['transport']) ||
@@ -120,6 +117,9 @@ function step3_submitphpaction() {
 	} elseif (!is_fqdn($_POST['ip']) && !is_ipaddr($_POST['ip'])) {
 		$stepid--;
 		$savemsg = "Please enter a valid IP address or hostname for the authentication server.";
+	} elseif (!empty($_POST['port']) && !is_port($_POST['port'])) {
+		$stepid--;
+		$savemsg = "Please enter a valid port number.";
 	} else {
 		config_set_path('ovpnserver/step2/uselist', "on");
 		$_POST['uselist'] = "on";
@@ -163,9 +163,6 @@ function step5_submitphpaction() {
 	/* Default RADIUS Auth port = 1812 */
 	if (empty($_POST['port'])) {
 		config_set_path('ovpnserver/step2/port', 1812);
-	} elseif (!is_port($_POST['port'])) {
-		$stepid--;
-		$savemsg = "Please enter a valid port number.";
 	}
 
 	if (empty($_POST['name']) || empty($_POST['ip']) || empty($_POST['secret'])) {
@@ -177,6 +174,9 @@ function step5_submitphpaction() {
 	} elseif (!is_fqdn($_POST['ip']) && !is_ipaddr($_POST['ip'])) {
 		$stepid--;
 		$savemsg = "Please enter a valid IP address or hostname for the authentication server.";
+	} elseif (!empty($_POST['port']) && !is_port($_POST['port'])) {
+		$stepid--;
+		$savemsg = "Please enter a valid port number.";
 	} else {
 		config_set_path('ovpnserver/step2/uselist', "on");
 		$_POST['uselist'] = "on";
@@ -216,10 +216,9 @@ function step7_submitphpaction() {
 	}
 
 	if (preg_match("/[\?\>\<\&\/\\\"\']/", $_POST['descr'])) {
+		$stepid--;
 		$input_errors[] = "The field 'Descriptive Name' contains invalid characters.";
-	}
-
-	if (empty($_POST['descr']) || empty($_POST['keylength']) || empty($_POST['lifetime'])) {
+	} elseif (empty($_POST['descr']) || empty($_POST['keylength']) || empty($_POST['lifetime'])) {
 		$stepid--;
 		$savemsg = "Please enter all information for the new Certificate Authority.";
 	} elseif (!empty($_POST['country']) && !array_key_exists($_POST['country'], $dn_cc)) {
@@ -312,10 +311,9 @@ function step9_submitphpaction() {
 	}
 
 	if (preg_match("/[\?\>\<\&\/\\\"\']/", $_POST['descr'])) {
+		$stepid--;
 		$input_errors[] = "The field 'Descriptive Name' contains invalid characters.";
-	}
-
-	if (empty($_POST['descr']) || empty($_POST['keylength']) || empty($_POST['lifetime'])) {
+	} elseif (empty($_POST['descr']) || empty($_POST['keylength']) || empty($_POST['lifetime'])) {
 		$stepid--;
 		$savemsg = "Please enter all information for the new certificate.";
 	} elseif (!array_key_exists($_POST['country'], $dn_cc)) {
