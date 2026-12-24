@@ -409,8 +409,14 @@ END_FILE;
 	</div>
 </form>
 
-<?php
+<?php if (in_array($_POST['submit'] ?? '', array('EXEC', 'EXECPHP', 'UPLOAD'), true)): ?>
+<script type="text/javascript">
+//<![CDATA[
+	/* Refreshing this page, or going back to it, must not run the command again. */
+	if (window.history.replaceState) {
+		window.history.replaceState(null, '', window.location.pathname);
+	}
+//]]>
+</script>
+<?php endif;
 include("foot.inc");
-
-if ($_POST) {
-}
