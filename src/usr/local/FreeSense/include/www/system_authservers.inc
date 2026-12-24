@@ -95,11 +95,17 @@ function authsrv_ldap_containers_html(array $request) {
 
 	$ous = ldap_get_user_ous(true, $authcfg);
 
+	$modal = new Modal("Select LDAP containers for authentication", "containers", true);
+
+	/* Also a dialog: the page replaces its dialog with this one, and the next try needs one to replace. */
 	if (empty($ous)) {
-		return '<span class="text-danger">Could not connect to the LDAP server. Please check the LDAP configuration.</span>';
+		$modal->addInput(new Form_StaticText(
+			null,
+			'<span class="text-danger">' . gettext('Could not connect to the LDAP server. Please check the LDAP configuration.') . '</span>'
+		));
+		return (string)$modal;
 	}
 
-	$modal = new Modal("Select LDAP containers for authentication", "containers", true);
 	$group = new Form_MultiCheckboxGroup('Containers');
 
 	if (is_array($ous)) {
