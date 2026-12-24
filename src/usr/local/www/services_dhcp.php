@@ -202,7 +202,7 @@ if (dhcp_is_backend('kea')) {
 include('head.inc');
 
 if (config_path_enabled('dhcrelay')) {
-	print_info_box(gettext('DHCP Relay is currently enabled. DHCP Server canot be enabled while the DHCP Relay is enabled on any interface.'), 'danger', false);
+	print_info_box(gettext('DHCP Relay is currently enabled. DHCP Server cannot be enabled while the DHCP Relay is enabled on any interface.'), 'danger', false);
 }
 
 if ($input_errors) {
@@ -296,7 +296,7 @@ if (!is_numeric($pool) && !($act == "newpool")) {
 		$section->addInput(new Form_Checkbox(
 			'enable',
 			gettext('Enable'),
-			gettext("DHCP Relay is currently enabled. DHCP Server canot be enabled while the DHCP Relay is enabled on any interface."),
+			gettext("DHCP Relay is currently enabled. DHCP Server cannot be enabled while the DHCP Relay is enabled on any interface."),
 			$pconfig['enable']
 		))->setAttribute('disabled', true);
 	} else {
@@ -1317,7 +1317,7 @@ events.push(function() {
 		// On page load decide the initial state based on the data.
 		if (ispageload) {
 <?php
-			if (empty($pconfig['ntp1']) && empty($pconfig['ntp2']) && empty($pconfig['ntp3']) ) {
+			if (empty($pconfig['ntp1']) && empty($pconfig['ntp2']) && empty($pconfig['ntp3']) && empty($pconfig['ntp4'])) {
 				$showadv = false;
 			} else {
 				$showadv = true;

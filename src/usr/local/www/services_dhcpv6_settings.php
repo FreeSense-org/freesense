@@ -95,7 +95,7 @@ if (dhcp_is_backend('kea')) {
 include('head.inc');
 
 if ($dhcrelay_enabled) {
-	print_info_box(gettext('DHCPv6 Relay is currently enabled. DHCPv6 Server canot be enabled while the DHCPv6 Relay is enabled on any interface.'), 'danger', false);
+	print_info_box(gettext('DHCPv6 Relay is currently enabled. DHCPv6 Server cannot be enabled while the DHCPv6 Relay is enabled on any interface.'), 'danger', false);
 }
 
 if (!empty($input_errors)) {
