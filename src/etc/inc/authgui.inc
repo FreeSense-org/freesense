@@ -277,10 +277,10 @@ function display_login_form() {
 
 	$loginautocomplete = config_path_enabled('system/webgui','loginautocomplete') ? '' : 'autocomplete="off"';
 
-	/* The firmware version, unless General Setup hides it ("1.1.5", "1.2.0 Development"). */
+	/* The firmware version, unless General Setup hides it ("1.1.5", "1.2.0 Development", "1.2.0 RC1"). */
 	$login_version = '';
 	if (!config_path_enabled('system/webgui', 'loginhideversion')) {
-		$login_version = str_replace(array('-RELEASE', '-DEVELOPMENT'), array('', ' ' . gettext('Development')),
+		$login_version = str_replace(array('-RELEASE', '-DEVELOPMENT', '-RC'), array('', ' ' . gettext('Development'), ' RC'),
 		    trim((string)g_get('product_version')));
 	}
 

@@ -1711,10 +1711,10 @@ function get_system_pkg_version($use_cache = true, $updates_only = true) {
 	return $result;
 }
 
-/* Return the numeric release triplet from values such as 1.1.0-DEVELOPMENT. */
+/* Return the numeric release triplet from values such as 1.1.0-DEVELOPMENT or 1.2.0-RC1. */
 function pkg_release_version_parts($version) {
 	if (!is_string($version) ||
-	    !preg_match('/^([0-9]+)\.([0-9]+)\.([0-9]+)(?:-(?:RELEASE|DEVELOPMENT))?$/D',
+	    !preg_match('/^([0-9]+)\.([0-9]+)\.([0-9]+)(?:-(?:RELEASE|DEVELOPMENT|RC[1-9][0-9]*))?$/D',
 	    trim($version), $parts)) {
 		return false;
 	}

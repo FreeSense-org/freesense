@@ -60,9 +60,13 @@ if ($savemsg) {
 
 fs_tabs('system-update', 'system_update_settings.php');
 
-if (pkg_get_repo_name(config_get_path('system/pkg_repo_conf_path')) === 'testing') {
+$branch = pkg_get_repo_name(config_get_path('system/pkg_repo_conf_path'));
+if ($branch === 'testing') {
 	print_info_box(gettext('Testing installs nightly builds of the next Stable patch before it is released. Use it on test systems only. ' .
 	    'Once that patch is released on Stable, this system can return to the Stable branch.'), 'warning');
+} elseif ($branch === 'rc') {
+	print_info_box(gettext('A release candidate is the next release, offered for a last round of testing. Keep a configuration backup. ' .
+	    'Once that release is on Stable, choose the Stable branch here to install it.'), 'info');
 }
 
 // Check to see if any new repositories have become available. This data is cached and
