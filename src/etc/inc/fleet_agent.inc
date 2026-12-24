@@ -46,6 +46,7 @@ require_once('fleet_guard.inc');
 require_once('restapi/framework.inc');
 
 define('FLEET_USER', 'fleet-controller');
+define('FLEET_USER_DESCR', 'FreeSense Fleet controller (API only)');
 define('FLEET_WG_IF', 'wgfleet0');
 define('FLEET_WG_KEY', FLEET_NODE_DIR . '/wg.key');
 define('FLEET_ARCHIVE_DIR', FLEET_NODE_DIR . '/archive');
@@ -104,7 +105,7 @@ function fleet_access_privs(string $role): array {
 function fleet_access_user_entry(int $uid, string $password_hash, string $role): array {
 	return array(
 		'name' => FLEET_USER,
-		'descr' => 'FreeSense Fleet controller (API only)',
+		'descr' => FLEET_USER_DESCR,
 		'scope' => 'user',
 		'uid' => (string)$uid,
 		'bcrypt-hash' => $password_hash,
@@ -909,6 +910,12 @@ function fleet_access_create_unlocked(string $role): array {
 	require_once('auth.inc');
 	require_once('certs.inc');
 	require_once('restapi.inc');
+	foreach (config_get_path('system/user', array()) as $u) {
+		if (is_array($u) && (($u['name'] ?? '') === FLEET_USER) && (($u['descr'] ?? '') === FLEET_USER_DESCR)) {
+			/* Left by a join that was stopped half-way (a restart): this firewall is in no fleet. */
+			fleet_access_remove();
+		}
+	}
 	if (restapi_local_user(FLEET_USER) !== null) {
 		throw new RuntimeException('The user ' . FLEET_USER . ' already exists.');
 	}
@@ -1002,8 +1009,9 @@ function fleet_apply_unlocked(array $m): callable {
 	$restapi_before = (array)config_get_path('restapi', []);
 	$m['controller_networks'] = fleet_controller_networks($m['peers']);
 
-	$undo = function () use ($restapi_before) {
-		fleet_leave('rollback', $restapi_before);
+	$names_before = array('hostname' => (string)config_get_path('system/hostname', ''), 'domain' => (string)config_get_path('system/domain', ''));
+	$undo = function () use ($restapi_before, $names_before) {
+		fleet_leave('rollback', $restapi_before, $names_before);
 	};
 	try {
 		if (!fleet_node_dir(FLEET_NODE_DIR) || !fleet_node_write(FLEET_WG_KEY, $m['wg_private'] . "\n")) {
@@ -1011,7 +1019,7 @@ function fleet_apply_unlocked(array $m): callable {
 		}
 		config_set_path('fleet', fleet_membership_section($m, time(), $restapi_before));
 		/* The name the controller gave this box (its naming group). */
-		list($new_host, $new_domain) = fleet_join_names($m, (string)config_get_path('system/hostname', ''), (string)config_get_path('system/domain', ''));
+		list($new_host, $new_domain) = fleet_join_names($m, $names_before['hostname'], $names_before['domain']);
 		if ($new_host !== null) {
 			config_set_path('system/hostname', $new_host);
 		}
@@ -1151,6 +1159,11 @@ function fleet_leave_unlocked(string $why, ?array $restapi_before, array $names)
 	@rmdir(FLEET_VAULT_DIR);
 	write_config("Fleet: left the fleet ({$why}).");
 	restapi_listeners_apply();
+	if ($renamed) {
+		system_hostname_configure();
+		system_hosts_generate();
+		system_resolvconf_generate();
+	}
 	logger(LOG_NOTICE, localize_text('Fleet: this firewall left its fleet (%s).', $why));
 }
 
@@ -1182,11 +1195,57 @@ function fleet_join_io(array $link): array {
 		'inventory' => 'fleet_inventory',
 		'step' => 'fleet_progress_write',
 		'sleep' => 'sleep',
+		'answers' => function () { return fleet_tunnel_answers(30); },
 	);
 }
 
 /* The WebUI's join request: link text and key, read and deleted by the background job (never on a command line). */
 define('FLEET_JOIN_REQUEST_FILE', '/var/run/fleet-join-request.json');
+/* Locked by the process that joins, for as long as it runs. */
+define('FLEET_JOIN_LOCK', '/var/run/fleet-join.lock');
+
+/* Take ($take true) or give back the join lock of this process; returns whether it holds it. */
+function fleet_join_lock(bool $take): bool {
+	static $held = null;
+	if ($take && ($held === null)) {
+		$fh = @fopen(FLEET_JOIN_LOCK, 'ce');
+		if (($fh !== false) && flock($fh, LOCK_EX | LOCK_NB)) {
+			$held = $fh;
+		}
+	} elseif (!$take && ($held !== null)) {
+		flock($held, LOCK_UN);
+		fclose($held);
+		$held = null;
+	}
+	return $held !== null;
+}
+
+/* Whether a process is joining this firewall right now. */
+function fleet_join_running(): bool {
+	$fh = @fopen(FLEET_JOIN_LOCK, 'ce');
+	if ($fh === false) {
+		return false;
+	}
+	$free = flock($fh, LOCK_EX | LOCK_NB);
+	if ($free) {
+		flock($fh, LOCK_UN);
+	}
+	fclose($fh);
+	return !$free;
+}
+
+/* Whether the WebUI's join request still waits for its job; one that no job took within a minute is dropped (it holds the join key). */
+function fleet_join_requested(): bool {
+	$t = @filemtime(FLEET_JOIN_REQUEST_FILE);
+	if ($t === false) {
+		return false;
+	}
+	if ((time() - $t) > 60) {
+		@unlink(FLEET_JOIN_REQUEST_FILE);
+		return false;
+	}
+	return true;
+}
 
 /*
  * Join with a link (or the controller's invitation text) and the key as
@@ -1194,10 +1253,21 @@ define('FLEET_JOIN_REQUEST_FILE', '/var/run/fleet-join-request.json');
  * with the one-time key the link carries, or a seed's), then the
  * handshake. $seed / $secret: a join seed and its PIN. $say: progress in
  * words; $step: each handshake step (fleet_progress_write by default).
- * Refuses a box that is already managed (E109). Returns the membership;
- * throws FleetJoinError and leaves nothing half done.
+ * Refuses a box that is already managed or joining (E109). Returns the
+ * membership; throws FleetJoinError and leaves nothing half done.
  */
 function fleet_join(string $text, string $key_typed, ?array $seed = null, string $secret = '', ?callable $say = null, ?callable $step = null): array {
+	if (!fleet_join_lock(true)) {
+		throw new FleetJoinError('E109', 'This firewall is joining a fleet right now. Wait until that has finished.');
+	}
+	try {
+		return fleet_join_locked($text, $key_typed, $seed, $secret, $say, $step);
+	} finally {
+		fleet_join_lock(false);
+	}
+}
+
+function fleet_join_locked(string $text, string $key_typed, ?array $seed = null, string $secret = '', ?callable $say = null, ?callable $step = null): array {
 	require_once('fleet_seed.inc');
 	$say = $say ?? function ($t) { };
 	if (fleet_node_membership()['enrolled']) {
@@ -1271,7 +1341,7 @@ function fleet_join_advice(string $code): array {
 		'E104' => array('Too many wrong keys', 'The invitation was blocked. Ask for a new one.'),
 		'E105' => array('The controller cannot be reached', 'Check this firewall\'s internet (WAN, DNS), that the controller\'s address in the link is right, and that the controller allows its join port from here (Fleet > Settings > Access).'),
 		'E108' => array('The clocks differ', 'This firewall\'s time is more than 5 minutes off. Check System > General Setup > time servers, wait for NTP, then try again.'),
-		'E109' => array('Already in a fleet', 'Leave the current fleet first.'),
+		'E109' => array('Already in a fleet', 'Leave the current fleet first, or wait until the join that is running has finished.'),
 		'E110' => array('Joining failed part-way', 'Everything was undone. Try again; if it fails at the same step, the message shows why.'),
 		'E111' => array('The invitation is for another machine', 'It is bound to another cloud instance.'),
 		'E121' => array('The invitation is for another machine', 'It is bound to another serial number or MAC address.'),
@@ -1293,10 +1363,14 @@ define('FLEET_JOIN_GUIDE_STEPS', array(
  * (idle, running, waiting, done, failed), steps [name, label, state], code
  * (the approval code while waiting), error [code, text, title, cause],
  * say (the latest words)). $mode: the link's mode (Tailscale adds a step);
- * $requested: the background job has not picked up its request yet.
+ * $requested: the background job has not picked up its request yet;
+ * $alive: a process is joining. Without either, steps that do not end in
+ * done or failed are of a join that stopped. warning: joined, but the
+ * controller has not answered yet.
  */
-function fleet_join_guide_state(array $steps, string $mode, bool $requested): array {
-	$out = array('state' => 'idle', 'steps' => array(), 'code' => '', 'error' => null, 'say' => (string)($steps['say']['text'] ?? ''));
+function fleet_join_guide_state(array $steps, string $mode, bool $requested, bool $alive = true): array {
+	$out = array('state' => 'idle', 'steps' => array(), 'code' => '', 'error' => null,
+	    'warning' => (($steps['heartbeat']['state'] ?? '') === 'warn') ? (string)$steps['heartbeat']['text'] : '', 'say' => (string)($steps['say']['text'] ?? ''));
 	foreach (FLEET_JOIN_GUIDE_STEPS as $name => $label) {
 		if (($name === 'tailscale') && ($mode !== 'tailscale') && !isset($steps['tailscale'])) {
 			continue;
@@ -1310,8 +1384,12 @@ function fleet_join_guide_state(array $steps, string $mode, bool $requested): ar
 		list($title, $cause) = fleet_join_advice($code);
 		$out['state'] = 'failed';
 		$out['error'] = array('code' => $code, 'text' => (string)preg_replace('/^E\d{3}:\s*/', '', $text), 'title' => $title, 'cause' => $cause);
-	} elseif (isset($steps['done']) || (($steps['heartbeat']['state'] ?? '') === 'done')) {
+	} elseif (isset($steps['done']) || in_array($steps['heartbeat']['state'] ?? '', array('done', 'warn'), true)) {
 		$out['state'] = 'done';
+	} elseif (!empty($steps) && !$requested && !$alive) {
+		$out['state'] = 'failed';
+		$out['error'] = array('code' => 'E110', 'text' => 'The join stopped before it had finished.') + array_combine(array('title', 'cause'),
+		    array('Joining stopped', 'The process that joined this firewall ended (a restart, or an error; see the system log). Start again.'));
 	} elseif (($steps['approval']['state'] ?? '') === 'wait') {
 		$out['state'] = 'waiting';
 		$out['code'] = (string)$steps['approval']['text'];

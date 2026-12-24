@@ -162,6 +162,17 @@ class FakeController {
 	public $node_id = 'node-0123456789';
 	public $time;
 	public $node_cert = '';
+	/* path => how many answers get lost before one arrives; complete is still handled. */
+	public $lose = array();
+	public $keys = array();
+	public $slept = 0;
+
+	private function lost($path) {
+		if (($this->lose[$path] ?? 0) > 0) {
+			$this->lose[$path]--;
+			throw new FleetJoinError('E105', 'no valid HTTP answer');
+		}
+	}
 
 	public function __construct($okm, $cert, $time) {
 		$this->okm = $okm;
@@ -194,6 +205,8 @@ class FakeController {
 				return array(401, array('error' => array('code' => 'bad_proof')));
 			}
 			$this->node_cert = $body['node_cert_sha256'];
+			$this->keys[$body['api_key']] = true;
+			$this->lost($path);
 			return array(200, array('node_id' => $this->node_id, 'signing_key' => 'PEM', 'method' => 'wireguard',
 			    'overlay_address' => 'fd12:3456:789a:f1::10', 'role' => 'managed', 'hostname' => 'dk-cph-edge01', 'peers' => array()));
 		}
@@ -203,6 +216,7 @@ class FakeController {
 	public function get($path, $bearer) {
 		$this->log[] = "GET {$path}";
 		$this->polls++;
+		$this->lost('status');
 		return array(200, array('state' => ($this->polls > $this->approve_after) ? 'approved' : 'pending'));
 	}
 }
@@ -227,8 +241,8 @@ function make_io(FakeController $c, array &$events, array &$undone, array $opts 
 		},
 		'inventory' => function () { return array('serial' => 'X1'); },
 		'step' => function ($n, $s, $t) use (&$events) { $events[] = "{$n}:{$s}" . ($t !== '' ? ":{$t}" : ''); },
-		'sleep' => function ($s) {},
-	);
+		'sleep' => function ($s) use ($c) { $c->slept += $s; },
+	) + (isset($opts['answers']) ? array('answers' => function () use ($opts) { return $opts['answers']; }) : array());
 }
 
 function run_join(array $parsed, $key, FakeController $c, array &$events, array &$undone, array $opts = array(), int $timeout = 900) {
@@ -284,6 +298,25 @@ $undone = array();
 check(join_error_of(function () use ($parsed, $data, $c, &$events, &$undone) {
 	run_join($parsed, $data, $c, $events, $undone, array('tick' => 100), 900);
 }) === 'E102', 'no approval in time is refused');
+
+/* lost answers: polling and the last step carry on, with the same key */
+$c = new FakeController($okm, $cert, 1760000000);
+$c->lose = array('status' => 3, '/fleet/join/complete' => 2);
+$events = array();
+$undone = array();
+$m = run_join($parsed, $data, $c, $events, $undone, array('answers' => false));
+check($m['node_id'] === 'node-0123456789' && $undone === array() && count(array_keys($c->log, 'POST /fleet/join/complete')) === 3 && count($c->keys) === 1,
+    'a lost answer to complete is asked again with the same key');
+check(count(preg_grep('/^heartbeat:warn:/', $events)) === 1, 'no answer over the tunnel is a warning, not "first heartbeat done"');
+$c = new FakeController($okm, $cert, 1760000000);
+$c->lose = array('/fleet/join/complete' => 1000);
+$events = array();
+$undone = array();
+check(join_error_of(function () use ($parsed, $data, $c, &$events, &$undone) { run_join($parsed, $data, $c, $events, $undone); }) === 'E105' && $undone === array('access') &&
+    end($c->log) === 'POST /fleet/join/abort' && $c->slept < 300, 'a controller that stays away: undone, and it is told when possible');
+$c = new FakeController($okm, $cert, 1760000000);
+$c->lose = array('status' => 1000);
+check(join_error_of(function () use ($parsed, $data, $c, &$events, &$undone) { run_join($parsed, $data, $c, $events, $undone, array('tick' => 100), 900); }) === 'E105', 'polling ends at the deadline');
 
 /* a failure after the access exists is rolled back (E110) */
 $c = new FakeController($okm, $cert, 1760000000);

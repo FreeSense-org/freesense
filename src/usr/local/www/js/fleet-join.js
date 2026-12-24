@@ -32,7 +32,7 @@
 	}
 	var T = JSON.parse(root.getAttribute('data-strings'));
 	var q = function (k) { return root.querySelector('[data-join-' + k + ']'); };
-	var ICON = { done: 'fa-circle-check', running: 'fa-spinner fa-spin', wait: 'fa-hourglass-half', fail: 'fa-circle-xmark', todo: 'fa-circle' };
+	var ICON = { done: 'fa-circle-check', running: 'fa-spinner fa-spin', wait: 'fa-hourglass-half', warn: 'fa-triangle-exclamation', fail: 'fa-circle-xmark', todo: 'fa-circle' };
 
 	function steps(list) {
 		var ol = q('steps');
@@ -95,6 +95,8 @@
 			code.hidden = (d.state !== 'waiting');
 			q('digits').textContent = d.code ? d.code.replace(/^(\d{3})(\d{3})$/, '$1 $2') : '';
 			q('done').hidden = !(d.state === 'done' || d.enrolled);
+			q('warning').textContent = d.warning || '';
+			q('warning').hidden = !d.warning;
 			var failed = (d.state === 'failed') && !d.enrolled;
 			q('failed').hidden = !failed;
 			if (failed && d.error) {

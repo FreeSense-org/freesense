@@ -39,7 +39,8 @@
  *   1 POST begin     bearer token-secret            -> challenge
  *   2 POST enroll    nonce, node WireGuard key, proof over the challenge
  *   3 GET  status    until the admin approved, both screens show the code
- *   4 POST complete  the node's new API key, proof over its hash
+ *   4 POST complete  the node's new API key, proof over its hash (sent again
+ *                    when the answer got lost: the same key, the same answer)
  * The controller verifies the proofs with the same HKDF/HMAC (see
  * fleet_join_proof()); the test vectors are in tests/FleetJoinSmokeTest.php.
  *
@@ -51,6 +52,9 @@ require_once('fleet_node.inc');
 define('FLEET_JOIN_INFO', 'FreeSense-Fleet-Node-Join-v1');
 define('FLEET_JOIN_ALPHABET', '0123456789ABCDEFGHJKMNPQRSTVWXYZ');
 define('FLEET_JOIN_KEY_DATA_CHARS', 19);
+/* A lost answer to "complete": how often it is asked again, and the wait between (seconds). */
+define('FLEET_JOIN_COMPLETE_TRIES', 8);
+define('FLEET_JOIN_COMPLETE_WAIT', 10);
 /* The steps both screens show, in order (the Activity Center step ids). */
 define('FLEET_JOIN_STEPS', array('connect', 'verify', 'prove', 'approval', 'tunnel', 'heartbeat'));
 /* The link's connection letter -> the method's name. */
@@ -313,6 +317,7 @@ function fleet_join_error_for_reply(int $status, string $api_code): FleetJoinErr
  *   inventory()                   -> array            model, serial, version, NICs, instance id
  *   step(name, state, text)       progress for the screen ("start", "done", "wait", "fail")
  *   sleep(seconds)                waiting between status polls
+ *   answers()                     -> bool, optional    did the controller answer over the tunnel?
  *
  * On any failure everything already done is undone in reverse order (E110)
  * and the original error is thrown. Returns the membership that was applied.
@@ -331,6 +336,23 @@ function fleet_join_run(array $link, string $key_data, array $io, int $approval_
 			$io['post']('/fleet/join/abort', array('enrollment_id' => $eid), $bearer);
 		} catch (Throwable $ignore) {
 		}
+	};
+	/* A request that may be repeated: null when no usable answer came (the connection failed, or the controller had an error of its own). */
+	$ask = function (callable $request, ?FleetJoinError &$why): ?array {
+		try {
+			$r = $request();
+		} catch (FleetJoinError $e) {
+			if ($e->fleet_code !== 'E105') {
+				throw $e;
+			}
+			$why = $e;
+			return null;
+		}
+		if (($r[0] >= 500) || ($r[0] === 429)) {
+			$why = fleet_join_error_for_reply($r[0], '');
+			return null;
+		}
+		return $r;
 	};
 	try {
 		$step('connect', 'start', '');
@@ -375,7 +397,17 @@ function fleet_join_run(array $link, string $key_data, array $io, int $approval_
 		$step('approval', 'wait', $code);
 		$deadline = $io['clock']() + $approval_timeout;
 		while (true) {
-			list($status, $state) = $io['get']("/fleet/join/status/{$eid}", $bearer);
+			$lost = null;
+			$r = $ask(function () use ($io, $eid, $bearer) { return $io['get']("/fleet/join/status/{$eid}", $bearer); }, $lost);
+			if ($r === null) {
+				/* Not there for a moment: approval can take minutes, so only the deadline ends the wait. */
+				if ($io['clock']() > $deadline) {
+					throw $lost;
+				}
+				$io['sleep'](3);
+				continue;
+			}
+			list($status, $state) = $r;
 			if ($status !== 200) {
 				throw fleet_join_error_for_reply($status, (string)($state['error']['code'] ?? ''));
 			}
@@ -395,10 +427,18 @@ function fleet_join_run(array $link, string $key_data, array $io, int $approval_
 		$step('tunnel', 'start', '');
 		list($api_key, $undo_access, $extra) = $io['create_access']($role) + array(2 => array());
 		$undo[] = $undo_access;
-		list($status, $done) = $io['post']('/fleet/join/complete', array(
+		$complete = array(
 			'enrollment_id' => $eid, 'api_key' => $api_key,
 			'proof' => fleet_join_complete_proof($okm, $eid, $api_key), 'node_cert_sha256' => (string)($extra['cert_sha256'] ?? ''),
-		), $bearer);
+		);
+		$lost = null;
+		for ($try = 1; ($r = $ask(function () use ($io, $complete, $bearer) { return $io['post']('/fleet/join/complete', $complete, $bearer); }, $lost)) === null; $try++) {
+			if ($try >= FLEET_JOIN_COMPLETE_TRIES) {
+				throw $lost;
+			}
+			$io['sleep'](FLEET_JOIN_COMPLETE_WAIT);
+		}
+		list($status, $done) = $r;
 		if ($status !== 200) {
 			throw fleet_join_error_for_reply($status, (string)($done['error']['code'] ?? ''));
 		}
@@ -416,7 +456,14 @@ function fleet_join_run(array $link, string $key_data, array $io, int $approval_
 		$undo[] = $io['apply']($membership);
 		$step('tunnel', 'done', '');
 
-		$step('heartbeat', 'done', '');
+		$step('heartbeat', 'start', '');
+		if (!isset($io['answers']) || ($membership['method'] !== 'wireguard') || $io['answers']()) {
+			$step('heartbeat', 'done', '');
+		} else {
+			/* Joined all the same: the tunnel keeps trying. */
+			$step('heartbeat', 'warn', 'The controller has not answered over the tunnel yet. Check that this firewall may send UDP to ' .
+			    (string)($membership['peers'][0]['endpoint'] ?? 'the controller') . '.');
+		}
 		return $membership;
 	} catch (FleetJoinError $e) {
 		fleet_join_rollback($undo);

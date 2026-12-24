@@ -76,6 +76,8 @@ function progress($name, $state, $text) {
 		fwrite(STDERR, "FAILED  {$text}\n");
 	} elseif (($name === 'approval') && ($state === 'wait')) {
 		fwrite(STDOUT, "WAITING {$labels[$name]}. Ask the administrator to approve this box and compare the code: {$text}\n");
+	} elseif ($state === 'warn') {
+		fwrite(STDOUT, "WARNING {$text}\n");
 	} elseif ($state === 'done') {
 		fwrite(STDOUT, "OK      {$labels[$name]}\n");
 	}
@@ -98,6 +100,11 @@ function do_join($text, $key, ?array $seed = null, string $secret = '') {
 
 /* The WebUI's guide: the request file holds the link and key; it is deleted before anything else. */
 function do_webjob() {
+	/* First the lock: the page sees "running" from here on. A second job leaves the running one alone. */
+	if (!fleet_join_lock(true)) {
+		@unlink(FLEET_JOIN_REQUEST_FILE);
+		exit(1);
+	}
 	$req = @json_decode((string)@file_get_contents(FLEET_JOIN_REQUEST_FILE), true);
 	@unlink(FLEET_JOIN_REQUEST_FILE);
 	if (!is_array($req) || !is_string($req['text'] ?? null)) {
@@ -115,6 +122,10 @@ function do_webjob() {
 		if (!isset($steps['fail'])) {
 			fleet_progress_write('fail', 'fail', $e->fleet_code . ': ' . $e->getMessage());
 		}
+		exit(1);
+	} catch (Throwable $e) {
+		logger(LOG_ERR, localize_text('Fleet: joining failed: %s', $e->getMessage()));
+		fleet_progress_write('fail', 'fail', 'E110: ' . $e->getMessage());
 		exit(1);
 	}
 }

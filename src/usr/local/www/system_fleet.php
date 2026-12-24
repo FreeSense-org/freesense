@@ -48,7 +48,7 @@ $m = fleet_node_membership();
 /* The join guide's progress, polled by js/fleet-join.js. */
 if (($_GET['progress'] ?? '') === '1') {
 	$steps = @json_decode((string)@file_get_contents(FLEET_PROGRESS_FILE), true);
-	$state = fleet_join_guide_state(is_array($steps) ? $steps : array(), (string)($_SESSION['fleet_join_mode'] ?? ''), is_file(FLEET_JOIN_REQUEST_FILE));
+	$state = fleet_join_guide_state(is_array($steps) ? $steps : array(), (string)($_SESSION['fleet_join_mode'] ?? ''), fleet_join_requested(), fleet_join_running());
 	$state['enrolled'] = $m['enrolled'];
 	header('Content-Type: application/json');
 	header('Cache-Control: no-store');
@@ -121,6 +121,11 @@ if (!$m['enrolled'] && ((($go !== '') && ($go !== 'paste')) || isset($_POST['joi
 			}
 			$step = 'review';
 		}
+		if (isset($_POST['join_start']) && (fleet_join_running() || fleet_join_requested())) {
+			/* A second click, or the console: show the join that runs. */
+			header('Location: /system_fleet.php?view=progress');
+			exit;
+		}
 		if (isset($_POST['join_start'])) {
 			@unlink(FLEET_PROGRESS_FILE);
 			/* $key is the normalised data; with its check character fleet_join() takes it like a typed key. */
@@ -152,7 +157,7 @@ if (!$m['enrolled'] && ((($go !== '') && ($go !== 'paste')) || isset($_POST['joi
 }
 
 $job = fleet_join_guide_state((array)(@json_decode((string)@file_get_contents(FLEET_PROGRESS_FILE), true) ?: array()),
-    (string)($_SESSION['fleet_join_mode'] ?? ''), is_file(FLEET_JOIN_REQUEST_FILE));
+    (string)($_SESSION['fleet_join_mode'] ?? ''), fleet_join_requested(), fleet_join_running());
 $running = !$m['enrolled'] && in_array($job['state'], array('running', 'waiting'), true);
 $view = $running ? 'progress' : fs_view_param(array('guide', 'manual', 'progress'), 'guide');
 if (($view === 'progress') && ($job['state'] === 'idle')) {
@@ -293,6 +298,7 @@ if ($advice !== null) {
 			</div>
 			<div data-join-done hidden>
 				<?php print_callout(htmlspecialchars(gettext('This firewall is now managed by the fleet. The controller takes its first backup in the next minutes.')), 'info', gettext('Joined')); ?>
+				<div class="alert alert-warning fs-callout fs-callout-warning" role="note" data-join-warning hidden></div>
 				<a class="btn btn-primary" href="/system_fleet.php"><?=gettext('Show the membership')?></a>
 			</div>
 			<div data-join-failed hidden>
