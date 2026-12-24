@@ -293,7 +293,10 @@ function fs_table_toolbar(array $opts = []) {
 	}
 
 	foreach ($opts['filters'] ?? [] as $key => $choices) {
-		$all = array_shift($choices);
+		/* not array_shift(): it would renumber keys such as 4 and 6 */
+		$first = array_key_first($choices);
+		$all = $choices[$first];
+		unset($choices[$first]);
 		echo '<select class="form-select form-select-sm" data-fs-filter="' . fs_h($key) . '" aria-label="' . fs_h($all) . '">';
 		echo '<option value="">' . fs_h($all) . '</option>';
 		foreach ($choices as $value => $text) {
