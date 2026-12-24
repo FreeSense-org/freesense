@@ -1191,8 +1191,9 @@ events.push(function() {
 
 	$('#selectAll').click(function() {
 		var checkedStatus = this.checked;
+		/* rows the search hides are never selected: Delete and Toggle act on every checked row */
 		$('#ruletable tbody tr').find('td:first :checkbox').each(function() {
-		$(this).prop('checked', checkedStatus);
+			$(this).prop('checked', checkedStatus && !this.closest('tr').hidden);
 		});
 		buttonsmode('frc', ['del_x', 'toggle_x', 'copy_x']);
 	});
