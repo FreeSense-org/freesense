@@ -85,8 +85,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 				$input_errors[] = gettext($e);
 			}
 			if (!$input_errors) {
-				webui_profile_save($username, $values);
-				$savemsg = gettext('Profile saved.');
+				$problem = webui_profile_save($username, $values);
+				if ($problem !== null) {
+					$input_errors[] = gettext($problem);
+				} else {
+					$savemsg = gettext('Profile saved.');
+				}
 				$this_user = config_get_path("system/user/{$id}");
 			}
 		}
@@ -119,7 +123,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 			$input_errors[] = gettext('The preferences could not be saved.');
 		}
 		if (!$input_errors) {
-			if ($local) {
+			require_once('fleet_guard.inc');
+			/* A locked Fleet user keeps the options in config.xml as Fleet set them; the preferences above are saved apart. */
+			$fleet_locked = $local ? fleet_lock_account_refusal('user', $this_user) : null;
+			if ($local && ($fleet_locked === null)) {
 				$ent = config_get_path("system/user/{$id}");
 				foreach ($legacy_flags as $k) {
 					if (!empty($_POST[$k])) {
@@ -134,7 +141,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 				$this_user = $ent;
 			}
 			$prefs = webui_prefs_get($username);
-			$savemsg = gettext('Preferences saved.');
+			$savemsg = gettext('Preferences saved.') . (($fleet_locked === null) ? '' : ' ' . $fleet_locked);
 		}
 	} elseif ($action === 'reset_dashboard') {
 		webui_layout_delete($username);

@@ -147,8 +147,19 @@ function usermgr_grant_refusal($caller, array $privs) {
 	    usermgr_priv_names($missing)));
 }
 
+/* The refusal of a change to a user or group ($kind) that FreeSense Fleet manages and locks here, or null; asked before the system account is touched. */
+function usermgr_fleet_refusal($kind, $entry) {
+	require_once('fleet_guard.inc');
+	$reason = fleet_lock_account_refusal($kind, $entry);
+	return ($reason === null) ? null : usermgr_refusal(409, htmlspecialchars($reason));
+}
+
 /* Refused unless $caller holds every privilege of the user $user. */
 function usermgr_manage_user_refusal($caller, $user) {
+	$refusal = usermgr_fleet_refusal('user', $user);
+	if ($refusal !== null) {
+		return $refusal;
+	}
 	$missing = usermgr_missing_privs($caller, usermgr_user_privs($user));
 	if (empty($missing)) {
 		return null;
@@ -159,6 +170,10 @@ function usermgr_manage_user_refusal($caller, $user) {
 
 /* Refused unless $caller holds every privilege of the group $group. */
 function usermgr_manage_group_refusal($caller, $group) {
+	$refusal = usermgr_fleet_refusal('group', $group);
+	if ($refusal !== null) {
+		return $refusal;
+	}
 	$missing = usermgr_missing_privs($caller, is_array($group['priv'] ?? null) ? $group['priv'] : array());
 	if (empty($missing)) {
 		return null;
@@ -411,6 +426,15 @@ function usermgr_user_save_refusal(array $post, $id, $caller) {
 			if ($refusal !== null) {
 				return $refusal;
 			}
+		}
+	}
+
+	/* Joining a locked Fleet group would change that group. */
+	$has = ($user !== null) ? local_user_get_groups($user) : array();
+	foreach (array_diff($groups, $has) as $group) {
+		$refusal = usermgr_fleet_refusal('group', getGroupEntry($group)['item'] ?? null);
+		if ($refusal !== null) {
+			return $refusal;
 		}
 	}
 

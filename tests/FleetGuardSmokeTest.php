@@ -178,6 +178,10 @@ $nu[0]['descr'] = 'local admin edit';
 check(fleet_lock_accounts_changed($nu, $og, $ou, $og) === array('user anna'), 'changing a Fleet user is refused; local users stay free');
 check(fleet_lock_accounts_changed(array($ou[0]), array(), $ou, $og) === array('user anna', 'group shop'), 'removing Fleet accounts is refused');
 check(fleet_lock_accounts_changed(array_merge($ou, array(array('name' => 'local2'))), $og, $ou, $og) === array(), 'adding local users is fine');
+$og2 = array(array('member' => array('2004', '2009')) + $og[0]);
+check(fleet_lock_accounts_changed($ou, $og, $ou, $og2) === array(), 'a local user may leave a Fleet group (it is deleted)');
+check(fleet_lock_accounts_changed($ou, $og2, $ou, $og) === array('group shop') && fleet_lock_accounts_changed($ou, array(array('member' => array()) + $og[0]), $ou, $og) === array('group shop'),
+    'nobody joins a Fleet group here, and its Fleet users stay in it');
 
 /* ---- remediate ---- */
 $rm = function (array $r) { return $r + array('id' => 'OPS-001', 'title' => 't', 'mode' => 'remediate'); };

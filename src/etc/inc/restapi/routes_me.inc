@@ -82,6 +82,11 @@ function restapi_h_me_profile_put($req) {
 	if (!empty($errors)) {
 		throw restapi_me_validation($errors);
 	}
+	require_once('fleet_guard.inc');
+	$locked = fleet_lock_account_refusal('user', getUserEntry($req['user']['name'])['item'] ?? null);
+	if ($locked !== null) {
+		throw new RestApiError(409, 'blocked_by_policy', $locked);
+	}
 	if (webui_profile_save($req['user']['name'], $values) !== null) {
 		throw new RestApiError(404, 'not_found', 'User not found.');
 	}

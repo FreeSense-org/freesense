@@ -79,6 +79,12 @@ if (isset($_POST['save'])) {
 		$input_errors[] = gettext("Could not locate this user.");
 	}
 
+	require_once('fleet_guard.inc');
+	$fleet_locked = fleet_lock_account_refusal('user', $userent);
+	if ($fleet_locked !== null) {
+		$input_errors[] = htmlspecialchars($fleet_locked);
+	}
+
 	$input_errors = array_merge($input_errors, validate_password($_SESSION['Username'], $_POST['passwordfld1']));
 
 	if (!$input_errors) {

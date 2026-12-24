@@ -159,7 +159,8 @@ function fleet_lock_new_violations(array $rules, callable $new, callable $old): 
 
 /*
  * pure: the Fleet-owned users and groups a save would change or remove
- * (added ones are a local admin's business). Entries as in config.xml.
+ * (added ones are a local admin's business, and so is taking a local user
+ * out of a Fleet group, as deleting that user does). Entries as in config.xml.
  */
 function fleet_lock_accounts_changed(array $new_users, array $new_groups, array $old_users, array $old_groups): array {
 	$index = function (array $list) {
@@ -171,12 +172,32 @@ function fleet_lock_accounts_changed(array $new_users, array $new_groups, array 
 		}
 		return $out;
 	};
+	$fleet_uids = array();
+	foreach ($old_users as $u) {
+		if (is_array($u) && !empty($u['fleet'])) {
+			$fleet_uids[] = (string)($u['uid'] ?? '');
+		}
+	}
+	/* A group without the local members that $new no longer has. */
+	$without_gone = function (array $group, array $new) use ($fleet_uids) {
+		$now = array_map('strval', (array)($new['member'] ?? array()));
+		$group['member'] = array_values(array_filter((array)($group['member'] ?? array()), function ($uid) use ($now, $fleet_uids) {
+			return in_array((string)$uid, $now, true) || in_array((string)$uid, $fleet_uids, true);
+		}));
+		return $group;
+	};
 	$out = array();
 	foreach (array('user' => array($new_users, $old_users), 'group' => array($new_groups, $old_groups)) as $kind => list($new, $old)) {
 		$new = $index($new);
 		foreach ($index($old) as $key => $e) {
 			if (empty($e['fleet'])) {
 				continue;
+			}
+			if (isset($new[$key]) && ($kind === 'group') && (json_encode($new[$key]) !== json_encode($e))) {
+				$e = $without_gone($e, $new[$key]);
+				$new[$key]['member'] = array_values(array_filter((array)($new[$key]['member'] ?? array()), 'strlen'));
+				ksort($e);
+				ksort($new[$key]);
 			}
 			if (!isset($new[$key]) || (json_encode($new[$key]) !== json_encode($e))) {
 				$out[] = "{$kind} {$e['name']}";

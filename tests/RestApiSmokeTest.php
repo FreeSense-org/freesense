@@ -2175,7 +2175,7 @@ check_api(restapi_authsrv_types(false)['type'] === 'ro' && restapi_authsrv_types
 /* The security rules of system_usermanager.inc, run with stub configuration functions in a separate PHP process */
 $um_inc = file_get_contents("{$root}/src/usr/local/FreeSense/include/www/system_usermanager.inc");
 $um_fns = array('usermgr_caller_privs', 'usermgr_is_superuser', 'usermgr_missing_privs', 'usermgr_priv_names', 'usermgr_group_privs', 'usermgr_user_privs',
-    'usermgr_refusal', 'usermgr_grant_refusal', 'usermgr_manage_user_refusal', 'usermgr_manage_group_refusal', 'usermgr_admin_members',
+    'usermgr_refusal', 'usermgr_grant_refusal', 'usermgr_fleet_refusal', 'usermgr_manage_user_refusal', 'usermgr_manage_group_refusal', 'usermgr_admin_members',
     'usermgr_last_admin_refusal', 'usermgr_caller_name', 'usermgr_user_delete_refusal', 'usermgr_user_save_refusal', 'usermgr_group_members_fixed',
     'usermgr_group_used_by', 'usermgr_group_delete_refusal', 'usermgr_group_save_refusal', 'usermgr_user_privs_add_refusal', 'usermgr_group_privs_add_refusal',
     'usermgr_unknown_privs');
@@ -2197,6 +2197,7 @@ function config_get_path($path, $default = null) {
 	}
 	return $v;
 }
+function fleet_lock_account_refusal($kind, $entry) { return empty($entry['fleet']) ? null : "Blocked by Fleet: {$kind} {$entry['name']}"; }
 function getGroupEntry($name) {
 	foreach (config_get_path('system/group', []) as $idx => $g) { if ($g['name'] === $name) { return array('idx' => $idx, 'item' => $g); } }
 	return null;
@@ -2242,6 +2243,8 @@ function t($ok, $msg) { global $fail; if (!$ok) { $fail++; echo "FAIL {$msg}\n";
 function st($r) { return ($r === null) ? null : $r['status']; }
 PHP;
 $um_tests = <<<'PHP'
+t(st(usermgr_manage_user_refusal($admin, array('name' => 'anna', 'fleet' => '1'))) === 409 && st(usermgr_manage_group_refusal($admin, array('name' => 'shop', 'fleet' => '1'))) === 409 &&
+    st(usermgr_user_delete_refusal(array('name' => 'anna', 'uid' => '2009', 'scope' => 'user', 'fleet' => '1'), $admin)) === 409, 'a user or group Fleet locks is refused before anything is changed, also for administrators');
 t(usermgr_is_superuser($admin) && usermgr_is_superuser($root2) && !usermgr_is_superuser($mgr) && !usermgr_is_superuser(null) && !usermgr_is_superuser(array('name' => 'x')),
     'administrators: uid 0 and page-all holders only (unknown callers never)');
 t(usermgr_missing_privs($mgr, array('page-all', 'page-dashboard-all', 'page-all')) === array('page-all') && usermgr_missing_privs($admin, array('page-all', 'x')) === array() &&
@@ -2301,7 +2304,7 @@ t(usermgr_user_privs($bob) === array('page-dashboard-all') && usermgr_user_privs
 echo ($fail === 0) ? "ALL OK\n" : "{$fail} failed\n";
 PHP;
 $um_file = tempnam(sys_get_temp_dir(), 'umtest');
-file_put_contents($um_file, $um_harness . "\n" . $um_code . $um_tests);
+file_put_contents($um_file, $um_harness . "\n" . str_replace("require_once('fleet_guard.inc');", '', $um_code) . $um_tests);
 $um_out = (string)shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($um_file) . ' 2>&1');
 unlink($um_file);
 check_api(trim($um_out) === 'ALL OK', "the user manager security rules hold (escalation, protected objects, in use):\n{$um_out}");

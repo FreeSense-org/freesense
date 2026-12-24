@@ -244,6 +244,11 @@ function webui_profile_save($username, array $values) {
 	if (!isset($entry['idx'])) {
 		return 'User not found.';
 	}
+	require_once('fleet_guard.inc');
+	$locked = fleet_lock_account_refusal('user', $entry['item']);
+	if ($locked !== null) {
+		return $locked;
+	}
 	$path = "system/user/{$entry['idx']}";
 	if (array_key_exists('name', $values)) {
 		config_set_path("{$path}/descr", $values['name']);
