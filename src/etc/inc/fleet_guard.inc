@@ -25,6 +25,8 @@
  *  - Commit-confirm: before a risky change the controller asks for a
  *    snapshot and a deadline. If it does not confirm in time (because the
  *    change cut it off), a watchdog on the box restores the snapshot (E310).
+ *    One lock (FLEET_CONFIRM_LOCK) covers every step of a window: opening,
+ *    confirming, reverting, a restore inside it, and leaving the fleet.
  *  - Lock: a policy rule in mode "lock" refuses a local save that would make
  *    the box break it. The rules come from the controller-signed bundle the
  *    box holds, so Lock works while the controller is offline. A save is only
@@ -50,6 +52,10 @@ require_once('fleet_node.inc');
 
 define('FLEET_LOCK_BREAKGLASS', FLEET_NODE_DIR . '/breakglass.json');
 define('FLEET_CONFIRM_DIR', FLEET_NODE_DIR . '/confirm');
+define('FLEET_CONFIRM_LOCK', FLEET_CONFIRM_DIR . '/window.lock');
+/* How the last windows ended (id => {result, time}), so a repeated request gets the same answer. */
+define('FLEET_CONFIRM_DONE', FLEET_CONFIRM_DIR . '/done.json');
+define('FLEET_CONFIRM_DONE_KEEP', 50);
 define('FLEET_ACTIVITY_FILE', '/var/run/fleet-activity.json');
 define('FLEET_RULE_MODES', array('audit', 'remediate', 'lock'));
 define('FLEET_RULE_OPS', array('equals', 'not_equals', 'in', 'not_in', 'regex', 'present', 'absent', 'min', 'max'));
@@ -65,6 +71,10 @@ define('FLEET_ACTIVITY_MAX_SECONDS', 3600);
 define('FLEET_REMEDIATE_PATHS', array('system/timeservers' => 'ntp', 'system/timezone' => 'timezone', 'system/domain' => 'hostname',
     'system/hostname' => 'hostname'));
 define('FLEET_REMEDIATE_MAX', 50);
+
+/* A lock was not free in time (or could not be opened). */
+class FleetLockBusy extends RuntimeException {
+}
 
 /* ------------------------------------------------------------------ */
 /* Policy rules                                                        */
@@ -340,8 +350,11 @@ function fleet_confirm_valid_id($id): bool {
 	return is_string($id) && (bool)preg_match('/^c-[0-9a-f]{16}$/D', $id);
 }
 
-/* pure: a pending commit-confirm record, or an InvalidArgumentException. */
-function fleet_confirm_record(string $id, int $seconds, string $label, int $now, string $who): array {
+/*
+ * pure: a pending commit-confirm record, or an InvalidArgumentException.
+ * $clock: fleet_confirm_clock(); $node: the membership the window belongs to.
+ */
+function fleet_confirm_record(string $id, int $seconds, string $label, array $clock, string $who, string $node = ''): array {
 	if (!fleet_confirm_valid_id($id)) {
 		throw new InvalidArgumentException('id: invalid');
 	}
@@ -351,12 +364,42 @@ function fleet_confirm_record(string $id, int $seconds, string $label, int $now,
 	if ((strlen($label) > 120) || preg_match('/[\x00-\x1f\x7f]/', $label)) {
 		throw new InvalidArgumentException('label: up to 120 characters and no control characters');
 	}
-	return array('id' => $id, 'label' => $label, 'started' => $now, 'deadline' => $now + $seconds, 'by' => $who);
+	list($now, $uptime, $boot) = $clock;
+	return array('id' => $id, 'label' => $label, 'started' => $now, 'deadline' => $now + $seconds, 'by' => $who, 'node_id' => $node,
+	    'boot' => $boot, 'uptime_deadline' => $uptime + $seconds);
+}
+
+/*
+ * pure: seconds left in the window (0 or less: it has passed). While the
+ * firewall stays up its uptime counts, so setting the clock neither cuts a
+ * window short nor stretches it; after a reboot only the clock is left.
+ */
+function fleet_confirm_remaining(array $record, array $clock): int {
+	list($now, $uptime, $boot) = $clock;
+	return (($boot !== '') && (($record['boot'] ?? '') === $boot)) ? (int)$record['uptime_deadline'] - $uptime : (int)$record['deadline'] - $now;
 }
 
 /* pure: the window has passed. */
-function fleet_confirm_due(array $record, int $now): bool {
-	return $now >= (int)$record['deadline'];
+function fleet_confirm_due(array $record, array $clock): bool {
+	return fleet_confirm_remaining($record, $clock) <= 0;
+}
+
+/* pure: an open record after a reboot: what is left (never more than the whole window) counts by uptime again. */
+function fleet_confirm_rebase(array $record, array $clock): array {
+	$left = min(fleet_confirm_remaining($record, $clock), (int)$record['deadline'] - (int)$record['started']);
+	return array('boot' => $clock[2], 'uptime_deadline' => $clock[1] + $left) + $record;
+}
+
+/* pure: what the controller sees of a record. */
+function fleet_confirm_public(array $record): array {
+	return array_intersect_key($record, array_flip(array('id', 'label', 'started', 'deadline', 'by')));
+}
+
+/* pure: the finished windows with one more, the newest FLEET_CONFIRM_DONE_KEEP of them. */
+function fleet_confirm_done_add(array $done, string $id, string $result, int $now): array {
+	unset($done[$id]);
+	$done[$id] = array('result' => $result, 'time' => $now);
+	return array_slice($done, -FLEET_CONFIRM_DONE_KEEP, null, true);
 }
 
 /* ------------------------------------------------------------------ */
@@ -508,13 +551,61 @@ function fleet_breakglass_clear(): void {
 /* System access: commit-confirm                                       */
 /* ------------------------------------------------------------------ */
 
+/* The clocks a window is measured with: array(Unix time, seconds of uptime, an id of this boot or ""). */
+function fleet_confirm_clock(): array {
+	return array(time(), intdiv(hrtime(true), 1000000000), trim((string)get_single_sysctl('kern.boot_id')));
+}
+
+/*
+ * Run $fn while no other step of a change window runs. Nothing that holds
+ * this lock may wait for it again; the tunnel and configuration locks are
+ * taken inside it, never the other way round. Waits up to $wait seconds,
+ * then throws FleetLockBusy. "e": programs started meanwhile (nginx, the
+ * watchdog) must not keep the lock.
+ */
+function fleet_confirm_locked(callable $fn, int $wait = 60) {
+	$lock = fleet_node_dir(FLEET_CONFIRM_DIR) ? @fopen(FLEET_CONFIRM_LOCK, 'ce') : false;
+	return fleet_with_lock($lock, $fn, $wait);
+}
+
+/* Run $fn holding the open lock file $lock (false: it could not be opened). */
+function fleet_with_lock($lock, callable $fn, int $wait) {
+	if ($lock === false) {
+		throw new FleetLockBusy('The lock file could not be opened.');
+	}
+	for ($i = 0; !flock($lock, LOCK_EX | LOCK_NB); $i++) {
+		if ($i >= $wait) {
+			fclose($lock);
+			throw new FleetLockBusy('Another Fleet step is still running on this firewall. Try again in a moment.');
+		}
+		sleep(1);
+	}
+	try {
+		return $fn();
+	} finally {
+		flock($lock, LOCK_UN);
+		fclose($lock);
+	}
+}
+
 function fleet_confirm_paths(string $id): array {
 	return array('xml' => FLEET_CONFIRM_DIR . "/{$id}.xml", 'json' => FLEET_CONFIRM_DIR . "/{$id}.json");
 }
 
+function fleet_confirm_done(): array {
+	$d = @json_decode((string)@file_get_contents(FLEET_CONFIRM_DONE), true);
+	return is_array($d) ? $d : array();
+}
+
+/* How a finished window ended: 'confirmed', 'reverted', or null (still open, or not known). */
+function fleet_confirm_result(string $id): ?string {
+	return fleet_confirm_done()[$id]['result'] ?? null;
+}
+
+/* The record of an open window, or null. */
 function fleet_confirm_read(string $id): ?array {
 	$r = fleet_confirm_valid_id($id) ? @json_decode((string)@file_get_contents(fleet_confirm_paths($id)['json']), true) : null;
-	return is_array($r) ? $r : null;
+	return (is_array($r) && (fleet_confirm_result($id) === null)) ? $r : null;
 }
 
 function fleet_confirm_pending(): array {
@@ -528,28 +619,49 @@ function fleet_confirm_pending(): array {
 	return $out;
 }
 
-/* Snapshot the configuration and start the watchdog. Returns the record. */
-function fleet_confirm_begin(int $seconds, string $label, string $who): array {
-	/* One window at a time (the check and the write under one lock): two overlapping snapshots would revert each other's changes. */
-	if (!fleet_node_dir(FLEET_CONFIRM_DIR)) {
-		throw new RuntimeException('The configuration snapshot could not be saved.');
-	}
-	$lock = @fopen(FLEET_CONFIRM_DIR . '/begin.lock', 'c');
-	if (($lock === false) || !flock($lock, LOCK_EX)) {
-		throw new RuntimeException('The configuration snapshot could not be saved.');
-	}
-	try {
-		return fleet_confirm_begin_locked($seconds, $label, $who);
-	} finally {
-		flock($lock, LOCK_UN);
-		fclose($lock);
-	}
+/* Close a window: remember how it ended first, so it is never open again, then drop its snapshot. */
+function fleet_confirm_finish(string $id, string $result): void {
+	fleet_node_write(FLEET_CONFIRM_DONE, json_encode(fleet_confirm_done_add(fleet_confirm_done(), $id, $result, time())));
+	$paths = fleet_confirm_paths($id);
+	@unlink($paths['json']);
+	@unlink($paths['xml']);
 }
 
-function fleet_confirm_begin_locked(int $seconds, string $label, string $who): array {
+/* Forget every window without reverting: this box leaves the fleet (called with the lock held). */
+function fleet_confirm_discard(): void {
+	foreach (glob(FLEET_CONFIRM_DIR . '/c-*') ?: array() as $file) {
+		@unlink($file);
+	}
+	@unlink(FLEET_CONFIRM_DONE);
+}
+
+/*
+ * Snapshot the configuration and start the watchdog. Returns the record.
+ * With $id (chosen by the caller) a repeated request gets the window that
+ * is already open. DomainException: another window is open, or (code 1)
+ * the window $id is finished.
+ */
+function fleet_confirm_begin(int $seconds, string $label, string $who, ?string $id = null): array {
+	/* One window at a time (the check and the write under one lock): two overlapping snapshots would revert each other's changes. */
+	return fleet_confirm_locked(function () use ($seconds, $label, $who, $id) {
+		return fleet_confirm_begin_locked($seconds, $label, $who, $id);
+	});
+}
+
+function fleet_confirm_begin_locked(int $seconds, string $label, string $who, ?string $id): array {
+	$clock = fleet_confirm_clock();
+	$record = fleet_confirm_record($id ?? 'c-' . bin2hex(random_bytes(8)), $seconds, $label, $clock, $who, (string)config_get_path('fleet/node_id', ''));
+	$id = $record['id'];
+	$result = fleet_confirm_result($id);
+	if ($result !== null) {
+		throw new DomainException("This change window is finished ({$result}).", 1);
+	}
 	foreach (fleet_confirm_pending() as $open) {
+		if ($open['id'] === $id) {
+			return $open;
+		}
 		/* A record whose rollback kept failing for an hour past its deadline is stale: drop it so the firewall is not stuck. */
-		if (fleet_confirm_due($open, time() - 3600)) {
+		if (fleet_confirm_remaining($open, $clock) <= -3600) {
 			$p = fleet_confirm_paths((string)$open['id']);
 			@unlink($p['json']);
 			@unlink($p['xml']);
@@ -558,11 +670,8 @@ function fleet_confirm_begin_locked(int $seconds, string $label, string $who): a
 		}
 		throw new DomainException(sprintf('A change window ("%s") is still open on this firewall. Confirm or cancel it first.', (string)($open['label'] ?? $open['id'])));
 	}
-	$id = 'c-' . bin2hex(random_bytes(8));
-	$record = fleet_confirm_record($id, $seconds, $label, time(), $who);
 	$paths = fleet_confirm_paths($id);
-	if (!fleet_node_dir(FLEET_CONFIRM_DIR) || !@copy(g_get('conf_path') . '/config.xml', $paths['xml']) ||
-	    !fleet_node_write($paths['json'], json_encode($record))) {
+	if (!@copy(g_get('conf_path') . '/config.xml', $paths['xml']) || !fleet_node_write($paths['json'], json_encode($record))) {
 		@unlink($paths['xml']);
 		throw new RuntimeException('The configuration snapshot could not be saved.');
 	}
@@ -571,43 +680,67 @@ function fleet_confirm_begin_locked(int $seconds, string $label, string $who): a
 	return $record;
 }
 
-/* The change worked: keep it. */
-function fleet_confirm_accept(string $id): bool {
-	if (fleet_confirm_read($id) === null) {
-		return false;
+/*
+ * The change worked: keep it. Returns 'confirmed' (also when it was
+ * confirmed before), 'reverted', 'reverting' (too late: the snapshot is
+ * going back) or 'unknown'.
+ */
+function fleet_confirm_accept(string $id): string {
+	/* A rollback holds the lock for a while: say so at once. */
+	if (!empty(fleet_confirm_read($id)['reverting'])) {
+		return 'reverting';
 	}
-	$paths = fleet_confirm_paths($id);
-	@unlink($paths['json']);
-	@unlink($paths['xml']);
-	return true;
+	return fleet_confirm_locked(function () use ($id) {
+		$record = fleet_confirm_read($id);
+		if ($record === null) {
+			return fleet_confirm_result($id) ?? 'unknown';
+		}
+		if (!empty($record['reverting'])) {
+			return 'reverting';
+		}
+		fleet_confirm_finish($id, 'confirmed');
+		return 'confirmed';
+	}, 20);
 }
 
-/* Put the snapshot back (E310): the deadline passed or the controller asked. */
+/* Put the snapshot back (E310): the deadline passed or the controller asked. Returns whether this call did it. */
 function fleet_confirm_rollback(string $id, string $why): bool {
+	try {
+		return fleet_confirm_locked(function () use ($id, $why) {
+			return fleet_confirm_rollback_locked($id, $why);
+		}, 300);
+	} catch (FleetLockBusy $e) {
+		return false;
+	}
+}
+
+function fleet_confirm_rollback_locked(string $id, string $why): bool {
 	$record = fleet_confirm_read($id);
 	$paths = fleet_confirm_paths($id);
 	if (($record === null) || !is_file($paths['xml'])) {
 		return false;
 	}
-	/* One rollback at a time (the watchdog, the controller and boot recovery can all ask). */
-	$lock = @fopen($paths['json'] . '.lock', 'c');
-	if (($lock === false) || !flock($lock, LOCK_EX | LOCK_NB)) {
-		return false;
-	}
-	if (!is_file($paths['xml'])) {
-		fclose($lock);
-		return false;
-	}
-	fleet_lock_bypass(true);
-	$ok = config_restore($paths['xml'], 'Fleet commit-confirm ' . $id);
-	fleet_lock_bypass(false);
-	if ($ok) {
-		/* Only a restore that worked uses up the snapshot and the record: a failed one stays for the next try (the watchdog, boot recovery). */
+	/* The watchdog read the configuration when the window opened: look at it as it is now. */
+	config_read_file(true, false);
+	if ((string)($record['node_id'] ?? '') !== (string)config_get_path('fleet/node_id', '')) {
+		/* The firewall left that fleet: its snapshot would bring the membership and the controller's access back. */
 		@unlink($paths['json']);
 		@unlink($paths['xml']);
+		return false;
 	}
-	@unlink($paths['json'] . '.lock');
-	fclose($lock);
+	/* From here on a late confirm is refused. */
+	fleet_node_write($paths['json'], json_encode(array('reverting' => true) + $record));
+	$was = fleet_lock_bypass();
+	fleet_lock_bypass(true);
+	try {
+		$ok = config_restore($paths['xml'], 'Fleet commit-confirm ' . $id, false);
+	} finally {
+		fleet_lock_bypass($was);
+	}
+	if ($ok) {
+		/* Only a restore that worked uses up the snapshot and the record: a failed one stays for the next try (the watchdog, boot recovery). */
+		fleet_confirm_finish($id, 'reverted');
+	}
 	$msg = $ok ? "FLEET-E310: the change \"{$record['label']}\" was reverted ({$why})." :
 	    "FLEET-E310: the change \"{$record['label']}\" could not be reverted ({$why}); the snapshot is kept and tried again.";
 	logger(LOG_WARNING, localize_text('%s', $msg));
@@ -625,7 +758,7 @@ function fleet_confirm_watch(string $id): int {
 		if ($record === null) {
 			return 0;
 		}
-		if (fleet_confirm_due($record, time())) {
+		if (fleet_confirm_due($record, fleet_confirm_clock())) {
 			/* A restore that fails (a locked config, a full disk) is tried again, a few times. */
 			for ($try = 0; $try < 6; $try++) {
 				if (fleet_confirm_rollback($id, 'not confirmed in time')) {
@@ -644,10 +777,12 @@ function fleet_confirm_watch(string $id): int {
 
 /* At boot: a change nobody confirmed before the box went down is reverted. */
 function fleet_confirm_boot(): void {
+	$clock = fleet_confirm_clock();
 	foreach (fleet_confirm_pending() as $record) {
-		if (fleet_confirm_due($record, time())) {
+		if (fleet_confirm_due($record, $clock) || !empty($record['reverting'])) {
 			fleet_confirm_rollback($record['id'], 'the firewall restarted before it was confirmed');
 		} else {
+			fleet_node_write(fleet_confirm_paths($record['id'])['json'], json_encode(fleet_confirm_rebase($record, $clock)));
 			mwexec_bg('/usr/local/bin/php /usr/local/sbin/freesense-fleet-watchdog ' . escapeshellarg($record['id']));
 		}
 	}

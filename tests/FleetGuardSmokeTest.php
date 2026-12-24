@@ -97,11 +97,24 @@ foreach (array(array(0, 'reason'), array(25, 'reason'), array(2, 'no'), array(2,
 $id = 'c-0123456789abcdef';
 check(fleet_confirm_valid_id($id) && !fleet_confirm_valid_id('c-short') && !fleet_confirm_valid_id('../c-0123456789abcdef') && !fleet_confirm_valid_id(null),
     'confirm ids');
-$rec = fleet_confirm_record($id, 120, 'Move the LAN', $now, 'fleet-controller');
-check($rec === array('id' => $id, 'label' => 'Move the LAN', 'started' => $now, 'deadline' => $now + 120, 'by' => 'fleet-controller'), 'a pending record');
-check(!fleet_confirm_due($rec, $now + 119) && fleet_confirm_due($rec, $now + 120), 'due at the deadline');
+$rec = fleet_confirm_record($id, 120, 'Move the LAN', array($now, 5000, 'boot-a'), 'fleet-controller', 'node-1');
+check(fleet_confirm_public($rec) === array('id' => $id, 'label' => 'Move the LAN', 'started' => $now, 'deadline' => $now + 120, 'by' => 'fleet-controller') &&
+    $rec['node_id'] === 'node-1', 'a pending record; the controller does not see the firewall\'s own fields');
+check(!fleet_confirm_due($rec, array($now + 119, 5119, 'boot-a')) && fleet_confirm_due($rec, array($now + 120, 5120, 'boot-a')), 'due at the deadline');
+check(!fleet_confirm_due($rec, array($now + 86400, 5010, 'boot-a')) && fleet_confirm_due($rec, array($now - 86400, 5120, 'boot-a')),
+    'setting the clock neither ends a window early nor stretches it');
+check(!fleet_confirm_due($rec, array($now + 60, 10, 'boot-b')) && fleet_confirm_due($rec, array($now + 120, 10, 'boot-b')) && fleet_confirm_due($rec, array($now + 120, 10, '')),
+    'after a reboot (or without a boot id) the clock counts');
+$re = fleet_confirm_rebase($rec, array($now + 50, 20, 'boot-b'));
+check(fleet_confirm_remaining($re, array($now + 9999, 30, 'boot-b')) === 60 && fleet_confirm_remaining(fleet_confirm_rebase($rec, array($now - 86400, 20, 'boot-b')), array(0, 20, 'boot-b')) === 120,
+    'after a reboot the rest counts by uptime again, never more than the whole window');
+$done = array();
+for ($i = 0; $i < FLEET_CONFIRM_DONE_KEEP + 5; $i++) {
+	$done = fleet_confirm_done_add($done, sprintf('c-%016x', $i), 'confirmed', $now);
+}
+check(count($done) === FLEET_CONFIRM_DONE_KEEP && !isset($done[sprintf('c-%016x', 4)]) && isset($done[sprintf('c-%016x', 5)]), 'only the last finished windows are remembered');
 foreach (array(array('c-bad', 120, ''), array($id, 29, ''), array($id, 3601, ''), array($id, 60, str_repeat('x', 121)), array($id, 60, "a\nb")) as list($i, $s, $l)) {
-	check(invalid_of(function () use ($i, $s, $l, $now) { fleet_confirm_record($i, $s, $l, $now, 'x'); }) !== null, "refused confirm {$i} {$s}");
+	check(invalid_of(function () use ($i, $s, $l, $now) { fleet_confirm_record($i, $s, $l, array($now, 1, ''), 'x'); }) !== null, "refused confirm {$i} {$s}");
 }
 check(fleet_confirm_paths($id) === array('xml' => '/cf/conf/fleet/confirm/' . $id . '.xml', 'json' => '/cf/conf/fleet/confirm/' . $id . '.json'), 'snapshot paths');
 

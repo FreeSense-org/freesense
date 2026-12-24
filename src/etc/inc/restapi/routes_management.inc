@@ -55,14 +55,15 @@ function restapi_routes_management() {
 			'page' => 'system_fleet.php', 'area' => 'management', 'write' => true,
 			'body' => array('type' => 'object', 'required' => array('seconds'), 'properties' => array(
 			    'seconds' => array('type' => 'integer', 'description' => 'Time to confirm, 30 to 3600'),
+			    'id' => array('type' => 'string', 'description' => 'Optional, chosen by the caller: "c-" and 16 hexadecimal digits. Repeating a request with the same id gives the window it opened'),
 			    'label' => array('type' => 'string', 'description' => 'What is being changed (shown if it is reverted)'))),
 			'summary' => 'Snapshot the configuration before a risky change; it is restored at the deadline unless confirmed')),
 		restapi_route('POST', '/v1/management/commit-confirm/{id}/confirm', 'restapi_h_mgmt_confirm_accept', array(
 			'page' => 'system_fleet.php', 'area' => 'management', 'write' => true,
-			'summary' => 'The change worked: keep it')),
+			'summary' => 'The change worked: keep it. Repeating it gives the same answer; 409 reverted (or reverting) when the snapshot went back first')),
 		restapi_route('DELETE', '/v1/management/commit-confirm/{id}', 'restapi_h_mgmt_confirm_rollback', array(
 			'page' => 'system_fleet.php', 'area' => 'management', 'write' => true,
-			'summary' => 'Revert to the snapshot now')),
+			'summary' => 'Revert to the snapshot now. Repeating it gives the same answer; 409 confirmed when the change was kept')),
 		restapi_route('POST', '/v1/management/update', 'restapi_h_mgmt_update', array(
 			'page' => 'system_fleet.php', 'area' => 'management', 'write' => true,
 			'body' => array('type' => 'object', 'required' => array('confirm', 'operator'), 'properties' => array(
@@ -269,26 +270,32 @@ function restapi_h_mgmt_leave($req) {
 }
 
 function restapi_h_mgmt_confirm_list($req) {
-	return array('data' => fleet_confirm_pending());
+	return array('data' => array_map('fleet_confirm_public', fleet_confirm_pending()));
 }
 
 function restapi_h_mgmt_confirm_begin($req) {
 	restapi_mgmt_enrolled();
-	restapi_reject_unknown_fields($req['body'], array('seconds', 'label'));
+	restapi_reject_unknown_fields($req['body'], array('seconds', 'label', 'id'));
 	if (!is_int($req['body']['seconds'] ?? null)) {
 		throw restapi_field_error('seconds', 'An integer from ' . FLEET_CONFIRM_MIN . ' to ' . FLEET_CONFIRM_MAX . ' is required.');
 	}
+	$id = $req['body']['id'] ?? null;
+	if (($id !== null) && !fleet_confirm_valid_id($id)) {
+		throw restapi_field_error('id', '"c-" and 16 hexadecimal digits (lower case).');
+	}
 	try {
-		$record = fleet_confirm_begin($req['body']['seconds'], (string)($req['body']['label'] ?? ''), (string)$req['user']['name']);
+		$record = fleet_confirm_begin($req['body']['seconds'], (string)($req['body']['label'] ?? ''), (string)$req['user']['name'], $id);
 	} catch (InvalidArgumentException $e) {
 		list($field, $message) = array_pad(explode(': ', $e->getMessage(), 2), 2, '');
 		throw restapi_field_error($field, $message);
 	} catch (DomainException $e) {
-		throw new RestApiError(409, 'confirm_open', $e->getMessage());
+		throw new RestApiError(409, ($e->getCode() === 1) ? 'confirm_finished' : 'confirm_open', $e->getMessage());
+	} catch (FleetLockBusy $e) {
+		throw new RestApiError(503, 'busy', $e->getMessage());
 	} catch (RuntimeException $e) {
 		throw new RestApiError(500, 'snapshot_failed', $e->getMessage());
 	}
-	return array('data' => $record, 'status' => 201);
+	return array('data' => fleet_confirm_public($record), 'status' => 201);
 }
 
 /*
@@ -364,7 +371,15 @@ function restapi_h_mgmt_restore($req) {
 		$description = 'Restored by FreeSense Fleet';
 	}
 	try {
-		fleet_restore_apply($req['body']['config'], $description);
+		/* Under the window's lock: the deadline cannot revert half-way through, only before (then nothing is restored) or after. */
+		fleet_confirm_locked(function () use ($id, $req, $description) {
+			if (!empty(fleet_confirm_read($id)['reverting']) || (fleet_confirm_read($id) === null)) {
+				throw new RestApiError(409, 'reverted', 'The change window ended before the configuration was restored; nothing was changed.');
+			}
+			fleet_restore_apply($req['body']['config'], $description);
+		});
+	} catch (FleetLockBusy $e) {
+		throw new RestApiError(503, 'busy', $e->getMessage());
 	} catch (InvalidArgumentException $e) {
 		throw restapi_field_error('config', $e->getMessage());
 	} catch (RuntimeException $e) {
@@ -374,25 +389,36 @@ function restapi_h_mgmt_restore($req) {
 	    'note' => 'Rules and aliases are active now; interface and service settings apply fully after a reboot.'));
 }
 
-function restapi_mgmt_confirm_id($req) {
-	$id = (string)$req['params']['id'];
-	if (!fleet_confirm_valid_id($id) || (fleet_confirm_read($id) === null)) {
+function restapi_h_mgmt_confirm_accept($req) {
+	try {
+		$result = fleet_confirm_accept((string)$req['params']['id']);
+	} catch (FleetLockBusy $e) {
+		throw new RestApiError(503, 'busy', $e->getMessage());
+	}
+	if ($result === 'confirmed') {
+		return array('data' => array('confirmed' => true));
+	}
+	if ($result === 'unknown') {
 		throw new RestApiError(404, 'not_found', 'No such pending change.');
 	}
-	return $id;
-}
-
-function restapi_h_mgmt_confirm_accept($req) {
-	fleet_confirm_accept(restapi_mgmt_confirm_id($req));
-	return array('data' => array('confirmed' => true));
+	throw new RestApiError(409, $result, ($result === 'reverted') ? 'Too late: the change was put back.' : 'Too late: the change is being put back.');
 }
 
 function restapi_h_mgmt_confirm_rollback($req) {
-	$id = restapi_mgmt_confirm_id($req);
-	if (!fleet_confirm_rollback($id, 'the controller asked for it')) {
-		throw new RestApiError(500, 'restore_failed', 'The snapshot could not be restored.');
+	$id = (string)$req['params']['id'];
+	$known = (fleet_confirm_read($id) !== null);
+	$done = $known && fleet_confirm_rollback($id, 'the controller asked for it');
+	$result = $done ? 'reverted' : fleet_confirm_result($id);
+	if ($result === 'reverted') {
+		return array('data' => array('reverted' => true));
 	}
-	return array('data' => array('reverted' => true));
+	if ($result === 'confirmed') {
+		throw new RestApiError(409, 'confirmed', 'The change was confirmed, so it stays.');
+	}
+	if (!$known) {
+		throw new RestApiError(404, 'not_found', 'No such pending change.');
+	}
+	throw new RestApiError(500, 'restore_failed', 'The snapshot could not be restored.');
 }
 
 function restapi_h_mgmt_activity_put($req) {
