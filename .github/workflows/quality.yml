@@ -81,6 +81,7 @@ jobs:
               AuditRemediationSmokeTest \
               PackageRegistrationSmokeTest \
               PackageRestoreSmokeTest \
+              PackageRuleHookSmokeTest \
               PackageRuntimeCompatibilitySmokeTest \
               ReleaseCandidateVersionSmokeTest \
               RepositoryTrustSmokeTest \
