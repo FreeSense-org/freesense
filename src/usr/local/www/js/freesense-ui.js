@@ -1916,7 +1916,7 @@
 		box.appendChild(body);
 		var close = document.createElement('button');
 		close.type = 'button';
-		close.className = 'btn-close btn-close-white fs-toast-close';
+		close.className = 'btn-close fs-toast-close';
 		close.setAttribute('aria-label', 'Close');
 		close.addEventListener('click', function () { box.remove(); });
 		box.appendChild(close);

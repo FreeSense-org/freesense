@@ -65,7 +65,7 @@ a.fa-solid, i.fa-solid, a.fa-regular, i.fa-regular, a.fa-brands, i.fa-brands { f
 	--bs-btn-active-border-color: var(--fs-coral-down);
 	--bs-btn-disabled-bg: var(--fs-coral);
 	--bs-btn-disabled-border-color: var(--fs-coral);
-	--bs-btn-focus-shadow-rgb: 234, 79, 45;
+	--bs-btn-focus-shadow-rgb: var(--bs-primary-rgb);
 }
 .btn { border-radius: var(--bs-border-radius-sm); }
 /* Bootstrap 5 removed the intrinsic spacing Bootstrap 3 gave adjacent buttons,
@@ -108,7 +108,7 @@ a.fa-solid, i.fa-solid, a.fa-regular, i.fa-regular, a.fa-brands, i.fa-brands { f
 	width: 176px;
 	height: auto;
 	display: block;
-	color: #fff;            /* drives currentColor for the "F" + "FreeSense" wordmark */
+	color: var(--fs-chrome-active, #fff);   /* drives currentColor for the "F" + "FreeSense" wordmark */
 }
 .navbar-brand > img { max-height: 40px; width: auto; }
 
@@ -126,10 +126,10 @@ a.fa-solid, i.fa-solid, a.fa-regular, i.fa-regular, a.fa-brands, i.fa-brands { f
 .navbar .navbar-nav .nav-link:focus { color: var(--fs-chrome-fg-hi); }
 .navbar .navbar-nav .nav-item.show > .nav-link,
 .navbar .navbar-nav .nav-link.active {
-	color: #fff;
+	color: var(--fs-chrome-active, #fff);
 	border-bottom-color: var(--fs-coral);
 }
-.navbar-toggler { border-color: rgba(255, 255, 255, 0.18); }
+.navbar-toggler { border-color: var(--fs-chrome-toggler, rgba(255, 255, 255, 0.18)); }
 
 /* top-menu icons — brand coral, identical in both themes (navbar is always dark) */
 .navbar .navbar-nav .nav-link .fs-menu-icon {
@@ -147,7 +147,7 @@ a.fa-solid, i.fa-solid, a.fa-regular, i.fa-regular, a.fa-brands, i.fa-brands { f
 	color: var(--fs-coral-hi);
 }
 
-/* navbar dropdowns inherit data-bs-theme="dark" from <nav>; add brand hover */
+/* navbar dropdowns inherit data-bs-theme="dark" from <nav> (the sidebar follows the page theme); add brand hover */
 .navbar .dropdown-menu {
 	border-color: rgba(255, 255, 255, 0.08);
 	box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
@@ -156,9 +156,9 @@ a.fa-solid, i.fa-solid, a.fa-regular, i.fa-regular, a.fa-brands, i.fa-brands { f
 }
 .navbar .dropdown-item { border-radius: var(--bs-border-radius-sm); padding: .35rem .8rem; font-size: .82rem; }
 .navbar .dropdown-item:hover,
-.navbar .dropdown-item:focus { background-color: rgba(234, 79, 45, 0.18); color: #fff; }
+.navbar .dropdown-item:focus { background-color: rgba(var(--bs-primary-rgb), 0.18); color: var(--bs-emphasis-color); }
 .navbar .dropdown-item.active,
-.navbar .dropdown-item:active { background-color: var(--fs-coral); color: #fff; }
+.navbar .dropdown-item:active { background-color: var(--fs-coral-down); color: #fff; }
 .navbar .dropdown-menu .divider {
 	height: 1px;
 	margin: .35rem .25rem;
@@ -379,10 +379,10 @@ dl.dl-horizontal { margin: 0; padding: .85rem 1rem; }
 }
 .form-control:focus, .form-select:focus {
 	border-color: var(--fs-coral);
-	box-shadow: 0 0 0 .2rem rgba(234, 79, 45, 0.18);
+	box-shadow: 0 0 0 .2rem rgba(var(--bs-primary-rgb), 0.18);
 }
 .form-check-input:checked { background-color: var(--fs-coral); border-color: var(--fs-coral); }
-.form-check-input:focus { border-color: var(--fs-coral); box-shadow: 0 0 0 .2rem rgba(234, 79, 45, 0.18); }
+.form-check-input:focus { border-color: var(--fs-coral); box-shadow: 0 0 0 .2rem rgba(var(--bs-primary-rgb), 0.18); }
 
 .form-horizontal { margin-bottom: .5rem; }
 .form-horizontal .control-label { padding-top: .45rem; }
@@ -417,8 +417,8 @@ div.inputselectcombo span input {
 .table > tbody > tr > td { padding: .45rem .35rem .45rem .65rem; vertical-align: middle; }
 .contains-table table { border: 1px solid var(--bs-border-color); }
 .table-responsive { clear: both; margin-bottom: 0; }
-tr.disabled i.fa-solid, tr.disabled i.fa-regular, tr.disabled i.fa-brands,
-tr.disabled a { opacity: .5; }
+/* a disabled row is muted, never faded: its text and its Enable action stay readable */
+tr.disabled i[class*="text-"] { color: var(--fs-text-muted) !important; }
 
 /* ============================ Footer ================================== */
 .footer {
@@ -476,8 +476,8 @@ svg text {
 /* ---- Dropdown menus: EVERY dropdown, not just the navbar ---------------- */
 .dropdown-menu {
 	--bs-dropdown-border-color: var(--bs-border-color);
-	--bs-dropdown-link-hover-bg: rgba(234, 79, 45, 0.14);
-	--bs-dropdown-link-active-bg: var(--fs-coral);
+	--bs-dropdown-link-hover-bg: rgba(var(--bs-primary-rgb), 0.14);
+	--bs-dropdown-link-active-bg: var(--fs-coral-down);
 	border-radius: var(--bs-border-radius);
 	box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22), 0 2px 6px rgba(0, 0, 0, 0.12);
 	padding: .35rem;
@@ -534,7 +534,7 @@ input[type="range"], progress { accent-color: var(--fs-coral); }
 	background-image: url("data:image/svg+xml,%3csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3e%3cpath fill=%27none%27 stroke=%27%23ea4f2d%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27 stroke-width=%272%27 d=%27m2 5 6 6 6-6%27/%3e%3c/svg%3e");
 }
 select[multiple] option:checked {
-	background: linear-gradient(0deg, rgba(234, 79, 45, .35), rgba(234, 79, 45, .35));
+	background: linear-gradient(0deg, rgba(var(--bs-primary-rgb), .35), rgba(var(--bs-primary-rgb), .35));
 }
 
 /* input groups: legacy addons square off inside the group like BS5 text slots */
@@ -554,7 +554,7 @@ select[multiple] option:checked {
 }
 .table > thead > tr > th a { color: var(--bs-secondary-color); }
 .table > thead > tr > th a:hover { color: var(--fs-coral); }
-.table-hover > tbody > tr:hover > * { background-color: rgba(234, 79, 45, 0.045); }
+.table-hover > tbody > tr:hover > * { background-color: rgba(var(--bs-primary-rgb), 0.045); }
 .table-striped > tbody > tr:nth-of-type(odd) > * { background-color: var(--fs-stripe, rgba(0, 0, 0, 0.015)); }
 
 /* ---- Tooltips + popovers ------------------------------------------------ */
@@ -607,11 +607,11 @@ select[multiple] option:checked {
 /* ---- Pagination ---------------------------------------------------------- */
 .pagination {
 	--bs-pagination-color: var(--bs-body-color);
-	--bs-pagination-active-bg: var(--fs-coral);
-	--bs-pagination-active-border-color: var(--fs-coral);
+	--bs-pagination-active-bg: var(--fs-coral-down);
+	--bs-pagination-active-border-color: var(--fs-coral-down);
 	--bs-pagination-hover-color: var(--fs-coral);
 	--bs-pagination-focus-color: var(--fs-coral);
-	--bs-pagination-focus-box-shadow: 0 0 0 .2rem rgba(234, 79, 45, 0.18);
+	--bs-pagination-focus-box-shadow: 0 0 0 .2rem rgba(var(--bs-primary-rgb), 0.18);
 }
 
 /* ---- Buttons: press feedback + coral focus ring ------------------------- */
@@ -628,7 +628,7 @@ select[multiple] option:checked {
 }
 
 /* ---- Focus + selection: the coral voltage everywhere -------------------- */
-::selection { background: rgba(234, 79, 45, 0.3); }
+::selection { background: rgba(var(--bs-primary-rgb), 0.3); }
 a:focus-visible, [tabindex]:focus-visible {
 	outline: 2px solid var(--fs-coral);
 	outline-offset: 2px;
@@ -681,7 +681,7 @@ a:focus-visible, [tabindex]:focus-visible {
 	}
 	select:where(.form-control, .form-select):not([multiple]):not([size]):open {
 		border-color: var(--fs-coral);
-		box-shadow: 0 0 0 .2rem rgba(234, 79, 45, 0.18);
+		box-shadow: 0 0 0 .2rem rgba(var(--bs-primary-rgb), 0.18);
 	}
 
 	/* the popup itself — same design language as .dropdown-menu */
@@ -722,11 +722,11 @@ a:focus-visible, [tabindex]:focus-visible {
 	}
 	select:where(.form-control, .form-select) option:not(:disabled):hover,
 	select:where(.form-control, .form-select) option:not(:disabled):focus {
-		background-color: rgba(234, 79, 45, 0.14);
+		background-color: rgba(var(--bs-primary-rgb), 0.14);
 		color: var(--bs-emphasis-color);
 	}
 	select:where(.form-control, .form-select) option:checked {
-		background-color: rgba(234, 79, 45, 0.22);
+		background-color: rgba(var(--bs-primary-rgb), 0.22);
 		font-weight: 500;
 	}
 	select:where(.form-control, .form-select) option::checkmark {
@@ -837,9 +837,9 @@ ul.tree li > a {
 	color: var(--bs-body-color);
 	font-size: .9rem;
 }
-ul.tree li > a:hover { background: rgba(234, 79, 45, 0.08); color: var(--bs-emphasis-color); }
+ul.tree li > a:hover { background: rgba(var(--bs-primary-rgb), 0.08); color: var(--bs-emphasis-color); }
 ul.tree li.active > a {
-	background: rgba(234, 79, 45, 0.16);
+	background: rgba(var(--bs-primary-rgb), 0.16);
 	color: var(--bs-emphasis-color);
 	font-weight: 500;
 }
@@ -1008,7 +1008,7 @@ body { --fs-navbar-h: 6.9rem; }
 .navbar .fs-nav-plugin[data-kind="pass"] > i { color: var(--fs-pass); }
 .navbar .fs-nav-plugin[data-kind="warn"] > i { color: var(--fs-warn); }
 .navbar .fs-nav-plugin[data-kind="block"] > i { color: var(--fs-block); }
-.fs-nav-badge--pass { background: var(--fs-pass); }
+.fs-nav-badge--pass { background: var(--fs-pass) !important; }
 .fs-navpanel { width: min(24rem, calc(100vw - 2rem)); padding: 0; overflow: hidden; border-radius: var(--fs-r-md); }
 .fs-navpanel-wait { margin: 0; padding: 1rem; color: var(--fs-text-muted); }
 /* Building blocks for a package's top-bar panel: a head, counts, short sections, links. */
@@ -1051,6 +1051,16 @@ body { --fs-navbar-h: 6.9rem; }
 .fs-wempty-icon { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: 50%; background: color-mix(in srgb, var(--fs-text) 7%, transparent); }
 
 
+/*
+ * The sidebar layout's bar follows the light or dark theme at every width: on
+ * phones it is the collapsed bar at the top, so its colours are set here and
+ * not in the wide-screen block below.
+ */
+body.fs-nav-side > #topmenu.navbar {
+	--fs-chrome-bg: var(--bs-body-bg); --fs-chrome-fg: var(--bs-secondary-color); --fs-chrome-fg-hi: var(--bs-emphasis-color);
+	--fs-chrome-border: var(--bs-border-color); --fs-chrome-active: var(--bs-emphasis-color); --fs-chrome-toggler: var(--bs-border-color);
+}
+
 /* ============================ Sidebar navigation =========================
  * body.fs-nav-side (a per-user choice in System > User Settings): the same
  * menu as the top bar, in the Horizon sidebar style. It follows the light or
@@ -1061,8 +1071,7 @@ body { --fs-navbar-h: 6.9rem; }
 	body.fs-nav-side { --fs-side-w: 15.5rem; --fs-navbar-h: 0rem; }
 	body.fs-nav-side.fs-side-rail { --fs-side-w: 4.25rem; }
 	body.fs-nav-side > #topmenu.navbar {
-		--fs-chrome-bg: var(--bs-body-bg); --fs-chrome-fg: var(--bs-secondary-color); --fs-chrome-fg-hi: var(--bs-emphasis-color);
-		--fs-chrome-border: var(--bs-border-color); --fs-side-hover: color-mix(in srgb, var(--bs-emphasis-color) 6%, transparent);
+		--fs-side-hover: color-mix(in srgb, var(--bs-emphasis-color) 6%, transparent);
 		--fs-side-active: color-mix(in srgb, var(--fs-coral) 12%, transparent);
 		position: fixed; top: 0; left: 0; bottom: 0; width: var(--fs-side-w); z-index: 1030; padding: 0;
 		background: var(--fs-chrome-bg); border-bottom: 0; border-right: 1px solid var(--fs-chrome-border);
@@ -1175,7 +1184,7 @@ body:not(.fs-nav-side) .fs-side-crumb, body:not(.fs-nav-side) .fs-side-foot, bod
 .fs-avatar {
 	display: grid; place-items: center; width: 2rem; height: 2rem; flex: none; border-radius: 50%;
 	font-size: .75rem; font-weight: 700; letter-spacing: .02em; color: #fff;
-	background: linear-gradient(135deg, var(--fs-coral-hi, #ff6b4a), var(--fs-coral, #ea4f2d));
+	background: linear-gradient(135deg, var(--fs-coral-down), color-mix(in srgb, var(--fs-coral-down) 82%, #000));
 }
 .fs-account-toggle .fs-side-user { display: flex; flex-direction: column; margin: 0; line-height: 1.15; text-align: left; font-size: .6875rem; font-weight: 400; color: var(--bs-secondary-color); }
 .fs-account-toggle .fs-side-user b { font-size: .8125rem; font-weight: 600; color: var(--bs-emphasis-color); }
@@ -1195,12 +1204,12 @@ html[data-fs-accent="blue"]   { --fs-coral-down: #1f55b8; --fs-coral: #2f6fe4; -
 html[data-fs-accent="teal"]   { --fs-coral-down: #0b7a6f; --fs-coral: #0f9d8f; --fs-coral-hi: #2cc4b4; --bs-primary: #0f9d8f; --bs-primary-rgb: 15, 157, 143; --fs-coral-text: #0b6e65; --fs-accent-tint: rgba(15, 157, 143, .10); }
 html[data-fs-accent="green"]  { --fs-coral-down: #247a43; --fs-coral: #2f9e57; --fs-coral-hi: #4fc77a; --bs-primary: #2f9e57; --bs-primary-rgb: 47, 158, 87; --fs-coral-text: #1f7040; --fs-accent-tint: rgba(47, 158, 87, .10); }
 html[data-fs-accent="violet"] { --fs-coral-down: #6137d6; --fs-coral: #7c4dff; --fs-coral-hi: #9b7bff; --bs-primary: #7c4dff; --bs-primary-rgb: 124, 77, 255; --fs-coral-text: #5a35c8; --fs-accent-tint: rgba(124, 77, 255, .10); }
-html[data-fs-accent="amber"]  { --fs-coral-down: #a86a00; --fs-coral: #d98a00; --fs-coral-hi: #f0a91f; --bs-primary: #d98a00; --bs-primary-rgb: 217, 138, 0; --fs-coral-text: #8c5a00; --fs-accent-tint: rgba(217, 138, 0, .10); }
-html[data-bs-theme="dark"][data-fs-accent="blue"]   { --fs-coral-text: #7fa9ff; --fs-accent-tint: rgba(91, 146, 245, .14); }
-html[data-bs-theme="dark"][data-fs-accent="teal"]   { --fs-coral-text: #4fd8c9; --fs-accent-tint: rgba(44, 196, 180, .14); }
-html[data-bs-theme="dark"][data-fs-accent="green"]  { --fs-coral-text: #6fdc96; --fs-accent-tint: rgba(79, 199, 122, .14); }
-html[data-bs-theme="dark"][data-fs-accent="violet"] { --fs-coral-text: #b49cff; --fs-accent-tint: rgba(155, 123, 255, .14); }
-html[data-bs-theme="dark"][data-fs-accent="amber"]  { --fs-coral-text: #f5c14f; --fs-accent-tint: rgba(240, 169, 31, .14); }
+html[data-fs-accent="amber"]  { --fs-coral-down: #a06400; --fs-coral: #d98a00; --fs-coral-hi: #f0a91f; --bs-primary: #d98a00; --bs-primary-rgb: 217, 138, 0; --fs-coral-text: #8c5a00; --fs-accent-tint: rgba(217, 138, 0, .10); }
+html[data-bs-theme="dark"][data-fs-accent="blue"], html[data-fs-accent="blue"] [data-bs-theme="dark"] { --fs-coral-text: #7fa9ff; --fs-accent-tint: rgba(91, 146, 245, .14); }
+html[data-bs-theme="dark"][data-fs-accent="teal"], html[data-fs-accent="teal"] [data-bs-theme="dark"] { --fs-coral-text: #4fd8c9; --fs-accent-tint: rgba(44, 196, 180, .14); }
+html[data-bs-theme="dark"][data-fs-accent="green"], html[data-fs-accent="green"] [data-bs-theme="dark"] { --fs-coral-text: #6fdc96; --fs-accent-tint: rgba(79, 199, 122, .14); }
+html[data-bs-theme="dark"][data-fs-accent="violet"], html[data-fs-accent="violet"] [data-bs-theme="dark"] { --fs-coral-text: #b49cff; --fs-accent-tint: rgba(155, 123, 255, .14); }
+html[data-bs-theme="dark"][data-fs-accent="amber"], html[data-fs-accent="amber"] [data-bs-theme="dark"] { --fs-coral-text: #f5c14f; --fs-accent-tint: rgba(240, 169, 31, .14); }
 
 /* density: compact tightens tables, cards and the dashboard */
 /* Compact: the whole interface a step smaller and tighter (rem based sizes, spacing and rows follow the root size). */

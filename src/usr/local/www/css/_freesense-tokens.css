@@ -15,15 +15,22 @@
  * head.inc before _freesense-core.css.
  */
 
-:root {
-	/* surfaces (aliases of the theme palette) */
+/*
+ * Surfaces and text: aliases of the theme palette. An alias is resolved where
+ * it is declared, so it is repeated for every nested theme scope: the top bar
+ * and its menus stay dark (data-bs-theme="dark") in the light theme too.
+ */
+:root,
+[data-bs-theme] {
 	--fs-surface:        var(--bs-body-bg);
 	--fs-surface-raised: var(--bs-secondary-bg);
 	--fs-border:         var(--bs-border-color);
 	--fs-text:           var(--bs-body-color);
 	--fs-text-strong:    var(--bs-emphasis-color);
 	--fs-text-muted:     var(--bs-secondary-color);
+}
 
+:root {
 	/* accent: --fs-coral is for non-text marks only (3.7:1 on white) */
 	--fs-coral-text:     #b8371f;
 	--fs-accent-tint:    rgba(234, 79, 45, 0.10);
@@ -35,6 +42,7 @@
 	--fs-warn:    #8a5a00;
 	--fs-info:    #0b63c4;
 	--fs-neutral: #5b6573;
+	--fs-on-status: #fff;      /* text on a solid status colour (navbar counts) */
 
 	/* chart series: categorical, assigned in this order and never cycled;
 	   more than 8 series fold into "Other" (--fs-series-other) */
@@ -98,6 +106,7 @@
 	--fs-warn:    #facc15;
 	--fs-info:    #60a5fa;
 	--fs-neutral: #9aa4b2;
+	--fs-on-status: #14181f;
 
 	/* chart series: the same hues stepped for the dark surface */
 	--fs-series-1: #3987e5;

@@ -11,6 +11,7 @@
 :root {
 	--fs-coral:    #ea4f2d;
 	--fs-coral-hi: #ff6b4a;
+	--fs-coral-down: #c93d25;
 	--fs-ink:      #14181f;
 	--fs-ink-2:    #1a1f29;
 	--fs-ink-3:    #222a36;
@@ -108,7 +109,7 @@ body#login, body#error {
 	color: var(--fs-text);
 	font-size: .95rem;
 }
-.fs-login__form .form-control::placeholder { color: #5c6675; }
+.fs-login__form .form-control::placeholder { color: #7f8a99; }
 .fs-login__form .form-control:focus {
 	outline: none;
 	border-color: var(--fs-coral);
@@ -120,14 +121,14 @@ body#login, body#error {
 	padding: .7rem 1rem;
 	border: 0;
 	border-radius: 10px;
-	background: var(--fs-coral);
+	background: var(--fs-coral-down);
 	color: #fff;
 	font-weight: 600;
 	font-size: 1rem;
 	cursor: pointer;
 	transition: background .12s ease, transform .02s ease;
 }
-.fs-login__submit:hover { background: var(--fs-coral-hi); color: #fff; }
+.fs-login__submit:hover { background: #a8321c; color: #fff; }
 .fs-login__submit:active { transform: translateY(1px); }
 
 .fs-login__error {

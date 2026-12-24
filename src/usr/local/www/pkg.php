@@ -535,7 +535,7 @@ if ($display_maximum_rows && count($evaledvar) > 0):
 </form>
 
 <style>
-.fs-pkg-letters { display: flex; flex-wrap: wrap; gap: 2px 6px; padding: .4rem 1rem; border-bottom: 1px solid var(--fs-border-color); font-size: var(--fs-fs-sm); }
+.fs-pkg-letters { display: flex; flex-wrap: wrap; gap: 2px 6px; padding: .4rem 1rem; border-bottom: 1px solid var(--fs-border); font-size: var(--fs-fs-sm); }
 .fs-pkg-letters a { min-width: 1.1rem; text-align: center; text-decoration: none; }
 .fs-pkg-letters a[aria-current] { font-weight: 600; color: var(--fs-text-strong); }
 .fs-pkg-filter { width: auto; max-width: 12rem; }

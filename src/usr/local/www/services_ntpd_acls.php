@@ -211,7 +211,7 @@ $acl_rows = array_values(array_filter($networkacl, static function ($r) {
 	</div>
 </div>
 <style>
-.fs-acl-flag { font-family: var(--fs-font-mono); font-weight: 500; background: var(--fs-surface-2, rgba(255, 255, 255, .06)); color: var(--fs-text); border: 1px solid var(--fs-border-color); }
+.fs-acl-flag { font-family: var(--fs-font-mono); font-weight: 500; background: var(--fs-surface-raised); color: var(--fs-text); border: 1px solid var(--fs-border-color); }
 </style>
 <?php
 

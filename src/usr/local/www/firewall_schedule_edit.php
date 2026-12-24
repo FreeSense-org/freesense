@@ -500,7 +500,7 @@ print($form);
 .fs-cal-wd:focus-visible, .fs-cal-day:focus-visible { outline: 2px solid var(--fs-coral); outline-offset: 1px; }
 .fs-cal-wd[aria-pressed="true"] { color: var(--fs-info); }
 .fs-cal-day.fs-cal-weekly { border-color: var(--fs-info); background: color-mix(in srgb, var(--fs-info) 18%, transparent); color: var(--fs-text-strong); }
-.fs-cal-day.fs-cal-date { border-color: var(--fs-coral); background: var(--fs-coral); color: #fff; font-weight: 600; }
+.fs-cal-day.fs-cal-date { border-color: var(--fs-coral-down); background: var(--fs-coral-down); color: #fff; font-weight: 600; }
 .fs-sched-help { margin: var(--fs-sp-3) 0 0; color: var(--fs-text-muted); font-size: var(--fs-fs-xs); }
 .fs-sched-times { display: flex; flex-wrap: wrap; gap: var(--fs-sp-4); }
 .fs-sched-label { display: block; margin-bottom: var(--fs-sp-1); color: var(--fs-text-muted); font-size: var(--fs-fs-sm); font-weight: 500; }

@@ -23,6 +23,10 @@ resting cards (overlays only), no colored panel headings.
 | `--fs-text` | `#1a1f27` | `#e8ecf1` | body text |
 | `--fs-text-muted` | `#5b6573` | `#9aa4b2` | help text, secondary columns, counts |
 
+These are aliases of Bootstrap's palette, declared on `:root` **and** on every `[data-bs-theme]`
+scope. The top bar carries `data-bs-theme="dark"` in the light theme too, so its panels get the dark
+values. A new alias of a `--bs-*` variable goes into that same block, never on `:root` alone.
+
 ## Accent
 
 | Token | Value | Rule |
@@ -31,7 +35,14 @@ resting cards (overlays only), no colored panel headings.
 | `--fs-coral-down` | `#c93d25` | primary button background with white text (5.0:1) |
 | `--fs-coral-text` | light `#b8371f` / dark `#ff6b4a` | coral-colored **text** and links (≥ 4.8:1) |
 
-Never put white text on `--fs-coral` (3.7:1, fails).
+Never put white text on `--fs-coral` (3.7:1, fails); use `--fs-coral-down` (4.8:1 or better in every accent).
+
+The accent is a user choice. For a translucent accent write `rgba(var(--bs-primary-rgb), .14)` or
+`var(--fs-accent-tint)`, never the coral numbers.
+
+Bootstrap's `.btn-outline-secondary/-danger/-success/-warning` and `.text-success/-warning/-danger` take
+their text color from `--fs-text-muted` and the status tokens (`_freesense-components.css`), so they pass
+4.5:1 on every surface of both themes.
 
 ## Status colors
 
@@ -46,7 +57,8 @@ Used only through `fs_badge()` / `.fs-badge--*`. A badge is the text color on a 
 | `info` / `match` | informational | `#0b63c4` | `#60a5fa` | `fa-circle-info` |
 | `neutral` / `disabled` / `unknown` | inactive | `#5b6573` | `#9aa4b2` | `fa-circle-minus` / `fa-ban` |
 
-Color is never the only signal: the badge always has text.
+Color is never the only signal: the badge always has text. Text on a *solid* status color (the counts in
+the top bar) uses `--fs-on-status`.
 
 ## Chart series
 
