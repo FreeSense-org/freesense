@@ -1054,15 +1054,13 @@ function interfaces_edit_save($if, array $post, &$input_errors, ?array &$ctx = n
 		$input_errors[] = gettext("The idle timeout value must be an integer.");
 	}
 	if (($post['pppoe_resethour'] != "") &&
-	    !is_numericint($post['pppoe_resethour']) &&
-	    ($post['pppoe_resethour'] >= 0) &&
-	    ($post['pppoe_resethour'] <= 23)) {
+	    (!is_numericint($post['pppoe_resethour']) ||
+	    ($post['pppoe_resethour'] > 23))) {
 		$input_errors[] = gettext("A valid PPPoE reset hour must be specified (0-23).");
 	}
 	if (($post['pppoe_resetminute'] != "") &&
-	    !is_numericint($post['pppoe_resetminute']) &&
-	    ($post['pppoe_resetminute'] >= 0) &&
-	    ($post['pppoe_resetminute'] <= 59)) {
+	    (!is_numericint($post['pppoe_resetminute']) ||
+	    ($post['pppoe_resetminute'] > 59))) {
 		$input_errors[] = gettext("A valid PPPoE reset minute must be specified (0-59).");
 	}
 	if (($post['pppoe_resetdate'] != "") &&
