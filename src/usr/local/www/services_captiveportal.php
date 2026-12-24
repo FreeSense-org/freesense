@@ -225,7 +225,7 @@ if ($_POST['save']) {
 			$input_errors[] = gettext("The timeout must be at least 1 minute.");
 		} else {
 			foreach (config_get_path('dhcpd', []) as $dhcpd_if => $dhcpd_data) {
-				if (empty($dhcp_data) ||
+				if (empty($dhcpd_data) ||
 				    !array_key_exists('enable', $dhcpd_data) ||
 				    !array_key_exists('cinterface', $_POST) ||
 				    !is_array($_POST['cinterface']) ||
@@ -239,7 +239,8 @@ if ($_POST['save']) {
 					$deftime = $dhcpd_data['defaultleasetime'];
 				}
 
-				if ($timeout > $deftime) {
+				/* the timeout is in minutes, the lease time in seconds */
+				if (($_POST['timeout'] * 60) > $deftime) {
 					$input_errors[] = gettext("Hard timeout must be less than or equal to the Default lease time set on DHCP Server");
 				}
 			}
