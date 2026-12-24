@@ -40,8 +40,8 @@ require_once("filter.inc");
 require_once("shaper.inc");
 require_once("system_advanced_network.inc");
 
-$offload_reboot_msg = gettext('Changing the Hardware Checksum setting requires a system reboot.') . '\n\n' . gettext('Reboot now?');
-$pppoe_reboot_msg = gettext('Changing the PPPoE client support setting requires a system reboot.') . '\n\n' . gettext('Reboot now?');
+$offload_reboot_msg = gettext('Changing the Hardware Checksum setting requires a system reboot.');
+$pppoe_reboot_msg = gettext('Changing the PPPoE client support setting requires a system reboot.');
 
 if ($_POST) {
 	$pconfig = $_POST;
@@ -349,8 +349,8 @@ events.push(function() {
 	setIpv6duid();
 	showHideIpv6duid();
 
-	if (<?=(int)$show_reboot_msg?> && confirm("<?=$reboot_msg?>")) {
-		postSubmit({rebootmode : 'Reboot', Submit: 'Yes'}, 'diag_reboot.php')
+	if (<?=(int)$show_reboot_msg?>) {
+		fsRebootPrompt("<?=$reboot_msg?>");
 	}
 
 });

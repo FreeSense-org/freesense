@@ -191,10 +191,9 @@ $(function() {
 		input.change();
 	});
 
-	// Add confirm to all btn-danger buttons and fa-trash-can icons
-	// Use element title in the confirmation message, or if not available
-	// the element value
-	$('.btn-danger, .fa-trash-can').on('click', function(e){
+	// All btn-danger buttons and fa-trash-can icons ask first, in the shared
+	// confirmation dialog (freesense-ui.js), with a question built from their title or text
+	$('.btn-danger, .fa-trash-can').each(function() {
 		if (($(this).hasClass('no-confirm')) || ($(this).hasClass('icon-embed-btn'))) {
 			return;
 		}
@@ -206,20 +205,7 @@ $(function() {
 			return;
 		}
 
-		var msg = (this.textContent || '').trim().toLowerCase();
-
-		if (!msg)
-			var msg = (this.value || '').trim().toLowerCase();
-
-		var q = 'Are you sure you wish to '+ msg +'?';
-
-		if ($(this).attr('title') != undefined)
-			q = 'Are you sure you wish to '+ $(this).attr('title').toLowerCase() + '?';
-
-		if (!confirm(q)) {
-			e.preventDefault();
-			e.stopPropagation();	// Don't leave ancestor(s) selected.
-		}
+		this.setAttribute('data-fs-confirm-legacy', '');
 	});
 
 	// Add toggle-all when there are multiple checkboxes
@@ -303,7 +289,9 @@ $(function() {
 	// keyboard and scrolls the page on phones and tablets.
 	var coarsePointer = window.matchMedia &&
 		(window.matchMedia('(pointer: coarse)').matches || window.matchMedia('(hover: none)').matches);
-	if (!coarsePointer) {
+	if (document.querySelector('.input-errors') && !document.querySelector('[data-fs-open]')) {
+		// the error summary has the focus (freesense-ui.js)
+	} else if (!coarsePointer) {
 		$('.fs-main').find('input:enabled:visible, textarea:enabled:visible')
 			.not('[type=button], [type=submit], [type=reset], [type=checkbox], [type=radio], [type=search], [type=file], [readonly]')
 			// never a field inside a dashboard widget: it would scroll the dashboard to that widget

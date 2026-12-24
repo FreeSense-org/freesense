@@ -68,7 +68,7 @@
 	<script src="/js/FreeSenseHelpers.js?v=<?=filemtime('/usr/local/www/js/FreeSenseHelpers.js')?>"></script>
 	<script src="/js/polyfills.js?v=<?=filemtime('/usr/local/www/js/polyfills.js')?>"></script>
 	<script src="/vendor/sortable/sortable.js?v=<?=filemtime('/usr/local/www/vendor/sortable/sortable.js')?>"></script>
-	<script src="/js/freesense-ui.js?v=<?=filemtime('/usr/local/www/js/freesense-ui.js')?>" data-fs-i18n="<?=htmlspecialchars(json_encode(['hideAdvanced' => [gettext('Hide Advanced'), gettext('Hide Advanced Options')], 'filterEntries' => gettext('Filter entries'), 'entriesShown' => gettext('%1$s of %2$s shown')]))?>"></script>
+	<script src="/js/freesense-ui.js?v=<?=filemtime('/usr/local/www/js/freesense-ui.js')?>" data-fs-i18n="<?=htmlspecialchars(json_encode(['hideAdvanced' => [gettext('Hide Advanced'), gettext('Hide Advanced Options')], 'filterEntries' => gettext('Filter entries'), 'entriesShown' => gettext('%1$s of %2$s shown'), 'rebootTitle' => gettext('Reboot now?'), 'rebootAction' => gettext('Reboot now'), 'pagerLabel' => gettext('Pages'), 'pagerRows' => gettext('Rows per page'), 'pagerAll' => gettext('All'), 'pagerPrev' => gettext('Previous page'), 'pagerNext' => gettext('Next page'), 'pagerRange' => gettext('%1$s–%2$s of %3$s'), 'selectPage' => gettext('Select all on this page')]))?>"></script>
 
 	<script type="text/javascript" src="/vendor/jquery-treegrid/js/jquery.treegrid.min.js?v=<?=filemtime('/usr/local/www/vendor/jquery-treegrid/js/jquery.treegrid.min.js')?>"></script>
 	<script type="text/javascript" src="/vendor/js-cookie/js.cookie.min.js?v=<?=filemtime('/usr/local/www/vendor/js-cookie/js.cookie.min.js')?>"></script>

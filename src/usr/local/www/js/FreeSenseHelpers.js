@@ -620,6 +620,7 @@ $(function(){
 
 	// IPsec status page and widget actions
 	$(document).on('click', '[id*=ipsecstatus-]', function(event) {
+		var el = this;
 		// Parse out arguments from id
 		var args = this.id.split('-');
 		var act = args[1];
@@ -643,13 +644,22 @@ $(function(){
 			} else {
 				msg = msg + '?';
 			}
-			if (!confirm(msg)) {
+			if (!this.hasAttribute('data-fs-confirm')) {
+				fsConfirm({title: msg, returnFocus: this}).then(function (ok) {
+					if (ok) {
+						ipsec_action(el);
+					}
+				});
 				return false;
 			}
 		}
+		ipsec_action(this);
+		return false;
+
+		function ipsec_action(btn) {
 		// Change to icon to show it is working
-		$(this).children('i').removeClass().addClass('fa-solid fa-gear fa-spin text-success');
-		this.blur();
+		$(btn).children('i').removeClass().addClass('fa-solid fa-gear fa-spin text-success');
+		btn.blur();
 		// POST request to handle the (dis)connect request
 		ajaxRequest = $.ajax(
 			{
@@ -666,10 +676,9 @@ $(function(){
 		);
 		// Once the AJAX call has returned, clear the icon. Will automatically be replaced when widget refreshes.
 		ajaxRequest.done(function (response, textStatus, jqXHR) {
-			$(this).children('i').removeClass();
+			$(btn).children('i').removeClass();
 		});
-		// Stop the browser from adding # to the URL after clicking the link
-		event.preventDefault();
+		}
 	});
 });
 

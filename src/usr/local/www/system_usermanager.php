@@ -160,7 +160,7 @@ $pgtitle = array(gettext("System"), gettext("User Manager"), gettext("Users"));
 $pglinks = array("", "system_usermanager.php", "system_usermanager.php");
 
 if ($act == "new" || $act == "edit" || !empty($input_errors)) {
-	$pgtitle[] = gettext('Edit');
+	$pgtitle[] = $act !== 'new' ? gettext('Edit user') : gettext('Add user');
 	$pglinks[] = "@self";
 } elseif (!$read_only) {
 	fs_page_action(gettext('Add user'), '?act=new', 'fa-plus');
@@ -668,22 +668,28 @@ events.push(function() {
 		hideCheckbox('showkey', true);
 	});
 
-	$('[id^=delcert]').click(function(event) {
-		if (confirm(event.target.title)) {
-			$('#certid').val(event.target.id.match(/\d+$/)[0]);
-			$('#userid').val('<?=$id;?>');
-			$('#act').val('delcert');
-			$('form').submit();
-		}
+	$('[id^=delcert]').click(function() {
+		var item = this;
+		fsConfirm({title: item.title, action: <?=json_encode(gettext('Remove'))?>, returnFocus: item}).then(function (ok) {
+			if (ok) {
+				$('#certid').val(item.id.match(/\d+$/)[0]);
+				$('#userid').val('<?=$id;?>');
+				$('#act').val('delcert');
+				$('form').submit();
+			}
+		});
 	});
 
-	$('[id^=delprivid]').click(function(event) {
-		if (confirm(event.target.title)) {
-			$('#privid').val(event.target.id.match(/\d+$/)[0]);
-			$('#userid').val('<?=$id;?>');
-			$('#act').val('delprivid');
-			$('form').submit();
-		}
+	$('[id^=delprivid]').click(function() {
+		var item = this;
+		fsConfirm({title: item.title + '?', action: <?=json_encode(gettext('Delete'))?>, returnFocus: item}).then(function (ok) {
+			if (ok) {
+				$('#privid').val(item.id.match(/\d+$/)[0]);
+				$('#userid').val('<?=$id;?>');
+				$('#act').val('delprivid');
+				$('form').submit();
+			}
+		});
 	});
 
 	$('#expires').datepicker();

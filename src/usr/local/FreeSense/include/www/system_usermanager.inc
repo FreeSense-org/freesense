@@ -782,7 +782,7 @@ function usermgr_user_priv_table($id, $read_only) {
 		$privhtml .=			'</td>';
 		$privhtml .=			'<td>';
 		if (!$group && !$read_only) {
-			$privhtml .=			'<a class="fa-solid fa-trash-can no-confirm icon-pointer" title="' . gettext('Delete Privilege') . '" id="delprivid' . $i . '"></a>';
+			$privhtml .=			'<a class="fa-solid fa-trash-can no-confirm icon-pointer" role="button" tabindex="0" title="' . gettext('Delete Privilege') . '" id="delprivid' . $i . '"></a>';
 		}
 
 		$privhtml .=			'</td>';
@@ -844,7 +844,7 @@ function usermgr_user_cert_table($id, $read_only) {
 		$certhtml .=		'<td>' . htmlspecialchars($ca['descr']) . '</td>';
 		$certhtml .=		'<td>';
 		if (!$read_only) {
-			$certhtml .=			'<a id="delcert' . $i .'" class="fa-solid fa-trash-can no-confirm icon-pointer" title="';
+			$certhtml .=			'<a id="delcert' . $i .'" class="fa-solid fa-trash-can no-confirm icon-pointer" role="button" tabindex="0" title="';
 			$certhtml .=			gettext('Remove this certificate association? (Certificate will not be deleted)') . '"></a>';
 		}
 		$certhtml .=		'</td>';

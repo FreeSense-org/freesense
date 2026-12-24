@@ -138,7 +138,7 @@
 	 * usepost anchors are confirmed by interceptGET() in FreeSenseHelpers.js.
 	 */
 	document.addEventListener('click', function (e) {
-		var el = e.target.closest ? e.target.closest('[data-fs-confirm]') : null;
+		var el = e.target.closest ? e.target.closest('[data-fs-confirm], [data-fs-confirm-legacy]') : null;
 
 		if (!el || el.hasAttribute('usepost') || el.disabled) {
 			return;
@@ -151,16 +151,19 @@
 		e.preventDefault();
 		e.stopImmediatePropagation();
 
+		var legacy = !el.hasAttribute('data-fs-confirm');
+		var words = (el.getAttribute('title') || el.textContent || el.value || '').trim();
+
 		window.fsConfirm({
-			title: el.getAttribute('data-fs-confirm'),
+			title: legacy ? 'Are you sure you wish to ' + words.toLowerCase() + '?' : el.getAttribute('data-fs-confirm'),
 			detail: el.getAttribute('data-fs-confirm-detail'),
-			action: el.getAttribute('data-fs-confirm-action') || (el.textContent || '').trim() || null,
-			returnFocus: el
+			action: el.getAttribute('data-fs-confirm-action') || (el.textContent || '').trim() || (legacy ? words : '') || null,
+			returnFocus: el.closest('a, button') || el
 		}).then(function (yes) {
 			if (!yes) {
 				return;
 			}
-			if (el.tagName === 'A' && el.href) {
+			if (!legacy && el.tagName === 'A' && el.href) {
 				window.location.href = el.href;
 				return;
 			}
@@ -168,6 +171,22 @@
 			el.click();
 		});
 	}, true);
+
+	/*
+	 * A saved setting needs a reboot: offer it now. message is plain text,
+	 * translated by the page.
+	 */
+	window.fsRebootPrompt = function (message) {
+		window.fsConfirm({
+			title: I18N.rebootTitle || 'Reboot now?',
+			detail: message,
+			action: I18N.rebootAction || 'Reboot now'
+		}).then(function (yes) {
+			if (yes) {
+				window.postSubmit({rebootmode: 'reboot', Submit: 'Yes'}, 'diag_reboot.php');
+			}
+		});
+	};
 
 	/*
 	 * Submit buttons with data-fs-busy show a spinner and mark the form busy

@@ -345,7 +345,6 @@ if ($rebootneeded_ramdisks) {
 	$reboot_msg[] = gettext('The \"Use RAM Disks\" setting has been changed.\nThis requires the firewall to reboot.');
 }
 if (!empty($reboot_msg)) {
-	$reboot_msg[] = gettext('Reboot now?');
 	$reboot_confirm_prompt = implode('\n\n', $reboot_msg);
 }
 
@@ -355,8 +354,8 @@ if (!empty($reboot_msg)) {
 //<![CDATA[
 events.push(function() {
 	// Has the Use ramdisk checkbox changed state?
-	if (<?= (int) !empty($reboot_confirm_prompt) ?> && confirm("<?=$reboot_confirm_prompt?>")) {
-		postSubmit({rebootmode : 'Reboot', Submit: 'Yes'}, 'diag_reboot.php')
+	if (<?= (int) !empty($reboot_confirm_prompt) ?>) {
+		fsRebootPrompt("<?=$reboot_confirm_prompt?>");
 	}
 
 	// source track timeout field is disabled if sticky connections not enabled
