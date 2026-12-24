@@ -390,15 +390,7 @@ if (in_array('pti', $reboot, true)) {
 events.push(function() {
 	var rebootDetail = <?=json_encode(implode(' ', $reboot_msg), JSON_HEX_TAG | JSON_HEX_AMP)?>;
 	if (rebootDetail) {
-		fsConfirm({
-			title: <?=json_encode(gettext('Reboot now?'), JSON_HEX_TAG | JSON_HEX_AMP)?>,
-			detail: rebootDetail,
-			action: <?=json_encode(gettext('Reboot now'), JSON_HEX_TAG | JSON_HEX_AMP)?>
-		}).then(function(yes) {
-			if (yes) {
-				postSubmit({rebootmode: 'reboot', Submit: 'Yes'}, 'diag_reboot.php');
-			}
-		});
+		fsRebootPrompt(rebootDetail);
 	}
 });
 //]]>

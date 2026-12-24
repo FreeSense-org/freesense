@@ -28,9 +28,11 @@ function gettext($s) { return $s; }
 function diag_reboot_fsck_available() { return false; }
 eval(fn_source(file_get_contents("{$inc}/diag_system.inc"), 'diag_reboot_modes'));
 $modes = diag_reboot_modes()['modes'];
-foreach (['system_advanced_misc.php', 'system_advanced_network.php'] as $page) {
-	check(preg_match("/postSubmit\(\{rebootmode : '([^']*)'/", file_get_contents("{$www}/{$page}"), $m) === 1 && isset($modes[$m[1]]),
-	    "{$page} posts an offered reboot method");
+check(preg_match("/postSubmit\(\{rebootmode: '([^']*)'/", file_get_contents("{$www}/js/freesense-ui.js"), $m) === 1 && isset($modes[$m[1]]),
+    'fsRebootPrompt() posts an offered reboot method');
+foreach (['system_advanced_misc.php', 'system_advanced_network.php', 'system_advanced_performance.php'] as $page) {
+	$code = file_get_contents("{$www}/{$page}");
+	check(strpos($code, 'fsRebootPrompt(') !== false && strpos($code, 'rebootmode') === false, "{$page} uses the shared reboot prompt");
 }
 $reboot = file_get_contents("{$www}/diag_reboot.php");
 check(strpos($reboot, "array_key_exists(\$_POST['rebootmode'], \$modeslist)") < strpos($reboot, 'include("head.inc");') &&
