@@ -224,6 +224,7 @@ function nic_ui_save_adapter(array $nic, array $values, int $ncpu): array {
 	}
 
 	$tuning_old = nic_tuning_saved(nic_settings_saved($nic['id']));
+	$mtu_cleared = ($mtu === '' && !empty(nic_settings_saved($nic['id'])['mtu']));
 	$path = nic_ui_store_identity($nic);
 	foreach (array_keys($labels) as $setting) {
 		config_set_path("{$path}/{$setting}", $values['settings'][$setting] ?? 'inherit');
@@ -248,6 +249,8 @@ function nic_ui_save_adapter(array $nic, array $values, int $ncpu): array {
 	}
 	return ['input_errors' => [], 'reboot' => $reboot,
 	    'message' => sprintf(gettext('Settings for %s were saved and applied.'), $nic['device']) .
+	    /* the default depends on the interface and its VLANs, which are set up at boot */
+	    ($mtu_cleared ? ' ' . gettext('The adapter keeps its current MTU until the next reboot.') : '') .
 	    ($reboot ? ' ' . gettext('Queue and descriptor changes take effect after a reboot.') : '')];
 }
 
