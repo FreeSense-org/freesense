@@ -124,7 +124,7 @@ ksort($rolls);
 <?php fs_table_toolbar([
 	'title' => gettext('Vouchers in use'),
 	'search' => gettext('Search vouchers…'),
-	'filters' => (count($rolls) > 1) ? ['roll' => [gettext('All rolls')] + $rolls] : [],
+	'filters' => (count($rolls) > 1) ? ['roll' => ['' => gettext('All rolls')] + $rolls] : [],
 	'noun' => gettext('vouchers'),
 	'noun_one' => gettext('voucher'),
 ]); ?>
