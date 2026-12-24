@@ -17,10 +17,13 @@
 	D.define('notices', {
 		mount: function (w) {
 			w.$body.append(el('ul', 'fs-wlist fs-notice-list'));
-			w.$body.on('click', '[data-dismiss]', function () {
-				var id = $(this).attr('data-dismiss');
-				$(this).prop('disabled', true);
-				FS.api.del('/notices/' + encodeURIComponent(id)).then(function () { w.refresh(); }, function (e) { FS.toast(e.message, 'danger'); });
+			/* on the whole widget: "Dismiss all" is in the footer, outside the body */
+			w.$root.off('click.notices').on('click.notices', '[data-dismiss]', function () {
+				var $b = $(this).prop('disabled', true), id = $b.attr('data-dismiss');
+				FS.api.del('/notices/' + encodeURIComponent(id)).then(function () { w.refresh(); }, function (e) {
+					FS.toast(e.message, 'danger');
+					$b.prop('disabled', false);
+				});
 			});
 		},
 		load: function (w) {

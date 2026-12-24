@@ -84,6 +84,16 @@ $foot = file_get_contents("{$www}/foot.inc");
 check(strpos($head, '$fs_page_css') !== false && strpos($foot, '$fs_page_scripts') !== false, 'pages can add stylesheets and scripts');
 check(strpos($head, 'dashboardcolumns') === false && strpos($head, 'btnstore') === false, 'head.inc has no dashboard column code');
 
+/* The runtime: a failed first load is built again, a layout that was not read is never saved over, paused widgets still load once */
+$run = file_get_contents("{$www}/js/fs-dashboard.js");
+check(strpos($run, 'if (inst.state.failed) rebuild(inst);') !== false, 'a widget whose first load failed builds its DOM again');
+check(strpos($run, 'if (!layoutKnown) return;') !== false && strpos($run, 'function () { return CFG.defaults; }') === false,
+    'a failed layout read neither shows nor saves the default layout');
+check(strpos($core, 'if (!paused) runTask(t);') === false, 'a new task loads once while updates are paused');
+check(strpos(file_get_contents("{$www}/widgets/notices.js"), "w.\$root.off('click.notices').on('click.notices', '[data-dismiss]'") !== false,
+    'Dismiss all, in the footer, is handled');
+check(strpos(file_get_contents("{$www}/widgets/system.js"), 'w.state.info.update_check === false') !== false, 'the update check setting is honoured');
+
 /* No 1.x widget settings remain */
 foreach (['src/etc/inc/auth.inc', 'src/etc/inc/util.inc', 'src/usr/local/www/guiconfig.inc', 'src/usr/local/www/system.php',
     'src/usr/local/www/account.php', 'src/usr/local/FreeSense/include/www/system_general.inc'] as $f) {

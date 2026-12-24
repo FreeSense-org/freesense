@@ -282,21 +282,27 @@
 				'<div class="offcanvas-header"><h2 class="offcanvas-title fs-5" id="fs-nic-drawer-title"></h2>' +
 				'<button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button></div><div class="offcanvas-body"></div></div>').appendTo('body');
 			$o.find('.btn-close').attr('aria-label', T('Close'));
-			drawer = { $o: $o, oc: bootstrap.Offcanvas.getOrCreateInstance($o[0]) };
-			$o.on('hidden.bs.offcanvas', function () {
+			drawer = { $o: $o, oc: bootstrap.Offcanvas.getOrCreateInstance($o[0]), asked: 0 };
+			drawer.stop = function () {
+				drawer.asked++;	/* an answer still on its way is for a drawer that is gone */
 				FS.live.remove('nic-drawer');
 				if (drawer.chart) { drawer.chart.destroy(); drawer.chart = null; }
-			});
+			};
+			$o.on('hidden.bs.offcanvas', drawer.stop);
 		}
+		drawer.stop();
+		var asked = drawer.asked;
 		var $body = drawer.$o.find('.offcanvas-body').empty().append(el('div', 'fs-dash-loading').append('<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>'));
 		drawer.$o.find('.offcanvas-title').text(name);
 		drawer.oc.show();
 		FS.api.get('/status/nics/' + encodeURIComponent(name), null, { batch: false }).then(function (r) {
+			if (asked !== drawer.asked) return;
 			var n = r.data;
 			drawer.$o.find('.offcanvas-title').text(n.description);
 			D.nicDetail($body, n);
 			D.nicLive($body, n.name, function (c) { drawer.chart = c; }, 'nic-drawer');
 		}, function (e) {
+			if (asked !== drawer.asked) return;
 			$body.empty().append(D.empty('fa-plug-circle-xmark', e.message));
 		});
 	};

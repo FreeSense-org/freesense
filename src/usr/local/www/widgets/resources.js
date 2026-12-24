@@ -53,6 +53,13 @@
 		$foot.append(el('span', '', T('Uptime') + ' ').append(el('b', '', F.uptime(d.uptime_seconds))));
 	}
 
+	/* The states history is a count; as a share of the table it needs the limit, which the first live answer brings. */
+	function seedStates(w) {
+		if (!w.state.rawStates || !w.state.lastMax) return;
+		w.state.h.states = w.state.rawStates.map(function (v) { return v == null ? null : v / w.state.lastMax * 100; }).concat(w.state.h.states || []);
+		w.state.rawStates = null;
+	}
+
 	D.define('resources', {
 		mount: function (w) {
 			w.state.h = {};
@@ -62,12 +69,14 @@
 				['cpu', 'mem', 'mbuf'].forEach(function (k) {
 					if (h[k]) w.state.h[k] = h[k].slice(-KEEP / 2).concat(w.state.h[k] || []);
 				});
-				if (h.states && w.state.lastMax) w.state.h.states = h.states.slice(-KEEP / 2).map(function (v) { return v == null ? null : v / w.state.lastMax * 100; });
+				if (h.states) w.state.rawStates = h.states.slice(-KEEP / 2);
+				seedStates(w);
 			}, function () { /* no RRD history yet */ });
 		},
 		load: function (w) {
 			return FS.api.get('/status/system').then(function (r) {
 				w.state.lastMax = r.data.states.max;
+				seedStates(w);
 				render(w, r.data);
 			});
 		}
