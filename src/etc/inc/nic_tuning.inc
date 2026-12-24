@@ -399,6 +399,8 @@ function nic_tuning_notes(array $detect, int $ncpu, string $vm_guest, bool $altq
 		case 'hn':
 			if ($altq) {
 				$notes[] = gettext('Multiqueue is off because ALTQ traffic shaping is on for virtual adapters (Profile view, needs a reboot).');
+			} elseif (!empty($detect['mq_off'])) {
+				$notes[] = gettext('The running kernel started with multiqueue off. Reboot to use every queue the hypervisor offers.');
 			} elseif (($detect['max_queues'] ?? null) === 1 && $ncpu > 1) {
 				$notes[] = sprintf(gettext('The hypervisor gives this adapter one queue, so one CPU handles all of its traffic. In Proxmox VE, ' .
 				    'set Multiqueue on the virtual network device to %d (the number of CPUs), then stop and start the virtual machine.'), $ncpu);
@@ -436,7 +438,10 @@ function nic_tuning_read(string $device, bool $refresh = false): array {
 
 /* What one adapter has right now (nic_tuning_detect() over the live sysctl tree). */
 function nic_tuning_adapter(string $device, bool $refresh = false): array {
-	return nic_tuning_detect($device, nic_tuning_read($device, $refresh));
+	$detect = nic_tuning_detect($device, nic_tuning_read($device, $refresh));
+	/* vtnet reports one queue while multiqueue is off, whatever the hypervisor offers (the boot before the first with loader.conf) */
+	$detect['mq_off'] = ($detect['driver'] === 'vtnet') && ((string)get_single_sysctl('hw.vtnet.mq_disable') === '1');
+	return $detect;
 }
 
 /*

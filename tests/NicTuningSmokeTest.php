@@ -122,6 +122,7 @@ check(nic_tuning_notes($vt, 4, 'kvm') === [], 'Four queues need no advice.');
 $vt_one = nic_tuning_detect('vtnet0', ['max_vq_pairs' => '1', 'act_vq_pairs' => '1'] + $vt_nodes);
 check(count(nic_tuning_notes($vt_one, 4, 'kvm')) === 1 && nic_tuning_notes($vt_one, 1, 'kvm') === [],
     'One queue from the hypervisor gets the Proxmox advice when there is more than one CPU.');
+check(strpos(nic_tuning_notes(['mq_off' => true] + $vt_one, 4, 'kvm')[0], 'Reboot') !== false, 'Before the first reboot the advice is to reboot.');
 check(count(nic_tuning_notes($vt_one, 4, 'kvm', true)) === 1 && strpos(nic_tuning_notes($vt_one, 4, 'kvm', true)[0], 'ALTQ') !== false,
     'With ALTQ on, the advice names ALTQ instead of the hypervisor.');
 
