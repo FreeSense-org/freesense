@@ -73,7 +73,7 @@ if ((!empty($act) &&
     ($act != 'new') &&
     !$thiscrl) ||
     (in_array($act, ['del', 'delcert'], true) && empty($_POST))) {
-	FreeSenseHeader("system_camanager.php");
+	FreeSenseHeader("system_crlmanager.php");
 	$act="";
 	$savemsg = gettext("Invalid CRL reference.");
 	$class = "danger";
@@ -108,7 +108,8 @@ switch ($act) {
 		}
 		break;
 	case 'delcert':
-		$rv = pki_crl_unrevoke($crl_item_config, $_POST['certref']);
+		/* an entry revoked by serial has no certificate reference */
+		$rv = pki_crl_unrevoke($crl_item_config, $_POST['certref'], $_POST['serial'] ?? null);
 		if ($rv === null) {
 			FreeSenseHeader("system_crlmanager.php");
 			exit;
@@ -212,6 +213,14 @@ if ($act == "new" || $act == gettext("Save")) {
 		$pconfig['caref']
 	));
 
+	/* the form comes back after an input error */
+	$form->addGlobal(new Form_Input(
+		'act',
+		null,
+		'hidden',
+		'new'
+	));
+
 	$form->add($section);
 
 	$section = new Form_Section('Existing Certificate Revocation List');
@@ -267,13 +276,13 @@ if ($act == "new" || $act == gettext("Save")) {
 		'descr',
 		'*Descriptive name',
 		'text',
-		$thiscrl['descr']
+		$input_errors ? $pconfig['descr'] : $thiscrl['descr']
 	));
 
 	$section->addInput(new Form_Textarea(
 		'crltext',
 		'*CRL data',
-		!empty($thiscrl['text']) ? base64_decode($thiscrl['text']) : ''
+		$input_errors ? $pconfig['crltext'] : base64_decode($thiscrl['text'] ?? '')
 	))->setHelp('Paste a Certificate Revocation List in X.509 CRL format here.');
 
 	$form->addGlobal(new Form_Input(
@@ -305,14 +314,14 @@ if ($act == "new" || $act == gettext("Save")) {
 		'descr',
 		'*Descriptive name',
 		'text',
-		$crl['descr']
+		$input_errors ? $pconfig['descr'] : $crl['descr']
 	));
 
 	$section->addInput(new Form_Input(
 		'lifetime',
 		'CRL Lifetime (Days)',
 		'number',
-		$crl['lifetime'],
+		$input_errors ? $pconfig['lifetime'] : $crl['lifetime'],
 		['max' => $max_lifetime]
 	));
 
@@ -320,7 +329,7 @@ if ($act == "new" || $act == gettext("Save")) {
 		'serial',
 		'CRL Serial',
 		'number',
-		$crl['serial'],
+		$input_errors ? $pconfig['serial'] : $crl['serial'],
 		['min' => '0']
 	));
 
@@ -359,7 +368,7 @@ if ($act == "new" || $act == gettext("Save")) {
 						<td><?=$openssl_crl_status[$cert['reason']]; ?></td>
 						<td><?=date("D M j G:i:s T Y", $cert['revoke_time']); ?></td>
 						<td class="list">
-							<a href="system_crlmanager.php?act=delcert&amp;id=<?=$crl['refid']; ?>&amp;certref=<?=$cert['refid']; ?>" usepost>
+							<a href="system_crlmanager.php?act=delcert&amp;id=<?=$crl['refid']; ?>&amp;<?=!empty($cert['refid']) ? 'certref=' . $cert['refid'] : 'serial=' . urlencode($serial)?>" usepost>
 								<i class="fa-solid fa-trash-can" title="<?=gettext("Delete this certificate from the CRL")?>" alt="<?=gettext("Delete this certificate from the CRL")?>"></i>
 							</a>
 						</td>
