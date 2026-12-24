@@ -1859,7 +1859,7 @@ $pki_inc = file_get_contents("{$root}/src/usr/local/FreeSense/include/www/system
 foreach (array('system_camanager.php' => array('pki_ca_methods()', 'pki_ca_delete($id)', "pki_ca_form('edit', \$thisca)", "pki_ca_form('new', null, \$_POST['method'])",
     'pki_ca_save($pconfig, $id ?? null, $act, $savemsg)', 'pki_ca_signing_list()', 'pki_key_lengths()', 'pki_key_types()'),
     'system_crlmanager.php' => array('pki_crl_methods()', 'pki_crl_cleanup()', 'pki_crl_delete($id)', "pki_crl_new_form(\$_REQUEST['method'], \$_REQUEST['caref'])",
-    'pki_crl_revoke($pconfig, $_POST)', "pki_crl_unrevoke(\$crl_item_config, \$_POST['certref'])", 'pki_crl_export($crl_item_config)',
+    'pki_crl_revoke($pconfig, $_POST)', "pki_crl_unrevoke(\$crl_item_config, \$_POST['certref'], \$_POST['serial'] ?? null)", 'pki_crl_export($crl_item_config)',
     'pki_crl_save($pconfig, $crl_item_config, $act)', 'pki_crl_method_list(', 'pki_crl_cert_list($crl, $id)', 'pki_crl_ca_list()')) as $page => $calls) {
 	$src = file_get_contents("{$root}/src/usr/local/www/{$page}");
 	foreach ($calls as $call) {
@@ -3386,7 +3386,7 @@ $f4_page = function ($p) use ($root) { return file_get_contents("{$root}/src/usr
 check_api(strpos($f4_page('status_services.php'), '$savemsg = status_services_control($_POST[\'mode\'], $service_name, $_REQUEST);') !== false &&
     !preg_match('/service_control_(start|stop|restart)\(/', $f4_page('status_services.php')) && strpos($f4_page('status_services.php'), 'sleep(5);') !== false,
     'status_services.php controls services through status_services_control() (and still waits 5 s)');
-check_api(strpos($f4_page('diag_reboot.php'), 'if (!diag_reboot_run($_POST[\'rebootmode\'])) {') !== false && strpos($f4_page('diag_reboot.php'), '$rebootmodes = diag_reboot_modes();') !== false &&
+check_api(strpos($f4_page('diag_reboot.php'), 'diag_reboot_run($_POST[\'rebootmode\']);') !== false && strpos($f4_page('diag_reboot.php'), '$rebootmodes = diag_reboot_modes();') !== false &&
     !preg_match('/system_reboot|nextboot|notify_all_remote/', $f4_page('diag_reboot.php')) && strpos($f4_page('diag_reboot.php'), "if (g_get('debug')) {") !== false,
     'diag_reboot.php reboots through diag_system.inc (debug guard kept)');
 check_api(strpos($f4_page('diag_halt.php'), 'diag_halt_run();') !== false && !preg_match('/system_halt|notify_all_remote/', $f4_page('diag_halt.php')) &&

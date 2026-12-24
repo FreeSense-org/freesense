@@ -204,6 +204,49 @@ foreach (['diag_pf_info.php', 'diag_limiter_info.php', 'status_logs_filter_dynam
 	check(strpos(file_get_contents("{$www}/{$page}"), "'X-Requested-With': 'XMLHttpRequest'") !== false, "{$page} polls as an automatic request");
 }
 
+/* PPPoE reset times are checked against the clock, the check runs as the page runs it. */
+$iface = file_get_contents("{$inc}/interfaces_edit.inc");
+$from = strpos($iface, "if ((\$post['pppoe_resethour']");
+$reset = substr($iface, $from, strpos($iface, "if ((\$post['pppoe_resetdate']") - $from);
+function is_numericint($value) { return ctype_digit((string)$value); }
+foreach ([['', '', 0], ['0', '0', 0], ['23', '59', 0], ['24', '0', 1], ['99', '60', 2], ['x', '-1', 2]] as list($hour, $minute, $errors)) {
+	$post = ['pppoe_resethour' => $hour, 'pppoe_resetminute' => $minute];
+	$input_errors = [];
+	eval($reset);
+	check(count($input_errors) === $errors, "PPPoE reset time '{$hour}:{$minute}'");
+}
+
+/* IPsec: proposal rows are numbered from 0. */
+check(strpos(file_get_contents("{$www}/vpn_ipsec_phase1.php"), "\n\$counter = 0;\n") !== false, 'the first phase 1 proposal row has number 0');
+
+/* Package pages: posted rows, with line breaks as the appliance stores them. */
+eval(fn_source(file_get_contents("{$www}/pkg_edit.php"), 'pkg_rows_from_post'));
+function unixnewlines($text) { return str_replace("\r", '', $text); }
+$rows = pkg_rows_from_post([['fieldname' => 'host', 'type' => 'input'], ['fieldname' => 'note', 'type' => 'textarea']],
+    ['host0' => 'a', 'note0' => "1\r\n2", 'host2' => 'b', 'hostname' => 'no', 'myhost1' => 'no']);
+check($rows === [0 => ['host' => 'a', 'note' => "1\n2"], 2 => ['host' => 'b']], 'the posted rows of a package page');
+
+/* A CRL entry revoked by serial is the one that is removed. */
+eval(fn_source(file_get_contents("{$inc}/system_certificates.inc"), 'pki_crl_unrevoke'));
+function crl_get_entry_serial($entry) { return $entry['serial']; }
+function cert_unrevoke($cert, &$crl) { $GLOBALS['unrevoked'] = $cert['serial']; return true; }
+function openvpn_refresh_crls() {}
+function ipsec_configure() {}
+$crl = ['item' => ['descr' => 'crl', 'cert' => [['serial' => '5', 'refid' => '', 'descr' => ''], ['serial' => '7', 'refid' => 'r7', 'descr' => 'c'], ['serial' => '9', 'refid' => '', 'descr' => '']]]];
+check(pki_crl_unrevoke($crl, '') === null, 'no reference and no serial removes nothing');
+pki_crl_unrevoke($crl, null, '5');
+check($unrevoked === '5', 'an entry revoked by serial is removed by its serial');
+pki_crl_unrevoke($crl, 'r7');
+check($unrevoked === '7', 'an entry with a certificate is removed by its reference');
+check(strpos(file_get_contents("{$www}/system_crlmanager.php"), "'serial=' . urlencode(\$serial)") !== false, 'the CRL page names the serial');
+
+/* The LDAP container picker answers with a dialog also when the server does not answer. */
+require_once("{$www}/classes/Modal.class.php");
+function ldap_get_user_ous($show, $authcfg) { return []; }
+eval(fn_source(file_get_contents("{$inc}/system_authservers.inc"), 'authsrv_ldap_containers_html'));
+$html = authsrv_ldap_containers_html(array_fill_keys(['port', 'basedn', 'host', 'scope', 'binddn', 'bindpw', 'urltype', 'proto', 'authcn', 'cert'], ''));
+check((strpos($html, 'id="containers"') !== false) && (strpos($html, 'Could not connect to the LDAP server') !== false), 'a failed LDAP lookup keeps the dialog');
+
 /* Pages are UTF-8. */
 foreach (array_merge(glob("{$www}/*.php"), glob("{$www}/*.inc"), glob("{$www}/js/*.js"), glob("{$www}/widgets/*")) as $file) {
 	check(mb_check_encoding(file_get_contents($file), 'UTF-8'), basename($file) . ' is valid UTF-8');
