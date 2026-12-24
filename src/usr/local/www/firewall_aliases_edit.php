@@ -359,7 +359,7 @@ if ((isset($id) && config_get_path('aliases/alias/' . $id)) && !preg_match("/url
 		'Export to file',
 		null,
 		'fa-solid fa-download'
-	))->addClass('btn-primary');
+	))->addClass('btn-outline-secondary');
 }
 
 $form->addGlobal(new Form_Button(

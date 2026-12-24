@@ -752,13 +752,13 @@ if (in_array($act, array('new', 'edit')) || (($_POST['save'] == gettext("Save"))
 			'Export Private Key',
 			null,
 			'fa-solid fa-key'
-		))->addClass('btn-primary');
+		))->addClass('btn-outline-secondary');
 		$form->addGlobal(new Form_Button(
 			'exportp12',
 			'Export PKCS#12',
 			null,
 			'fa-solid fa-box-archive'
-		))->addClass('btn-primary');
+		))->addClass('btn-outline-secondary');
 	}
 
 	print $form;

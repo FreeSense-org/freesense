@@ -51,6 +51,21 @@ class Form_Element
 		return $this;
 	}
 
+	public function hasClass(string $class): bool
+	{
+		$classes = $this->_attributes['class'] ?? array();
+		if (is_array($classes)) {
+			$classes = implode(' ', array_keys($classes));	// addClass('a b') is one key
+		}
+
+		return in_array($class, explode(' ', (string)$classes), true);
+	}
+
+	public function getAttribute(string $key)
+	{
+		return $this->_attributes[$key] ?? null;
+	}
+
 	public function setAttribute($key, $value = null)
 	{
 		$this->_attributes[ $key ] = $value;

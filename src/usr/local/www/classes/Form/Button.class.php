@@ -71,6 +71,22 @@ class Form_Button extends Form_Input
 			unset($this->_attributes['name']);
 	}
 
+	/* An invisible copy of this submit button that posts the same name and value (Form::_defaultButton()). */
+	public function defaultCopy(): string
+	{
+		$copy = new Form_Element('button', false, array_diff_key($this->_attributes, array_flip(array('id', 'icon', 'title', 'hidden', 'href'))));
+		$copy->setAttribute('class', 'visually-hidden');
+		$copy->setAttribute('tabindex', '-1');
+		$copy->setAttribute('aria-hidden', 'true');
+
+		return $copy . '</button>';
+	}
+
+	public function hasOwnName(): bool
+	{
+		return true;
+	}
+
 	protected function _getInput()
 	{
 		$input = parent::_getInput();

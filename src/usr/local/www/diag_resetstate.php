@@ -96,10 +96,10 @@ $has_sourcetracking = diag_resetstate_sourcetracking_available();
 			<p class="fs-reset-none" id="reset-none" hidden role="alert"><?=gettext("Please select at least one reset option")?></p>
 		</div>
 		<div class="panel-footer">
+			<a class="btn btn-outline-secondary" href="diag_dump_states.php"><?=gettext('Cancel')?></a>
 			<button type="submit" class="btn btn-danger no-confirm" name="Submit" value="Reset" id="Submit">
 				<i class="fa-solid fa-trash-can icon-embed-btn" aria-hidden="true"></i><?=gettext('Reset')?>
 			</button>
-			<a class="btn btn-outline-secondary" href="diag_dump_states.php"><?=gettext('Cancel')?></a>
 		</div>
 	</div>
 </form>

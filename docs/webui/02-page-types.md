@@ -65,7 +65,7 @@ Edit schedule                                   (h1: "Add …" or "Edit …")
 ┌ Time ranges ─────────────────────────── (entry grid, see 03) ────┐
 └──────────────────────────────────────────────────────────────────┘
 ▔▔ sticky action bar ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-  [💾 Save]  Cancel
+                                                   Cancel  [💾 Save]
 ```
 
 Rules:
@@ -80,7 +80,7 @@ Rules:
 
 **Pilot:** `system_advanced_misc.php`. Use it for singleton configuration.
 
-Same shell as the Editor, with these differences: there's no Cancel (Settings has no list to return to), tabs are common, and the h1 is the area name ("Advanced", "NTP"). Sections are ordered from most used to least used, and the sticky bar holds **Save** only.
+Same shell as the Editor, with these differences: there's no Cancel (Settings has no list to return to), tabs are common, and the h1 is the area name ("Advanced", "NTP"). Sections are ordered from most used to least used, and the sticky bar holds **Save** only (right-aligned, like every button row).
 
 A settings page that also shows records (overrides, mappings, targets) gets those records split into their own tab or view, as List pages.
 

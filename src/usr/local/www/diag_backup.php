@@ -333,14 +333,14 @@ if (!empty($package_restore_preview) && empty($input_errors)):
 				</tbody>
 			</table>
 		</div>
-		<div class="panel-footer d-flex flex-wrap gap-2">
+		<div class="panel-footer d-flex flex-wrap justify-content-end gap-2">
+			<a class="btn btn-outline-secondary" href="diag_backup.php"><?=gettext('Cancel')?></a>
 			<button type="submit" name="package_restore_apply" value="1" class="btn btn-danger"
 			    data-fs-confirm="<?=gettext('Restore this configuration now?')?>"
 			    data-fs-confirm-detail="<?=gettext('The current configuration is replaced and the firewall reboots.')?>"
 			    data-fs-confirm-action="<?=gettext('Restore')?>">
 				<i class="fa-solid fa-arrow-rotate-left icon-embed-btn" aria-hidden="true"></i><?=gettext('Apply Sanitized Restore')?>
 			</button>
-			<a class="btn btn-outline-secondary" href="diag_backup.php"><?=gettext('Cancel')?></a>
 		</div>
 	</div>
 </form>

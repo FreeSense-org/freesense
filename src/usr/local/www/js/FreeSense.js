@@ -253,7 +253,12 @@ $(function() {
 			});
 		});
 
-		advButt.insertAfter($('#save'));
+		var bar = $('#save').closest('.fs-actionbar');
+		if (bar.length) {
+			advButt.prependTo(bar);	// Save stays last
+		} else {
+			advButt.insertAfter($('#save'));
+		}
 
 		$('.auto-advanced').parents('.form-group').each(function() {
 			bootstrap.Collapse.getOrCreateInstance(this, {toggle: true});

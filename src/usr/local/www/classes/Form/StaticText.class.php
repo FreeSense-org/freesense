@@ -34,6 +34,11 @@ class Form_StaticText extends Form_Input
 		$this->_text = $text;
 	}
 
+	public function hasOwnName(): bool
+	{
+		return true;
+	}
+
 	protected function _getInput()
 	{
 		return $this->_text;

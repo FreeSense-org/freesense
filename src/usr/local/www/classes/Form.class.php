@@ -34,6 +34,7 @@ class Form extends Form_Element
 	);
 	protected $_sections = array();
 	protected $_global = array();
+	protected $_submit;	// the form's own button (Save), given to the constructor
 
 	public function __construct($submit = null, $enabled = true)
 	{
@@ -57,7 +58,7 @@ class Form extends Form_Element
 		}
 
 		if (false !== $submit)
-			$this->addGlobal($submit);
+			$this->_submit = $this->addGlobal($submit);
 
 		if (!isset($this->_attributes['action']))
 			$this->_attributes['action'] = $_SERVER['REQUEST_URI'];
@@ -104,22 +105,60 @@ class Form extends Form_Element
 		throw new Exception('Form does not have a parent');
 	}
 
+	/*
+	 * One row: other buttons first, Cancel, a dangerous action, the primary
+	 * button last (docs/webui/03-components.md, Button rows). Buttons of the
+	 * same kind keep the order in which the page added them.
+	 */
+	protected function _orderButtons(array $buttons): array
+	{
+		$rank = function (Form_Button $button): int {
+			if ($button === $this->_submit)
+				return 3;
+			if ($button->hasClass('btn-primary'))
+				return 2;
+
+			return $button->hasClass('btn-danger') ? 1 : 0;
+		};
+		usort($buttons, fn($a, $b) => $rank($a) <=> $rank($b));	// a stable sort
+
+		return $buttons;
+	}
+
+	/*
+	 * Enter in a text field presses the first submit button of the form. When
+	 * another submit button comes before the last (primary) one, an invisible
+	 * copy of the primary goes first, so Enter still saves, with or without JS.
+	 */
+	protected function _defaultButton(array $buttons): string
+	{
+		$is_submit = fn($button) => (strtolower((string)$button->getType()) == 'submit');
+		$primary = end($buttons);
+
+		if (!$is_submit($primary) || !array_filter(array_slice($buttons, 0, -1), $is_submit))
+			return '';
+
+		return $primary->defaultCopy();
+	}
+
 	public function __toString()
 	{
 		$element = parent::__toString();
 		$html = implode('', $this->_sections);
-		$buttons = '';
+		$buttons = array();
 
 		foreach ($this->_global as $global)
 		{
 			if ($global instanceof Form_Button)
-				$buttons .= $global;
+				$buttons[] = $global;
 			else
 				$html .= $global;
 		}
 
 		if (!empty($buttons))
 		{
+			$buttons = $this->_orderButtons($buttons);
+			$buttons = $this->_defaultButton($buttons) . implode('', $buttons);
 			$group = new Form_Element;
 			/* fs-actionbar: sticky Save/Apply bar (docs/webui/03-components.md) */
 			$group->addClass('col-sm-'. Form::MAX_INPUT_WIDTH, 'col-sm-offset-'. Form::LABEL_WIDTH, 'fs-actionbar');

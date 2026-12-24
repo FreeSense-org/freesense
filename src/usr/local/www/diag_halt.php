@@ -87,10 +87,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 			</ul>
 		</div>
 		<div class="panel-footer">
+			<a href="/index.php" class="btn btn-outline-secondary"><?=gettext("Cancel")?></a>
 			<button type="submit" class="btn btn-danger" name="save" value="<?=gettext("Halt")?>" title="<?=gettext("Halt the system and power off")?>">
 				<i class="fa-solid fa-power-off icon-embed-btn" aria-hidden="true"></i><?=gettext('Halt now')?>
 			</button>
-			<a href="/index.php" class="btn btn-outline-secondary"><?=gettext("Cancel")?></a>
 		</div>
 	</div>
 </form>

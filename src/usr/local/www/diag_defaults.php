@@ -81,11 +81,11 @@ include("head.inc");
 <?php endif; ?>
 		</div>
 		<div class="panel-footer">
-			<button name="Submit" type="submit" class="btn btn-danger" value=" <?=gettext("Yes")?> " title="<?=gettext("Perform a factory reset")?>">
-				<i class="fa-solid fa-arrow-rotate-left icon-embed-btn" aria-hidden="true"></i><?=gettext("Reset to factory defaults")?>
-			</button>
 			<button name="Submit" type="submit" class="btn btn-outline-secondary" value=" <?=gettext("No")?> " title="<?=gettext("Return to the dashboard")?>">
 				<?=gettext("Cancel")?>
+			</button>
+			<button name="Submit" type="submit" class="btn btn-danger" value=" <?=gettext("Yes")?> " title="<?=gettext("Perform a factory reset")?>">
+				<i class="fa-solid fa-arrow-rotate-left icon-embed-btn" aria-hidden="true"></i><?=gettext("Reset to factory defaults")?>
 			</button>
 		</div>
 	</div>

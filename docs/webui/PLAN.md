@@ -47,7 +47,7 @@ Newer pages (REST API, remote backup) already use a cleaner idiom: icons in head
 | Type | Used for | Layout |
 |---|---|---|
 | **List** | collections of records (aliases, VLANs, users, overrides…) | header + Add → tabs → toolbar → table → empty state |
-| **Editor** | one record (`*_edit.php`, `?act=edit`) | header "Add X" / "Edit X" → form sections → sticky action bar (Save, Cancel) |
+| **Editor** | one record (`*_edit.php`, `?act=edit`) | header "Add X" / "Edit X" → form sections → sticky action bar (Cancel, Save) |
 | **Settings** | singleton config (System › Advanced, NTP, SNMP…) | header → tabs → sections → sticky Save bar; advanced options collapsed |
 | **Status** | read-only live data (gateways, leases, IPsec, services) | header + refresh → summary tiles → tables with search |
 | **Tool** | diagnostics (ping, DNS, test port, capture, command) | input card with Run → output (mono console or table) |

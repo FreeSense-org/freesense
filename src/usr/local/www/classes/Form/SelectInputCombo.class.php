@@ -48,6 +48,10 @@ class Form_SelectInputCombo extends Form_Input {
 		);
 
 		$this->_select->addClass("match-selection");
+		$name_text = Form_Group::plainTitle($this->getTitle());
+		if ($name_text !== '') {
+			$this->_select->setAttribute('aria-label', $name_text);
+		}
 
 		return $this;
 	}

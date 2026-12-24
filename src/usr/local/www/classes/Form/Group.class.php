@@ -34,6 +34,7 @@ class Form_Group extends Form_Element
 	protected $_labelTarget;
 	protected $_help;
 	protected $_helpParams = array();
+	protected $_labelId;
 
 	public function __construct($title)
 	{
@@ -93,6 +94,65 @@ class Form_Group extends Form_Element
 		return $this;
 	}
 
+	/* A title as plain, translated text: without the "required" star and markup. */
+	public static function plainTitle($title): string
+	{
+		$title = trim(strip_tags((string)$title));
+
+		return ($title === '') ? '' : ltrim(gettext($title), '*');
+	}
+
+	/* An id for this group's label or help text, unique on the page and the same on every render. */
+	protected function _uid(): string
+	{
+		static $count = 0;
+
+		if (!isset($this->_labelId))
+			$this->_labelId = 'fs-label-' . ++$count;
+
+		return $this->_labelId;
+	}
+
+	/*
+	 * Give every field a name for screen readers. The label only gets a "for"
+	 * when the user wants clicks on it to reach the field, so it is referenced
+	 * with aria-labelledby. In a group of several fields, and in rows that JS
+	 * copies, each field gets its own text instead. Returns whether the label
+	 * is referenced.
+	 */
+	protected function _nameInputs(): bool
+	{
+		$group = self::plainTitle($this->_title);
+		$copied = $this->hasClass('repeatable') || $this->hasClass('user-duplication') || $this->hasClass('user-duplication-horiz');
+		$referenced = false;
+
+		foreach ($this->_inputs as $input)
+		{
+			if ($input->getAttribute('aria-labelledby') === $this->_uid())
+				$referenced = true;	// rendered before
+			if ($input->hasOwnName() || $input->hasAttribute('aria-label') || $input->hasAttribute('aria-labelledby') ||
+			    (strtolower((string)$input->getType()) == 'hidden'))
+				continue;
+
+			if ((count($this->_inputs) == 1) && !$copied && ($group !== ''))
+			{
+				$input->setAttribute('aria-labelledby', $this->_uid());
+				$referenced = true;
+				continue;
+			}
+
+			$own = self::plainTitle($input->getTitle());
+			if (($group !== '') && ($own !== '') && ($own !== $group))
+				$own = $group . ': ' . $own;
+			if ($own === '')
+				$own = $group;
+			if ($own !== '')
+				$input->setAttribute('aria-label', $own);
+		}
+
+		return $referenced;
+	}
+
 	protected function _getHelp()
 	{
 		if (empty($this->_help))
@@ -103,9 +163,17 @@ class Form_Group extends Form_Element
 
 		$help = $this->_help;
 
+		$id = '';
+		if (isset($this->_labelTarget) && !$this->hasClass('repeatable') && !$this->hasClass('user-duplication') &&
+		    !$this->hasClass('user-duplication-horiz')) {
+			$help_id = 'fs-help-' . $this->_uid();
+			$this->_labelTarget->addDescribedBy($help_id);
+			$id = ' id="' . $help_id . '"';
+		}
+
 		return <<<EOT
 	{$group}
-		<span class="form-text help-block">
+		<span class="form-text help-block"{$id}>
 			{$help}
 		</span>
 	</div>
@@ -139,6 +207,7 @@ EOT;
 			$input->setWidth($spaceLeft / count($missingWidth));
 		}
 
+		$target = null;
 		$hidden = false;
 		if (strtolower((string)$this->_labelTarget->getType()) == 'hidden') {
 			$hidden = true;
@@ -150,14 +219,15 @@ EOT;
 			$target = $this->_labelTarget->getId();
 		}
 
+		$help = $this->_getHelp();	// before the inputs: it adds aria-describedby
+		$named = $this->_nameInputs();
 		$inputs = implode('', $this->_inputs);
-		$help = $this->_getHelp();
 
 		if (!$user_settings['webgui']['webguileftcolumnhyper']) {
 			$target = null;
 		}
 
-		$label = new Form_Element('label', false, ['for' => $target]);
+		$label = new Form_Element('label', false, ['for' => $target, 'id' => $named ? $this->_uid() : null]);
 		$label->addClass('col-sm-'.Form::LABEL_WIDTH, 'control-label');
 
 		$title = '';

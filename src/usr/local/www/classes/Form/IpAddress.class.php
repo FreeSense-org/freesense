@@ -82,6 +82,7 @@ class Form_IpAddress extends Form_Input
 		);
 
 		$this->_mask->addClass("pfIpMask");
+		$this->_mask->setAttribute('aria-label', gettext('Prefix length'));
 
 		if ($auto)
 			$this->_auto = true;

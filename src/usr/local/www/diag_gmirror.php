@@ -245,10 +245,10 @@ if ($_REQUEST["action"]):
 <?php endif; ?>
 		</div>
 		<div class="panel-footer">
+			<a class="btn btn-outline-secondary" href="diag_gmirror.php"><?=gettext('Cancel')?></a>
 			<button type="submit" name="confirm" class="btn btn-danger no-confirm" value="<?=gettext("Confirm")?>" data-fs-busy="true">
 				<i class="fa-solid fa-check icon-embed-btn" aria-hidden="true"></i><?=gettext("Confirm")?>
 			</button>
-			<a class="btn btn-outline-secondary" href="diag_gmirror.php"><?=gettext('Cancel')?></a>
 		</div>
 	</div>
 <?php

@@ -244,15 +244,15 @@ the command prompt and file editor. A red-edged card with a reading width of 48r
 		<ul class="fs-danger-list"><li>…</li></ul>
 	</div>
 	<div class="panel-footer">
-		<button class="btn btn-danger" …>Reboot now</button>
 		<a class="btn btn-outline-secondary" href="/">Cancel</a>
+		<button class="btn btn-danger" …>Reboot now</button>
 	</div>
 </div>
 ```
 
 | Class | Use |
 |---|---|
-| `.fs-danger-card` | red edge, title icon in red, footer as a wrapping button row, max-width 48rem |
+| `.fs-danger-card` | red edge, title icon in red, footer as a right-aligned button row (Cancel, then the action), max-width 48rem |
 | `.fs-danger-card--wide` | full width (command prompt, edit file) |
 | `.fs-danger-body` | padded body; `.fs-danger-list` for the consequences (no bottom margin when last) |
 | `.fs-danger-wait` | centered "Rebooting…" state after the action (icon, `h2`, muted `p`); the icon is coral, override per page |
@@ -438,6 +438,14 @@ that contains `adv` or `toggle` (`btnadvopts`, `btnsrctoggle`, `btnsrcadv` …).
 neutral class (`btn-outline-secondary`) with such an id or `data-fs-advanced`; the open state is read from the
 translated "Hide Advanced" / "Hide Advanced Options" text.
 
+## Field names (shared)
+
+The Form classes name every field for screen readers: a single field refers to its row's label
+(`aria-labelledby`), fields that share a row and rows that JS copies get an `aria-label` ("Ports: From"),
+and help text is tied with `aria-describedby` (`fs-help-<id>`). Give each `Form_Input` in a group a title;
+an `aria-label` the page sets itself wins. Whether a click on the label reaches the field stays the
+user's choice ("Left Column Labels").
+
 ## Form markup and focus (shared)
 
 - Help text is emitted as `<span class="form-text help-block">` and the IP/mask separator as
@@ -509,6 +517,12 @@ Secondary page buttons (Test, Download) go into the same bar via `addGlobal`. Ed
 ```php
 fs_form_cancel($form, 'firewall_schedule.php');   // before print($form)
 ```
+
+The bar follows the button-row rule whatever order the page adds its buttons in: other buttons, Cancel,
+a `btn-danger` action, and the primary button last (the button given to `new Form()`, else the
+`btn-primary` one). When another submit button comes before the primary, the form also gets an invisible
+copy of the primary as its first submit button, so Enter in a field still saves. Give a bar one
+`btn-primary` at most; exports and "Save & …" variants are `btn-outline-secondary`.
 
 ## Alerts
 

@@ -137,6 +137,24 @@ class Form_Input extends Form_Element
 		return $this;
 	}
 
+	/* Whether the field already has a visible name of its own, apart from the group's label (a checkbox's text, a button). */
+	public function hasOwnName(): bool
+	{
+		return false;
+	}
+
+	/* Point screen readers at an element with an explanation; several ids add up. */
+	public function addDescribedBy(string $id)
+	{
+		$ids = array_filter(explode(' ', (string)($this->_attributes['aria-describedby'] ?? '')));
+		if (!in_array($id, $ids, true)) {
+			$ids[] = $id;
+		}
+		$this->_attributes['aria-describedby'] = implode(' ', $ids);
+
+		return $this;
+	}
+
 	public function getWidth()
 	{
 		return $this->_columnWidth;
@@ -268,6 +286,15 @@ class Form_Input extends Form_Element
 			unset($this->_attributes['show-output']);
 		}
 
+		/* tie the help text to the field; rows that JS copies (repeatable) keep theirs unnamed, so no id is doubled */
+		$help_id = '';
+		$id = (string)$this->getId();
+		if (!empty($this->_help) && ($id !== '') && !preg_match('/\s/', $id) &&
+		    (($this->_parent === null) || !$this->_parent->hasClass('repeatable'))) {
+			$help_id = 'fs-help-' . $id;
+			$this->addDescribedBy($help_id);
+		}
+
 		$input = $this->_getInput();
 		$column = (string)$this->column;
 
@@ -278,7 +305,7 @@ class Form_Input extends Form_Element
 		$help = '';
 		if (!empty($this->_help))
 		{
-			$help = '<span class="form-text help-block">'. $this->_help .'</span>';
+			$help = '<span class="form-text help-block"' . (($help_id !== '') ? ' id="' . htmlspecialchars($help_id) . '"' : '') . '>'. $this->_help .'</span>';
 		}
 
 		return <<<EOT

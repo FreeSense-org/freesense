@@ -152,10 +152,10 @@ $checked = array_key_first($modeslist);
 			</div>
 		</div>
 		<div class="panel-footer">
+			<a href="/index.php" class="btn btn-outline-secondary"><?=gettext('Cancel')?></a>
 			<button type="submit" class="btn btn-danger" name="Submit" value="Submit">
 				<i class="fa-solid fa-power-off icon-embed-btn" aria-hidden="true"></i><?=gettext('Reboot now')?>
 			</button>
-			<a href="/index.php" class="btn btn-outline-secondary"><?=gettext('Cancel')?></a>
 		</div>
 	</div>
 </form>

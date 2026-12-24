@@ -54,6 +54,11 @@ class Form_Checkbox extends Form_Input
 		return $this;
 	}
 
+	public function hasOwnName(): bool
+	{
+		return !empty($this->_description) || is_numeric($this->_description);
+	}
+
 	protected function _getInput()
 	{
 		$input = parent::_getInput();

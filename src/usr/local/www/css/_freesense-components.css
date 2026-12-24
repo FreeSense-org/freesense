@@ -377,6 +377,7 @@ form > .fs-actionbar {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
+	justify-content: flex-end;   /* one row: Cancel, then the primary button last (Form::_orderButtons) */
 	gap: var(--fs-sp-2);
 	width: 100%;
 	max-width: none;
@@ -388,10 +389,6 @@ form > .fs-actionbar {
 	box-shadow: var(--fs-shadow-sticky);
 }
 form > .fs-actionbar .btn + .btn { margin-left: 0; }
-form > .fs-actionbar .fs-actionbar-cancel { margin-left: var(--fs-sp-2); }
-@media (min-width: 768px) {
-	form > .fs-actionbar { padding-left: calc(16.66667% + var(--fs-sp-3)); }
-}
 
 /* ============================ Console output =========================== */
 .fs-console {
@@ -490,7 +487,7 @@ form > .fs-actionbar .fs-actionbar-cancel { margin-left: var(--fs-sp-2); }
 .fs-danger-list { margin: 0 0 var(--fs-sp-3); padding-left: 1.25rem; }
 .fs-danger-list:last-child { margin-bottom: 0; }
 .fs-danger-list li + li { margin-top: var(--fs-sp-1); }
-.fs-danger-card .panel-footer { display: flex; flex-wrap: wrap; gap: var(--fs-sp-2); padding: var(--fs-sp-3) var(--fs-sp-4); }
+.fs-danger-card .panel-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--fs-sp-2); padding: var(--fs-sp-3) var(--fs-sp-4); }
 /* "Rebooting…" / "Halting…" state shown after the action was confirmed */
 .fs-danger-wait { display: flex; flex-direction: column; align-items: center; gap: var(--fs-sp-2); padding: var(--fs-sp-6) var(--fs-sp-4); text-align: center; }
 .fs-danger-wait > i { color: var(--fs-coral); font-size: var(--fs-fs-xl); }
@@ -679,9 +676,6 @@ form > .fs-actionbar .fs-actionbar-cancel { margin-left: var(--fs-sp-2); }
 
 /* row actions rendered as submit buttons (forms per row, e.g. boot environments) */
 button.fs-action { padding: 0; border: 0; background: none; line-height: 1; }
-
-/* action bar for hand-built forms (no Form-class label column to line up with) */
-form > .fs-actionbar.fs-actionbar--plain { padding-left: var(--fs-sp-4); }
 
 /* the row of the item in use (e.g. the running boot environment) */
 tr.fs-row-current > td:first-child { box-shadow: inset 3px 0 0 var(--fs-coral); }

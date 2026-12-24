@@ -1296,6 +1296,13 @@
 			control.id = uid + '-control';
 		} else if (select.getAttribute('aria-label')) {
 			control.setAttribute('aria-label', select.getAttribute('aria-label'));
+		} else if (select.getAttribute('aria-labelledby')) {
+			control.id = uid + '-control';
+			/* the label and the chosen items (the button's own text) */
+			control.setAttribute('aria-labelledby', select.getAttribute('aria-labelledby') + ' ' + control.id);
+		}
+		if (select.getAttribute('aria-describedby')) {
+			control.setAttribute('aria-describedby', select.getAttribute('aria-describedby'));
 		}
 		var chips = document.createElement('span');
 		chips.className = 'fs-multiselect-chips';
@@ -1553,7 +1560,11 @@
 		search.setAttribute('aria-label', t('search', 'Search…'));
 		root.querySelector('.fs-checklist-only span').textContent = t('only', 'Selected only');
 		empty.textContent = t('empty', 'Nothing matches the search.');
-		list.setAttribute('aria-label', select.getAttribute('aria-label') || t('search', ''));
+		if (select.getAttribute('aria-labelledby')) {
+			list.setAttribute('aria-labelledby', select.getAttribute('aria-labelledby'));
+		} else {
+			list.setAttribute('aria-label', select.getAttribute('aria-label') || t('search', ''));
+		}
 
 		var groups = {};
 		var items = [];

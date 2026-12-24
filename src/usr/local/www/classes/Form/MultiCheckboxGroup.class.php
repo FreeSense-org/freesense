@@ -35,11 +35,14 @@ class Form_MultiCheckboxGroup extends Form_Group
 		$element = Form_Element::__toString();
 		$column = new Form_Element;
 		$column->addClass('checkbox', 'multi', 'col-sm-10');
+		$column->setAttribute('role', 'group');
+		$column->setAttribute('aria-labelledby', $this->_uid());
 
-		$inputs = implode('', $this->_inputs);
 		$help = $this->_getHelp();
+		$inputs = implode('', $this->_inputs);
 
 		$label = new Form_Element('label');
+		$label->setAttribute('id', $this->_uid());
 		$label->addClass('col-sm-'.Form::LABEL_WIDTH, 'control-label');
 
 		if (!empty(trim($this->_title)) || is_numeric($this->_title))
