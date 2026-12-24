@@ -266,9 +266,64 @@
 /* ================================================================= */
 
 /* System */
-.fs-sys-hero { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 2px 0 10px; }
-.fs-sys-name { font-size: 1.2rem; font-weight: 700; color: var(--fs-text-strong); letter-spacing: -.01em; }
-.fs-sys-ver { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: var(--fs-fs-sm); color: var(--fs-text-muted); }
+.fs-sys { container-type: inline-size; display: grid; gap: 14px; }
+.fs-sys-hero { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.fs-sys-id { min-width: 0; }
+.fs-sys-name { font-size: 1.35rem; font-weight: 700; line-height: 1.25; letter-spacing: -.01em; color: var(--fs-text-strong); overflow-wrap: anywhere; }
+.fs-sys-ver { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 4px; font-size: var(--fs-fs-sm); color: var(--fs-text-muted); }
+.fs-sys-ver .fs-wtag { border-radius: 99px; padding: 0 9px; }
+.fs-sys-up { flex: none; text-align: right; }
+.fs-sys-up b { display: block; margin-top: 2px; font-family: var(--fs-font-mono); font-size: 1rem; font-weight: 600; color: var(--fs-text-strong); font-variant-numeric: tabular-nums; }
+.fs-sys-cap { display: block; font-size: .6875rem; font-weight: 500; text-transform: uppercase; letter-spacing: .07em; color: var(--fs-text-muted); }
+.fs-sysload { display: grid; gap: 10px; }
+.fs-sys-card { min-width: 0; border: 1px solid var(--fs-d-line); border-radius: 12px; background: color-mix(in srgb, var(--fs-d-card-2) 45%, var(--fs-d-card)); }
+.fs-sys-cpu { --fs-sys-track: color-mix(in srgb, var(--fs-text-muted) 20%, transparent); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 14px; }
+.fs-sys-cputop { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; }
+.fs-sys-use { flex: none; }
+.fs-sys-big { display: block; margin-top: 2px; font-family: var(--fs-font-mono); font-size: 2rem; font-weight: 600; line-height: 1.1; color: var(--fs-text-strong); font-variant-numeric: tabular-nums; }
+.fs-sys-big small { font-size: 1.05rem; color: var(--fs-text-muted); }
+.fs-syscores { display: flex; flex: 0 1 auto; gap: 4px; align-items: flex-end; justify-content: flex-end; min-width: 0; height: 44px; }
+.fs-syscore { flex: 0 1 12px; width: 12px; min-width: 1px; height: 100%; display: flex; align-items: flex-end; border-radius: 3px; background: var(--fs-sys-track); overflow: hidden; }
+.fs-syscores.is-many { gap: 1px; }
+.fs-syscores.is-many .fs-syscore { border-radius: 1px; }
+.fs-syscore i { display: block; width: 100%; background: var(--fs-series-1); border-radius: inherit; }
+.fs-syscore.is-warn i { background: var(--fs-warn); }
+.fs-syscore.is-crit i { background: var(--fs-block); }
+.fs-sys-loads { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-top: 12px; border-top: 1px solid var(--fs-d-line); }
+.fs-sys-loads span { display: block; font-size: .6875rem; color: var(--fs-text-muted); }
+.fs-sys-loads b { display: block; margin-top: 1px; font-family: var(--fs-font-mono); font-size: .9rem; font-weight: 500; color: var(--fs-text-strong); font-variant-numeric: tabular-nums; }
+.fs-sys-split { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--fs-fs-xs); color: var(--fs-text-muted); }
+.fs-sys-split b { font-family: var(--fs-font-mono); font-weight: 400; color: var(--fs-text-strong); font-variant-numeric: tabular-nums; }
+.fs-sys-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+/* without swap there are three: the first one takes a whole row */
+.fs-sys-tile:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+.fs-sys-tile { display: grid; gap: 8px; align-content: start; padding: 12px; }
+.fs-sys-tilehead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.fs-sys-tilehead b { font-family: var(--fs-font-mono); font-size: 1.1rem; font-weight: 600; color: var(--fs-text-strong); font-variant-numeric: tabular-nums; }
+.fs-sys-tile .fs-meter { height: 6px; background: color-mix(in srgb, var(--fs-text-muted) 20%, transparent); }
+.fs-sys-tile small { font-size: var(--fs-fs-xs); color: var(--fs-text-muted); }
+.fs-sys-change { display: flex; gap: 10px; padding: 12px; border-radius: 12px; font-size: var(--fs-fs-xs);
+	border: 1px solid color-mix(in srgb, var(--fs-series-1) 28%, var(--fs-d-line)); background: color-mix(in srgb, var(--fs-series-1) 7%, var(--fs-d-card)); }
+.fs-sys-change[hidden] { display: none; }
+.fs-sys-change > i { margin-top: 2px; color: var(--fs-series-1); font-size: .9rem; }
+.fs-sys-change > div { flex: 1 1 auto; min-width: 0; }
+.fs-sys-changehead { display: flex; justify-content: space-between; gap: 8px; }
+.fs-sys-changehead strong { font-weight: 600; color: var(--fs-text-strong); }
+.fs-sys-changehead span { font-family: var(--fs-font-mono); color: var(--fs-text-muted); }
+.fs-sys-changetext { margin-top: 3px; line-height: 1.45; overflow-wrap: anywhere; }
+.fs-sys-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; margin-bottom: 4px; border: 1px solid var(--fs-d-line); border-radius: 10px; background: var(--fs-d-card-2); }
+.fs-sys-tabs button { min-height: 34px; padding: 0 6px; border: 0; border-radius: 7px; background: transparent; color: var(--fs-text-muted); font-size: var(--fs-fs-xs); font-weight: 600; cursor: pointer; transition: background-color var(--fs-t-fast), color var(--fs-t-fast); }
+.fs-sys-tabs button:hover { color: var(--fs-text-strong); }
+.fs-sys-tabs button[aria-selected="true"] { background: color-mix(in srgb, var(--fs-series-1) 20%, var(--fs-d-card)); color: var(--fs-text-strong); }
+/* the panels share one cell, so changing the tab never changes the height of the widget */
+.fs-sys-panels { display: grid; }
+.fs-sys-panel { grid-area: 1 / 1; min-width: 0; visibility: hidden; }
+.fs-sys-panel.is-current { visibility: visible; }
+.fs-sys .fs-kv > div { grid-template-columns: 104px minmax(0, 1fr); padding: 10px 4px; }
+.fs-sys .fs-kv dd .fs-dot { width: 8px; height: 8px; margin-right: 7px; box-shadow: none; }
+.fs-sys .fs-kv dd .fs-dot[data-status="off"] { box-shadow: inset 0 0 0 1.5px var(--fs-text-muted); }
+/* a wide widget: the four meters in one row */
+@container (min-width: 760px) { .fs-sys-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } .fs-sys-tile:first-child:nth-last-child(odd) { grid-column: span 2; } }
 
 /* Resources */
 .fs-res { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 12px; text-align: center; }
@@ -408,16 +463,6 @@
 }
 .fs-qa:hover, .fs-qa:focus-visible { border-color: var(--fs-d-accent); color: var(--fs-text-strong); }
 .fs-qa i { font-size: 1.1rem; color: var(--fs-coral-text); }
-
-/* System: CPU load */
-.fs-sysload { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 18px; padding: 4px 0 12px; margin-bottom: 4px; border-bottom: 1px solid var(--fs-d-line); }
-.fs-syscpu { grid-column: 1 / -1; }
-.fs-sysm small, .fs-syscpu small { font-size: var(--fs-fs-xs); }
-.fs-syscores { display: flex; gap: 3px; align-items: flex-end; height: 28px; margin: 8px 0 4px; }
-.fs-syscore { flex: 1 1 0; max-width: 18px; height: 100%; display: flex; align-items: flex-end; border-radius: 3px; background: var(--fs-d-card-2); overflow: hidden; }
-.fs-syscore i { display: block; width: 100%; background: var(--fs-series-1); border-radius: 3px; transition: height .5s ease; }
-.fs-syscore.is-warn i { background: var(--fs-warn); }
-.fs-syscore.is-crit i { background: var(--fs-block); }
 
 /* ---- loading placeholders and motion ---- */
 .fs-widget-body { position: relative; }
