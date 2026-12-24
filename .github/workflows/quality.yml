@@ -101,6 +101,7 @@ jobs:
               StatusMetricsSmokeTest \
               RestApiLogCursorSmokeTest \
               WebUiPrefsSmokeTest \
+              WebUiRegressionSmokeTest \
               RestApiSchemaSmokeTest \
               RestApiInterfacesConfigSmokeTest \
               RestApiUpdateCenterSmokeTest \
