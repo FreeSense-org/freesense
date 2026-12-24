@@ -126,7 +126,7 @@ $fs_page_scripts = ['/js/fs-core.js', '/vendor/uplot/uPlot.iife.min.js', '/js/fs
 foreach (array_keys($catalogue) as $type) {
 	$fs_page_scripts[] = "/widgets/{$type}.js";
 }
-fs_page_action(gettext('Add widget'), '#', 'fa-plus', 'primary',
+fs_page_action(gettext('Add widget'), '#', 'fa-plus', 'secondary',
     ['data-bs-toggle' => 'offcanvas', 'data-bs-target' => '#fs-dash-catalogue', 'role' => 'button', 'aria-controls' => 'fs-dash-catalogue']);
 fs_page_action(gettext('Edit layout'), '#', 'fa-table-cells-large', 'secondary', ['data-fs-dash-edit' => '', 'role' => 'button', 'aria-pressed' => 'false']);
 fs_page_action(gettext('Live'), '#', 'fa-pause', 'secondary',

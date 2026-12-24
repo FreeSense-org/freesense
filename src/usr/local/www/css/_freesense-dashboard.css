@@ -303,7 +303,9 @@
 .fs-nic-spark { height: 28px; }
 .fs-nic[data-link="down"] .fs-nic-addr, .fs-nic[data-link="admin_down"] .fs-nic-addr, .fs-nic[data-link="down"] .fs-nic-bps { color: var(--fs-text-muted); }
 [data-size="md"] .fs-nic { grid-template-columns: auto 1fr auto; }
-[data-size="md"] .fs-nic-addr, [data-size="md"] .fs-nic-spark { display: none; }
+/* narrow: the addresses move to a second line under the name */
+[data-size="md"] .fs-nic-addr { grid-column: 2 / -1; grid-row: 2; }
+[data-size="md"] .fs-nic-spark { display: none; }
 [data-size="md"] .fs-nic-rate { grid-template-columns: auto; }
 [data-size="xl"] .fs-nic, [data-size="full"] .fs-nic { grid-template-columns: auto minmax(140px, 1fr) minmax(160px, 1.4fr) minmax(120px, .8fr) auto; }
 .fs-nic-meta { display: none; font-size: var(--fs-fs-xs); color: var(--fs-text-muted); }
@@ -311,7 +313,9 @@
 .fs-nic-meta span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 575.98px) {
 	.fs-nic, [data-size] .fs-nic { grid-template-columns: auto 1fr auto; }
-	.fs-nic-addr, .fs-nic-spark, .fs-nic-meta { display: none !important; }
+	.fs-nic .fs-nic-addr { grid-column: 2 / -1; grid-row: 2; }
+	.fs-nic-spark, .fs-nic-meta { display: none !important; }
+	.fs-nic .fs-nic-rate { grid-template-columns: auto; }
 }
 
 /* Interface detail (drawer and the Interface detail widget) */
