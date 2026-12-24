@@ -657,7 +657,8 @@ $pkgname_bold = '<b>' . $pkgname . '</b>';
 
 if ($firmwareupdate) {
 	$panel_heading_txt = gettext("Updating the system");
-	$pkg_success_txt = gettext('Upgrade will continue after the system restarts. Please do not reset or power off.');
+	$pkg_success_txt = gettext('The update is installed. No restart is needed.');
+	$pkg_reboot_txt = gettext('Upgrade will continue after the system restarts. Please do not reset or power off.');
 	$pkg_fail_txt = gettext('System update failed!');
 	$pkg_wait_txt = gettext('Please wait while the system update completes.');
 } else if ($pkgmode == 'delete' || $pkgmode == 'removecustom') {
@@ -881,17 +882,15 @@ function showOutput(force) {
 	}
 }
 
-// Display a success banner
-function show_success() {
+// Display a success banner. reboot: the update restarts the firewall
+function show_success(reboot) {
 	window.onbeforeunload = null; // the page reloads itself next
 	setRunState('success');
 	$('#progressbar').addClass('bg-success');
-	if (!"<?=$firmwareupdate?>") {
-		$('#final').removeClass("alert-info").addClass("alert-success");
-	} else {
-		$('#final').addClass("alert-warning");
-	}
-	if ("<?=$pkgmode?>" != "reinstallall") {
+	$('#final').removeClass("alert-info").addClass(reboot ? "alert-warning" : "alert-success");
+	if (reboot) {
+		$('#final').text(<?=json_encode($pkg_reboot_txt ?? '')?>);
+	} else if ("<?=$pkgmode?>" != "reinstallall") {
 		$('#final').html("<?=$pkg_success_txt?>");
 	} else {
 		$('#final').html("<?=gettext('Reinstallation of all packages successfully completed.')?>");
@@ -927,6 +926,13 @@ function show_info() {
 	$('#final').show();
 }
 
+// The check gave no versions: say so instead of "Checking for updates"
+function versions_unavailable() {
+	$('#installed_version, #version').text('-');
+	$('#uptodate').html('<i class="fa-solid fa-triangle-exclamation text-danger"></i> <span class="text-danger">' + '<?=gettext("Unable to check for updates")?>' + "</span>");
+	$('#unable').show();
+}
+
 function get_firmware_versions() {
 	var ajaxVersionRequest;
 
@@ -940,8 +946,14 @@ function get_firmware_versions() {
 			}
 		});
 
+	ajaxVersionRequest.fail(versions_unavailable);
+
 	// Deal with the results of the above ajax call
 	ajaxVersionRequest.done(function (response, textStatus, jqXHR) {
+		if (fsSessionEnded(response)) {
+			versions_unavailable();
+			return;
+		}
 		var json = new Object;
 
 		json = (typeof response === 'string') ? JSON.parse(response) : response;
@@ -973,8 +985,9 @@ function get_firmware_versions() {
 			}
 		} else if (json && json.pkg_version_error) {
 			$('#uptodate').html('<i class="fa-solid fa-triangle-exclamation text-danger"></i> <span class="text-danger">' + '<?=gettext("Unable to check for updates")?>' + "</span>" + "<br/>" + json.pkg_version_error);
+			$('#installed_version, #version').text('-');
 		} else {
-			$('#uptodate').html('<i class="fa-solid fa-triangle-exclamation text-danger"></i> <span class="text-danger">' + '<?=gettext("Unable to check for updates")?>' + "</span>");
+			versions_unavailable();
 		}
 	});
 }
@@ -1048,7 +1061,7 @@ function render_update_notes(notes) {
 			var row = $('<div>').addClass('list-group-item bg-transparent px-0 d-flex gap-3');
 			row.append($('<span>').addClass('text-' + styles[type]).append($('<i>').addClass('fa-solid fa-' + icons[type])));
 			var body = $('<div>'); body.append($('<div>').addClass('fw-semibold').text(change.title || ''));
-			var meta = [change.scope || '', typeof change.date === 'string' ? change.date : ''].filter(Boolean).join(' · ');
+			var meta = [change.scope || '', typeof change.date === 'string' ? change.date : ''].filter(Boolean).join(' Â· ');
 			if (meta) body.append($('<div>').addClass('small text-body-secondary').text(meta));
 			row.append(body); newList.append(row);
 		});
@@ -1069,7 +1082,7 @@ function render_update_notes(notes) {
 	var builds = notes && Number.isInteger(notes.notes_builds) ? notes.notes_builds : 0;
 	var since = notes && typeof notes.notes_since === 'string' ? notes.notes_since.slice(0, 10) : '';
 	if (builds > 0) {
-		$('#update_notes_asof').text((builds === 1 ? '<?=gettext('Changes in the latest build')?>' : '<?=gettext('Changes in the latest builds')?> (' + builds + ')') + (since ? ' · <?=gettext('since')?> ' + since : '')).show();
+		$('#update_notes_asof').text((builds === 1 ? '<?=gettext('Changes in the latest build')?>' : '<?=gettext('Changes in the latest builds')?> (' + builds + ')') + (since ? ' Â· <?=gettext('since')?> ' + since : '')).show();
 	} else {
 		$('#update_notes_asof').hide();
 	}
@@ -1182,6 +1195,11 @@ function getLogsStatus() {
 
 	// Deal with the results of the above ajax call
 	ajaxRequest.done(function (response, textStatus, jqXHR) {
+		// The run goes on; only this page lost its session
+		if (fsSessionEnded(response)) {
+			closeRunOverlay();
+			return;
+		}
 		var json = new Object;
 
 		json = (typeof response === 'string') ? JSON.parse(response) : response;
@@ -1223,7 +1241,7 @@ function getLogsStatus() {
 			}
 			// Now we need to determine if the installation/removal was successful, and tell the user. Not as easy as it sounds :)
 			if ((json.pid == "stopped") && (progress == 0) && (json.exitstatus == 0)) {
-				show_success();
+				show_success("<?=$firmwareupdate?>" && json.reboot_needed == "yes");
 				repeat = false;
 
 				// The package has been installed/removed successfully but any menu changes that result will not be visible
@@ -1332,7 +1350,7 @@ events.push(function() {
 	// we only need to re-populate the progress indicator and the status banner
 	if ("<?=$completed?>") {
 		setProgress('progressbar', 100, false);
-		show_success();
+		show_success(<?=json_encode($firmwareupdate && $reboot_needed)?>);
 		setTimeout(scrollToBottom, 200, true); /* force scroll */
 	}
 
