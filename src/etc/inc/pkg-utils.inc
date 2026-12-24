@@ -943,6 +943,31 @@ function refresh_package_generated_metadata($package_name) {
 	return true;
 }
 
+/*
+ * Note in a package's entry what the firewall needs from it besides info.xml:
+ * the function that gives its rules (discover_pkg_rules()) and the paths of
+ * its settings. Returns whether the rule function was missing.
+ */
+function pkg_entry_set_hooks($package_name, array $pkg_config) {
+	$pkgid = get_package_id($package_name);
+	if ($pkgid == -1) {
+		return false;
+	}
+	$path = "installedpackages/package/{$pkgid}";
+	if (!empty($pkg_config['name'])) {
+		$restore_config_path = freesense_package_restore_xml_path($pkg_config['name']);
+		if ($restore_config_path !== '') {
+			config_set_path("{$path}/restore_config_paths", $restore_config_path);
+		}
+	}
+	$hook = $pkg_config['filter_rules_needed'] ?? '';
+	if (empty($hook) || (config_get_path("{$path}/filter_rule_function") === $hook)) {
+		return false;
+	}
+	config_set_path("{$path}/filter_rule_function", $hook);
+	return true;
+}
+
 function install_package_xml($package_name) {
 	if (($pkg_info = read_package_config($package_name)) == false) {
 		return false;
@@ -1002,23 +1027,10 @@ function install_package_xml($package_name) {
 	update_status(gettext("Loading package configuration... "));
 	$pkg_config = parse_xml_config_pkg("/usr/local/pkg/" .
 	    $pkg_info['configurationfile'], "packagegui");
-	if (!empty($pkg_config['name'])) {
-		$restore_config_path =
-		    freesense_package_restore_xml_path($pkg_config['name']);
-		if ($restore_config_path !== '') {
-			config_set_path(
-			    "installedpackages/package/{$pkgid}/restore_config_paths",
-			    $restore_config_path
-			);
-		}
-	}
+	pkg_entry_set_hooks($package_name, $pkg_config);
 	update_status(gettext("done.") . "\n");
 	update_status(gettext("Configuring package components...") .
 	    "\n");
-	if (!empty($pkg_config['filter_rules_needed'])) {
-		config_set_path("installedpackages/package/{$pkgid}/filter_rule_function",
-						$pkg_config['filter_rules_needed']);
-	}
 	/* modify system files */
 
 	/* if a require exists, include it.  this will
@@ -1074,6 +1086,13 @@ function install_package_xml($package_name) {
 			update_status(gettext("done.") . "\n");
 		}
 	}
+	/*
+	 * The package's own commands may have read the configuration again, which
+	 * drops what was only set in memory above: without its filter_rule_function
+	 * the firewall never asks the package for its rules.
+	 */
+	$pkgid = get_package_id($package_name);
+	$rules_hook_lost = pkg_entry_set_hooks($package_name, $pkg_config);
 	/* sidebar items */
 	update_package_generated_metadata($pkg_info, $pkg_config);
 	if (is_array($pkg_config['menu'])) {
@@ -1100,6 +1119,10 @@ function install_package_xml($package_name) {
 
 	update_status(gettext("Writing configuration... "));
 	write_config($changedesc);
+	/* rules built meanwhile are missing this package's */
+	if ($rules_hook_lost && function_exists('filter_configure')) {
+		filter_configure();
+	}
 	logger(LOG_INFO, localize_text("Successfully installed package: %s.",
 	    $pkg_info['name']));
 	update_status(gettext("done.") . "\n");

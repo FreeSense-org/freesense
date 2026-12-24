@@ -78,6 +78,7 @@ jobs:
               AuditRemediationSmokeTest \
               PackageRegistrationSmokeTest \
               PackageRestoreSmokeTest \
+              PackageRuleHookSmokeTest \
               PackageRuntimeCompatibilitySmokeTest \
               RepositoryTrustSmokeTest \
               NicSettingsSmokeTest \
