@@ -115,8 +115,8 @@ fs_tabs('firewall-nat', 'firewall_nat_npt.php');
 			<table id="ruletable" class="table table-hover table-rowdblclickedit" data-fs-rowselect>
 				<thead>
 					<tr>
-						<th><input type="checkbox" id="selectAll" name="selectAll" /></th>
-						<th><!-- icon --></th>
+						<th><input type="checkbox" id="selectAll" name="selectAll" aria-label="<?=gettext('Select all')?>" /></th>
+						<th><span class="visually-hidden"><?=gettext('Status')?></span></th>
 						<th><?=gettext("Interface")?></th>
 						<th><?=gettext("External Prefix")?></th>
 						<th><?=gettext("Internal prefix")?></th>
@@ -142,10 +142,11 @@ fs_tabs('firewall-nat', 'firewall_nat_npt.php');
 ?>
 					<tr id="fr<?=$i;?>" <?=$trclass?>>
 						<td >
-							<input type="checkbox" id="frc<?=$i;?>" name="rule[]" value="<?=$i;?>"/>
+							<input type="checkbox" id="frc<?=$i;?>" name="rule[]" value="<?=$i;?>" aria-label="<?=fs_h(sprintf(gettext('Select %s'), $natent['descr'] ?: sprintf(gettext('mapping %d'), $i + 1)))?>"/>
 						</td>
 						<td>
-							<a href="?act=toggle&amp;id=<?=$i?>" usepost>
+							<a href="?act=toggle&amp;id=<?=$i?>" usepost
+							    aria-label="<?=fs_h(sprintf(isset($natent['disabled']) ? gettext('Enable %s') : gettext('Disable %s'), $natent['descr'] ?: sprintf(gettext('mapping %d'), $i + 1)))?>">
 								<i class="fa-solid <?= ($iconfn == "pass") ? "fa-check":"fa-xmark"?>" title="<?=gettext("click to toggle enabled/disabled status")?>"></i>
 							</a>
 						</td>
@@ -185,7 +186,7 @@ fs_tabs('firewall-nat', 'firewall_nat_npt.php');
 						</td>
 						<td>
 <?php
-					echo $textss . htmlspecialchars($natent['descr']) . '&nbsp;' . $textse;
+					echo $textss . (isset($natent['disabled']) ? fs_badge('disabled') . ' ' : '') . htmlspecialchars($natent['descr']) . '&nbsp;' . $textse;
 ?>
 						</td>
 						<td>

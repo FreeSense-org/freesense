@@ -179,8 +179,8 @@ $system_aliases_hosts = get_reserved_table_names('', 'host,network,url,urltable'
 			<table id="ruletable" class="table table-hover table-rowdblclickedit" data-fs-rowselect>
 				<thead>
 					<tr>
-						<th><input type="checkbox" id="selectAll" name="selectAll" /></th>
-						<th><!-- status	  --></th>
+						<th><input type="checkbox" id="selectAll" name="selectAll" aria-label="<?=gettext('Select all')?>" /></th>
+						<th><span class="visually-hidden"><?=gettext('Status')?></span></th>
 						<th><?=gettext("Interface")?></th>
 						<th><?=gettext("Source")?></th>
 						<th><?=gettext("Source Port")?></th>
@@ -219,7 +219,7 @@ $system_aliases_hosts = get_reserved_table_names('', 'host,network,url,urltable'
 
 					<tr id="fr<?=$i;?>" <?=$trclass?>>
 						<td >
-							<input type="checkbox" id="frc<?=$i;?>" name="rule[]" value="<?=$i;?>"/>
+							<input type="checkbox" id="frc<?=$i;?>" name="rule[]" value="<?=$i;?>" aria-label="<?=fs_h(sprintf(gettext('Select %s'), $natent['descr'] ?: sprintf(gettext('mapping %d'), $i + 1)))?>"/>
 						</td>
 
 						<td>
@@ -230,7 +230,8 @@ $system_aliases_hosts = get_reserved_table_names('', 'host,network,url,urltable'
 <?php
 				else:
 ?>
-							<a href="?act=toggle&amp;id=<?=$i?>" usepost>
+							<a href="?act=toggle&amp;id=<?=$i?>" usepost
+							    aria-label="<?=fs_h(sprintf(isset($natent['disabled']) ? gettext('Enable %s') : gettext('Disable %s'), $natent['descr'] ?: sprintf(gettext('mapping %d'), $i + 1)))?>">
 								<i class="fa-solid <?= ($iconfn == "pass") ? "fa-check":"fa-xmark"?>" title="<?=gettext("Click to toggle enabled/disabled status")?>"></i>
 							</a>
 
@@ -253,11 +254,11 @@ $system_aliases_hosts = get_reserved_table_names('', 'host,network,url,urltable'
 									<?=str_replace('_', '_<wbr>', htmlspecialchars(pprint_address($natent['source'], $nat_srctype_flags)))?>
 								</a>
 							<?php elseif ($show_system_alias_popup && array_key_exists($natent['source']['network'], $system_alias_specialnet)): ?>
-								<a data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtoupper($natent['source']['network']) . '__NETWORK', true)?>" data-bs-html="true">
+								<a tabindex="0" data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtoupper($natent['source']['network']) . '__NETWORK', true)?>" data-bs-html="true">
 									<?=str_replace('_', '_<wbr>', htmlspecialchars(pprint_address($natent['source'], $nat_srctype_flags)))?>
 								</a>
 							<?php elseif ($show_system_alias_popup && array_key_exists($natent['source']['network'], $system_aliases_hosts)): ?>
-								<a data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtolower($natent['source']['network']), true)?>" data-bs-html="true">
+								<a tabindex="0" data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtolower($natent['source']['network']), true)?>" data-bs-html="true">
 									<?=str_replace('_', '_<wbr>', htmlspecialchars(pprint_address($natent['source'])))?>
 								</a>
 							<?php else: ?>
@@ -276,7 +277,7 @@ $system_aliases_hosts = get_reserved_table_names('', 'host,network,url,urltable'
 								<?=str_replace('_', '_<wbr>', htmlspecialchars(pprint_port($natent['sourceport'])))?>
 							</a>
 						<?php elseif ($show_system_alias_popup && array_key_exists($natent['sourceport'], $system_aliases_ports)): ?>
-							<a data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtolower($natent['sourceport']), true)?>" data-bs-html="true">
+							<a tabindex="0" data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtolower($natent['sourceport']), true)?>" data-bs-html="true">
 								<?=str_replace('_', '_<wbr>', htmlspecialchars(pprint_port($natent['sourceport'])))?>
 							</a>
 						<?php else: ?>
@@ -290,11 +291,11 @@ $system_aliases_hosts = get_reserved_table_names('', 'host,network,url,urltable'
 									<?=str_replace('_', '_<wbr>', htmlspecialchars(pprint_address($natent['destination'], $nat_dsttype_flags)))?>
 								</a>
 							<?php elseif ($show_system_alias_popup && array_key_exists($natent['destination']['network'], $system_alias_specialnet)): ?>
-								<a data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtoupper($natent['destination']['network']) . '__NETWORK', true)?>" data-bs-html="true">
+								<a tabindex="0" data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtoupper($natent['destination']['network']) . '__NETWORK', true)?>" data-bs-html="true">
 									<?=str_replace('_', '_<wbr>', htmlspecialchars(pprint_address($natent['destination'], $nat_dsttype_flags)))?>
 								</a>
 							<?php elseif ($show_system_alias_popup && array_key_exists($natent['destination']['network'], $system_aliases_hosts)): ?>
-								<a data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtolower($natent['destination']['network']), true)?>" data-bs-html="true">
+								<a tabindex="0" data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtolower($natent['destination']['network']), true)?>" data-bs-html="true">
 									<?=str_replace('_', '_<wbr>', htmlspecialchars(pprint_address($natent['destination'])))?>
 								</a>
 							<?php else: ?>
@@ -313,7 +314,7 @@ $system_aliases_hosts = get_reserved_table_names('', 'host,network,url,urltable'
 								<?=str_replace('_', '_<wbr>', htmlspecialchars(pprint_port($natent['dstport'])))?>
 							</a>
 						<?php elseif ($show_system_alias_popup && array_key_exists($natent['dstport'], $system_aliases_ports)): ?>
-							<a data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtolower($natent['dstport']), true)?>" data-bs-html="true">
+							<a tabindex="0" data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtolower($natent['dstport']), true)?>" data-bs-html="true">
 								<?=str_replace('_', '_<wbr>', htmlspecialchars(pprint_port($natent['dstport'])))?>
 							</a>
 						<?php else: ?>
@@ -328,7 +329,7 @@ $system_aliases_hosts = get_reserved_table_names('', 'host,network,url,urltable'
 									<?=str_replace('_', '_<wbr>', htmlspecialchars(pprint_address(['network' => $natent['target']], $nat_tgttype_flags)))?>
 								</a>
 							<?php elseif ($show_system_alias_popup && array_key_exists($natent['target'], $system_aliases_hosts)): ?>
-								<a data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtolower($natent['target']), true)?>" data-bs-html="true">
+								<a tabindex="0" data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtolower($natent['target']), true)?>" data-bs-html="true">
 									<?=str_replace('_', '_<wbr>', htmlspecialchars(pprint_address(['address' => $natent['target']])))?>
 								</a>
 							<?php elseif (empty($natent['target_subnet'])): ?>
@@ -359,7 +360,7 @@ $system_aliases_hosts = get_reserved_table_names('', 'host,network,url,urltable'
 						</td>
 
 						<td>
-							<?=htmlspecialchars($natent['descr'])?>
+							<?=isset($natent['disabled']) ? fs_badge('disabled') . ' ' : (($trclass !== '') ? fs_badge('disabled', gettext('Ignored'), gettext("This rule is being ignored")) . ' ' : '')?><?=htmlspecialchars($natent['descr'])?>
 						</td>
 
 						<!-- Action	 icons -->

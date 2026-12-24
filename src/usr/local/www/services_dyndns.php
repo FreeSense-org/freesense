@@ -138,7 +138,7 @@ foreach (config_get_path("dyndnses/dyndns", []) as $dyndns):
 							</td>
 							<td>
 <?php
-	print(htmlspecialchars($dyndns['descr']));
+	print((isset($dyndns['enable']) ? '' : fs_badge('disabled') . ' ') . htmlspecialchars($dyndns['descr']));
 ?>
 							</td>
 							<td class="fs-col-actions">

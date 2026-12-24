@@ -135,7 +135,7 @@ foreach (config_get_path('dnsupdates/dnsupdate', []) as $rfc2136):
 ?>
 					</td>
 					<td>
-						<?=htmlspecialchars($rfc2136['descr'])?>
+						<?=isset($rfc2136['enable']) ? '' : fs_badge('disabled') . ' '?><?=htmlspecialchars($rfc2136['descr'])?>
 					</td>
 					<td class="fs-col-actions">
 <?=fs_row_actions([

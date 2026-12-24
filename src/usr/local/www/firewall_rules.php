@@ -371,8 +371,8 @@ if (isset($if)):
 			<table id="ruletable" class="table table-hover table-rowdblclickedit" data-fs-rowselect>
 				<thead>
 					<tr>
-						<th><input type="checkbox" id="selectAll" name="selectAll" /></th>
-						<th><!-- status icons --></th>
+						<th><input type="checkbox" id="selectAll" name="selectAll" aria-label="<?=gettext('Select all')?>" /></th>
+						<th><span class="visually-hidden"><?=gettext('Status')?></span></th>
 						<th><?=gettext('States')?></th>
 <?php if ($if === 'FloatingRules'): ?>
 						<th><?=gettext('Interfaces')?></th>
@@ -500,11 +500,14 @@ foreach (get_filter_rules_list() as $filteri => $filterent):
 			display_separator($separators, $nrules, $columns_in_table);
 		}
 ?>
-<?php $fleet_locked = fleet_auto_entry($filterent); ?>
+<?php
+		$fleet_locked = fleet_auto_entry($filterent);
+		$rule_label = $filterent['descr'] ?: sprintf(gettext('rule %d'), $nrules + 1);
+?>
 					<tr id="fr<?=$nrules;?>"<?=$fleet_locked ? ' data-fs-locked' : ''?> class="<?=isset($filterent['disabled']) ? 'disabled' : ''?><?=$fleet_locked ? ' fs-locked' : ''?>">
 						<td>
 <?php /* A Fleet rule keeps its place when the order is stored, but it is never selected for changes. */ ?>
-							<input type="checkbox" id="frc<?=$nrules;?>" name="rule[]" value="<?=$filteri;?>"<?=$fleet_locked ? ' class="visually-hidden" tabindex="-1" aria-hidden="true"' : ''?>/>
+							<input type="checkbox" id="frc<?=$nrules;?>" name="rule[]" value="<?=$filteri;?>"<?=$fleet_locked ? ' class="visually-hidden" tabindex="-1" aria-hidden="true"' : ' aria-label="' . fs_h(sprintf(gettext('Select %s'), $rule_label)) . '"'?>/>
 						</td>
 
 	<?php
@@ -523,8 +526,9 @@ foreach (get_filter_rules_list() as $filteri => $filterent):
 		}
 	?>
 						<td title="<?=$title_text?>">
-							<a href="?if=<?=htmlspecialchars($if);?>&amp;act=toggle&amp;id=<?=$filteri;?>" usepost>
-								<i class="<?=$iconfn?>" title="<?=gettext("click to toggle enabled/disabled status");?>"></i>
+							<a href="?if=<?=htmlspecialchars($if);?>&amp;act=toggle&amp;id=<?=$filteri;?>" usepost
+							    aria-label="<?=fs_h($title_text . '. ' . sprintf(isset($filterent['disabled']) ? gettext('Enable %s') : gettext('Disable %s'), $rule_label))?>">
+								<i class="<?=$iconfn?>" title="<?=$title_text . '; ' . gettext("click to toggle enabled/disabled status");?>"></i>
 							</a>
 	<?php
 		if ($filterent['quick'] == 'yes') {
@@ -808,11 +812,11 @@ foreach (get_filter_rules_list() as $filteri => $filterent):
 									<?=str_replace('_', '_<wbr>', htmlspecialchars(pprint_address($filterent['source'])))?>
 								</a>
 							<?php elseif ($show_system_alias_popup && array_key_exists($filterent['source']['network'], $system_alias_specialnet)): ?>
-								<a data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtoupper($filterent['source']['network']) . '__NETWORK', true)?>" data-bs-html="true">
+								<a tabindex="0" data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtoupper($filterent['source']['network']) . '__NETWORK', true)?>" data-bs-html="true">
 									<?=str_replace('_', '_<wbr>', htmlspecialchars(pprint_address($filterent['source'], $filter_srcdsttype_flags)))?>
 								</a>
 							<?php elseif ($show_system_alias_popup && array_key_exists($filterent['source']['address'], $system_aliases_hosts)): ?>
-								<a data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtolower($filterent['source']['address']), true)?>" data-bs-html="true">
+								<a tabindex="0" data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtolower($filterent['source']['address']), true)?>" data-bs-html="true">
 									<?=str_replace('_', '_<wbr>', htmlspecialchars(pprint_address($filterent['source'])))?>
 								</a>
 							<?php else: ?>
@@ -825,7 +829,7 @@ foreach (get_filter_rules_list() as $filteri => $filterent):
 									<?=str_replace('_', '_<wbr>', htmlspecialchars(pprint_port($filterent['source']['port'])))?>
 								</a>
 							<?php elseif ($show_system_alias_popup && array_key_exists($filterent['source']['port'], $system_aliases_ports)): ?>
-								<a data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtolower($filterent['source']['port']), true)?>" data-bs-html="true">
+								<a tabindex="0" data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtolower($filterent['source']['port']), true)?>" data-bs-html="true">
 									<?=str_replace('_', '_<wbr>', htmlspecialchars(pprint_port($filterent['source']['port'])))?>
 								</a>
 							<?php else: ?>
@@ -838,11 +842,11 @@ foreach (get_filter_rules_list() as $filteri => $filterent):
 									<?=str_replace('_', '_<wbr>', htmlspecialchars(pprint_address($filterent['destination'])))?>
 								</a>
 							<?php elseif ($show_system_alias_popup && array_key_exists($filterent['destination']['network'], $system_alias_specialnet)): ?>
-								<a data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtoupper($filterent['destination']['network']) . '__NETWORK', true)?>" data-bs-html="true">
+								<a tabindex="0" data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtoupper($filterent['destination']['network']) . '__NETWORK', true)?>" data-bs-html="true">
 									<?=str_replace('_', '_<wbr>', htmlspecialchars(pprint_address($filterent['destination'], $filter_srcdsttype_flags)))?>
 								</a>
 							<?php elseif ($show_system_alias_popup && array_key_exists($filterent['destination']['address'], $system_aliases_hosts)): ?>
-								<a data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtolower($filterent['destination']['address']), true)?>" data-bs-html="true">
+								<a tabindex="0" data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtolower($filterent['destination']['address']), true)?>" data-bs-html="true">
 									<?=str_replace('_', '_<wbr>', htmlspecialchars(pprint_address($filterent['destination'])))?>
 								</a>
 							<?php else: ?>
@@ -855,7 +859,7 @@ foreach (get_filter_rules_list() as $filteri => $filterent):
 									<?=str_replace('_', '_<wbr>', htmlspecialchars(pprint_port($filterent['destination']['port'])))?>
 								</a>
 								<?php elseif ($show_system_alias_popup && array_key_exists($filterent['destination']['port'], $system_aliases_ports)): ?>
-								<a data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtolower($filterent['destination']['port']), true)?>" data-bs-html="true">
+								<a tabindex="0" data-bs-toggle="popover" data-bs-trigger="hover focus" title="<?=gettext('System alias details')?>" data-bs-content="<?=alias_info_popup(strtolower($filterent['destination']['port']), true)?>" data-bs-html="true">
 									<?=str_replace('_', '_<wbr>', htmlspecialchars(pprint_port($filterent['destination']['port'])))?>
 								</a>
 							<?php else: ?>
@@ -911,7 +915,7 @@ foreach (get_filter_rules_list() as $filteri => $filterent):
 							<?=$schedule_span_begin;?><?=str_replace('_', '_<wbr>', htmlspecialchars($filterent['sched']));?>&nbsp;<?=$schedule_span_end;?>
 						</td>
 						<td>
-							<?php if ($fleet_locked): ?><i class="fa-solid fa-lock fs-muted" aria-hidden="true"></i> <?php endif; ?><?=htmlspecialchars($filterent['descr']);?>
+							<?php if ($fleet_locked): ?><i class="fa-solid fa-lock fs-muted" aria-hidden="true"></i> <?php endif; ?><?=isset($filterent['disabled']) ? fs_badge('disabled') . ' ' : ''?><?=htmlspecialchars($filterent['descr']);?>
 						</td>
 						<td class="action-icons fs-col-actions">
 <?php if ($fleet_locked): ?>
@@ -924,9 +928,8 @@ foreach (get_filter_rules_list() as $filteri => $filterent):
 	endif;
 ?>
 						<!-- <?=(isset($filterent['disabled']) ? 'enable' : 'disable')?> -->
-							<a	class="fa-solid fa-anchor icon-pointer" id="Xmove_<?=$filteri?>" title="<?=$XmoveTitle?>"></a>
+							<a	class="fa-solid fa-anchor icon-pointer" id="Xmove_<?=$filteri?>" role="button" tabindex="0" title="<?=$XmoveTitle?>" aria-label="<?=$XmoveTitle?>"></a>
 <?php
-	$rule_label = $filterent['descr'] ?: sprintf(gettext('rule %d'), $nrules + 1);
 	/* request-derived URL parts pass htmlspecialchars() so the code scanner can see they are sanitized */
 	$rule_actions = [
 		['edit', "firewall_rules_edit.php?id={$filteri}", $rule_label],

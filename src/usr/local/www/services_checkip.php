@@ -120,7 +120,7 @@ foreach ($a_checkipservice as $checkipservice):
 ?>
 						<tr<?=(isset($checkipservice['enable']) ? '' : ' class="disabled"')?>>
 						<td>
-							<?=htmlspecialchars($checkipservice['name'])?>
+							<?=htmlspecialchars($checkipservice['name'])?><?=isset($checkipservice['enable']) ? '' : ' ' . fs_badge('disabled')?>
 						</td>
 						<td>
 							<?=htmlspecialchars($checkipservice['url'])?>
