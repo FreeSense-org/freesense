@@ -823,20 +823,57 @@ function fleet_apply_unlocked(array $m): callable {
 }
 
 /*
- * Leave the fleet: $why is "leave", "detach" (works without the controller) or
- * "rollback" (a failed join). Removes the listener, tunnel, access and <fleet>,
- * restores the REST API setting and keeps a copy of the last configuration.
+ * Whether the controller answered over the new tunnel within $seconds: a
+ * handshake (the keepalive starts one at once). Without one, outbound UDP
+ * to the controller is probably blocked.
  */
-function fleet_leave(string $why, ?array $restapi_before = null): void {
+function fleet_tunnel_answers(int $seconds): bool {
+	$peer = fleet_controller_peer(fleet_stored_peers());
+	for ($i = 0; ($peer !== null) && ($i < $seconds); $i++) {
+		if ((int)fleet_wg_value(fleet_exec(array('/usr/bin/wg', 'show', FLEET_WG_IF, 'latest-handshakes'))[1], $peer['public_key']) > 0) {
+			return true;
+		}
+		sleep(1);
+	}
+	return false;
+}
+
+/*
+ * Leave the fleet: $why is "leave", "detach" (the same, from the console) or
+ * "rollback" (a failed join, which also puts the names in $names back).
+ * Drops open change windows, so none brings the membership back; removes
+ * the listener, tunnel, access and <fleet>, restores the REST API setting
+ * and keeps a copy of the last configuration. The controller is not told,
+ * and the users and groups it made stay.
+ */
+function fleet_leave(string $why, ?array $restapi_before = null, array $names = array()): void {
 	fleet_lock_bypass(true);
+	$leave = function () use ($why, $restapi_before, $names) {
+		fleet_leave_unlocked($why, $restapi_before, $names);
+	};
 	try {
-		fleet_leave_unlocked($why, $restapi_before);
+		try {
+			$lock_taken = false;
+			fleet_confirm_locked(function () use ($leave, &$lock_taken) {
+				$lock_taken = true;
+				$leave();
+			}, 120);
+		} catch (FleetLockBusy $e) {
+			if ($lock_taken) {
+				throw $e;
+			}
+			/* Leaving always works, also when the lock does not (a full disk, a step that hangs). */
+			$leave();
+		}
 	} finally {
 		fleet_lock_bypass(false);
 	}
 }
 
-function fleet_leave_unlocked(string $why, ?array $restapi_before): void {
+function fleet_leave_unlocked(string $why, ?array $restapi_before, array $names): void {
+	fleet_confirm_discard();
+	/* A window that was just reverted changed the configuration under this process. */
+	config_read_file(true, false);
 	require_once('restapi_listener.inc');
 	if (($why !== 'rollback') && is_file(g_get('conf_path') . '/config.xml')) {
 		if (fleet_node_dir(FLEET_ARCHIVE_DIR)) {
