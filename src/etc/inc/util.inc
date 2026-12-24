@@ -1034,6 +1034,8 @@ function update_if_changed($varname, & $orig, $new) {
  * Shared form validation: rejects control characters in every posted field
  * and reports missing required fields. Used by the GUI pages and by the
  * REST API through the same save functions (moved here from guiconfig.inc).
+ * $GLOBALS['input_error_fields'] (message => field name) lets
+ * print_input_errors() link a message to its field.
  */
 function do_input_validation($postdata, $reqdfields, $reqdfieldsn, &$input_errors) {
 
@@ -1053,7 +1055,9 @@ function do_input_validation($postdata, $reqdfields, $reqdfieldsn, &$input_error
 		for ($i = 0; $i < count($reqdfields); $i++) {
 			$value = $postdata[$reqdfields[$i]] ?? "";
 			if (($value === array()) || ($value == "")) {
-				$input_errors[] = sprintf(gettext("The field %s is required."), $reqdfieldsn[$i]);
+				$message = sprintf(gettext("The field %s is required."), $reqdfieldsn[$i]);
+				$input_errors[] = $message;
+				$GLOBALS['input_error_fields'][$message] = $reqdfields[$i];
 			}
 		}
 	}

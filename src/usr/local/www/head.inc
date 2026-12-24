@@ -66,7 +66,7 @@ $fs_accent = isset($fs_accents[$fs_user_prefs['accent']]) ? $fs_user_prefs['acce
 
 ?>
 <!DOCTYPE html>
-<html lang="en" data-bs-theme="<?=$fs_colormode?>" data-fs-mode="<?=$fs_mode?>" data-fs-accent="<?=htmlspecialchars($fs_accent)?>" data-fs-density="<?=($fs_user_prefs['density'] === 'compact') ? 'compact' : 'comfortable'?>">
+<html lang="<?=htmlspecialchars(get_html_language())?>" data-bs-theme="<?=$fs_colormode?>" data-fs-mode="<?=$fs_mode?>" data-fs-accent="<?=htmlspecialchars($fs_accent)?>" data-fs-density="<?=($fs_user_prefs['density'] === 'compact') ? 'compact' : 'comfortable'?>">
 <head>
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 <?php if ($fs_mode === 'auto'): ?>
@@ -622,6 +622,7 @@ if ($fs_menu_mode === 'icons') {
 }
 ?>
 <body<?=empty($fs_body_class) ? '' : ' class="' . implode(' ', $fs_body_class) . '"'?>>
+<a class="fs-skip" href="#fs-main"><?=gettext('Skip to content')?></a>
 <nav id="topmenu" class="navbar navbar-expand-lg fs-topbar<?= ($menuclass == 'fixed') ? ' fixed-top' : '' ?>"<?= ($fs_user_prefs['nav'] === 'side') ? '' : ' data-bs-theme="dark"' ?>>
 	<div class="container fs-page">
 		<div class="fs-topbar-row">
@@ -732,7 +733,7 @@ if ($fs_menu_mode === 'icons') {
 	</div>
 </nav>
 
-<main class="fs-main">
+<main class="fs-main" id="fs-main" tabindex="-1">
 <div class="container fs-page <?=$menuclass?>">
 
 <?php

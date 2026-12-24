@@ -125,7 +125,7 @@ function display_error_form($http_code, $desc) {
 ?>
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="<?=htmlspecialchars(get_html_language())?>">
 	<head>
 		<meta name="viewport" content="width=device-width, initial-scale=1">
 <? include('includes/iconheaders.html') ?>
@@ -292,7 +292,7 @@ function display_login_form() {
 	}
 ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="<?=htmlspecialchars(get_html_language())?>">
 	<head>
 		<meta name="viewport" content="width=device-width, initial-scale=1">
 <? include('includes/iconheaders.html') ?>
@@ -321,7 +321,7 @@ function display_login_form() {
 					<h1 class="fs-login__title"><?=gettext('Sign in')?></h1>
 					<p class="fs-login__host"><?=$loginbannerstr?></p>
 <?php if (!empty($_POST['usernamefld']) && !empty($_SESSION['Login_Error'])): ?>
-					<div class="fs-login__error"><?=$_SESSION['Login_Error']?></div>
+					<div class="fs-login__error" role="alert"><?=$_SESSION['Login_Error']?></div>
 <?php endif; ?>
 <?php if ($warnclass == "pagebodywarn"): ?>
 					<div class="fs-login__warn"><?=gettext("The IP address being used to access this router is not configured locally, which may be forwarded by NAT or other means. If this forwarding is unexpected, it should be verified that a man-in-the-middle attack is not taking place.")?></div>

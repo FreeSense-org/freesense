@@ -119,6 +119,7 @@ check('validation: one in a nested list', count(dv(['a' => [["x\x01"]]])) === 1)
 check('validation: one error per field', count(dv(['a' => ["x\x01", "y\x02"]])) === 1);
 check('validation: clean values', dv(['a' => ['ok'], 'b' => 'ok']) === []);
 check('validation: a missing required field', count(dv([], ['a'])) === 1);
+check('validation: the message names its field', $GLOBALS['input_error_fields'] === ['The field a is required.' => 'a']);
 check('validation: an empty required field', count(dv(['a' => ''], ['a'])) === 1);
 check('validation: an empty required list', count(dv(['a' => []], ['a'])) === 1);
 check('validation: a filled required list', dv(['a' => ['x']], ['a']) === []);

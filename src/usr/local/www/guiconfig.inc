@@ -229,12 +229,15 @@ $wlan_modes = array(
 /* do_input_validation() lives in util.inc so the REST API can use it too. */
 
 function print_input_errors($input_errors) {
-	echo '<div class="alert alert-danger input-errors">';
+	echo '<div class="alert alert-danger input-errors" role="alert" tabindex="-1">';
 	echo '<p>' . gettext('The following input errors were detected:') . '</p>';
 	echo '<ul>';
 
 	foreach ($input_errors as $ierr) {
-		echo '<li>' . htmlspecialchars($ierr) . '</li>';
+		/* a message about one known field links to it (js/freesense-ui.js marks the field) */
+		$field = $GLOBALS['input_error_fields'][(string)$ierr] ?? null;
+		echo '<li>' . (($field === null) ? htmlspecialchars($ierr) :
+		    '<a class="alert-link" href="#' . fs_h($field) . '" data-fs-error-field="' . fs_h($field) . '">' . htmlspecialchars($ierr) . '</a>') . '</li>';
 	}
 
 	echo '</ul>';

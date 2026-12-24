@@ -24,6 +24,9 @@ $pgtitle = [gettext('Firewall'), gettext('Schedules'), htmlspecialchars($name), 
 $pglinks = ['', 'firewall_schedule.php', '', '@self'];
 ```
 
+`fs_editing_record()` tells the two apart on `?id=N` / `?dup=N` editors:
+`fs_editing_record() ? gettext('Edit alias') : gettext('Add alias')`. Never end with a bare "Edit".
+
 ---
 
 ## Page actions (header buttons)
@@ -175,10 +178,13 @@ The `data-fs-table` enhancer (JS, progressive; the page works without it) adds:
 |---|---|
 | Search | case-insensitive substring over `th[data-fs-search]` columns (all columns if none are marked); 150ms debounce; `/` focuses the field, Esc clears it; the term is kept in `?q=` via `history.replaceState` so filtered lists can be linked |
 | Filters | each `filters` key matches the `data-fs-filter-<key>` value on `<tr>` |
+| Paging | above 50 matching rows: a pager under the table (50, 100, 250 or all rows). Every row stays in the page, so a surrounding form posts them all. Ordered lists (drag handles, `tbody.user-entries`, `data-fs-rowselect`) always show every row; `data-fs-paging="off"` on the card switches it off for a table with its own grouping or paging |
+| URL | search, filters, page and rows per page are kept as `?q=`, `?f_<key>=`, `?p=`, `?rows=` (a second list on the page: `q-2` …) |
+| Live rows | rows a page adds, removes or replaces are filtered and paged again; the page number and filters stay. No call is needed; `root._fsTable.apply(false)` still works |
 | Count | "40 schedules" unfiltered, "12 of 40" while filtered (`aria-live="polite"`); pass `noun` and `noun_one` to the toolbar |
 | No results | inserts a "No {things} match “term”. Clear search" row; never a blank table |
-| Bulk | the select-all checkbox is tri-state; while ≥ 1 row is selected the toolbar swaps to the bulk bar ("3 selected" + actions + Clear); hidden rows are deselected when search hides them |
-| Sort | keeps `data-sortable`; sets `aria-sort` on the sorted `<th>` |
+| Bulk | the select-all checkbox is tri-state; while ≥ 1 row is selected the toolbar swaps to the bulk bar ("3 selected" + actions + Clear); rows hidden by search, a filter or the pager are deselected (also `rule[]` boxes), so a bulk action never reaches a row that is not on screen. With several pages "select all" means this page, and says so |
+| Sort | keeps `data-sortable`; sets `aria-sort` on the sorted `<th>`; the heading becomes a button, so it works from the keyboard |
 | Static rows | rows with `data-fs-static` (e.g. rule separators) are never hidden or counted |
 
 A sticky `thead` is **not** implemented yet: `.table-responsive` scrolls horizontally, which disables
@@ -222,7 +228,9 @@ Order is always **edit, copy, toggle, custom…, delete** (delete last, separate
 
 A single modal lives in `foot.inc`. `interceptGET()` opens it instead of `window.confirm()` for any `usepost` anchor with
 `data-fs-confirm`, `.do-confirm` or `.fa-trash-can`. Legacy anchors get a generic "Delete this item?" message,
-so package pages improve without edits. Submit buttons with `data-fs-confirm` use it too.
+so package pages improve without edits. Submit buttons with `data-fs-confirm` use it too, and so does every other
+`.btn-danger` or `.fa-trash-can` (add `no-confirm` to opt out). Scripts call `fsConfirm({title, detail, action, returnFocus})`,
+which returns a promise; `fsRebootPrompt(message)` offers a reboot after a setting that needs one. Never use `confirm()`.
 
 - The title names the object; the body states the consequence; buttons are **Cancel** (focused by default) and **{Verb}** (danger).
 - Esc and a backdrop click cancel. Focus returns to the trigger. Esc works from the moment the dialog opens (also
@@ -395,7 +403,7 @@ Action buttons are always one horizontal row, never stacked:
 ## Empty state
 
 `fs_empty_row(int $colspan, string $message, ?string $add_href = null, ?string $add_label = null)` renders a centered
-muted row with an optional Add button. When the user can't add (no privilege), pass `null`.
+muted row with an optional Add button (outline: the primary one is in the header). The message is a sentence with a full stop. When the user can't add (no privilege), pass `null`.
 
 ## Entry grid (repeated simple values inside a form)
 
@@ -523,6 +531,12 @@ a `btn-danger` action, and the primary button last (the button given to `new For
 `btn-primary` one). When another submit button comes before the primary, the form also gets an invisible
 copy of the primary as its first submit button, so Enter in a field still saves. Give a bar one
 `btn-primary` at most; exports and "Save & …" variants are `btn-outline-secondary`.
+
+## Input errors
+
+`print_input_errors()` takes the focus after a failed save. A message whose check named its field links to
+that field, and the field is marked (`is-invalid`, `aria-invalid`). `do_input_validation()` does this for
+required fields; a check of your own does it with `$GLOBALS['input_error_fields'][$message] = 'field_id'`.
 
 ## Alerts
 

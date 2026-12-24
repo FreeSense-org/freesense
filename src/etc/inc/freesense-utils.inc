@@ -4409,6 +4409,13 @@ function FreeSense_handle_custom_code($src_dir) {
 	}
 }
 
+/* The language of the page for <html lang="…">: "pt-BR" for pt_BR (set_language() ran before). */
+function get_html_language(): string {
+	$lang = str_replace('_', '-', (string)g_get('active_language', 'en-US'));
+
+	return preg_match('/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/D', $lang) ? $lang : 'en';
+}
+
 function set_language() {
 	global $g;
 
@@ -4422,6 +4429,7 @@ function set_language() {
 	if (function_exists('webui_user_language') && (($user_lang = webui_user_language()) !== '')) {
 		$lang = $user_lang;
 	}
+	$g['active_language'] = $lang;
 	$lang .= ".UTF-8";
 
 	putenv("LANG={$lang}");

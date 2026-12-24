@@ -1932,6 +1932,7 @@
 				list._fsTable.reveal(row);
 			}
 		}, true);
+		initErrors();
 		document.querySelectorAll('select[multiple][data-fs-checklist]').forEach(initChecklist);
 		document.querySelectorAll('select[multiple][data-fs-multiselect]').forEach(initMultiSelect);
 
@@ -1942,6 +1943,21 @@
 		document.querySelectorAll('.context-links a > i[title]').forEach(function (i) {
 			if (!i.parentNode.hasAttribute('aria-label')) {
 				i.parentNode.setAttribute('aria-label', i.getAttribute('title'));
+			}
+		});
+
+		// status icons in tables carry their meaning in the tooltip: say it to screen readers too
+		document.querySelectorAll('td > i[title]:not([aria-hidden]):not([role])').forEach(function (i) {
+			i.setAttribute('role', 'img');
+			i.setAttribute('aria-label', i.getAttribute('title'));
+		});
+
+		// anchors that act as buttons (no href) react to Enter and Space; Shift is passed on
+		document.addEventListener('keydown', function (e) {
+			var a = (e.key === 'Enter' || e.key === ' ') && e.target.matches ? e.target : null;
+			if (a && a.matches('a[role="button"]:not([href])')) {
+				e.preventDefault();
+				a.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, shiftKey: e.shiftKey}));
 			}
 		});
 
@@ -1987,11 +2003,71 @@
 		document.querySelectorAll('table[data-sortable] th').forEach(watchSortHeader);
 	}
 
+	/*
+	 * sortable.js sorts on a click on the header cell. A button around the
+	 * heading makes that reachable with the keyboard; its click bubbles up.
+	 */
+	function sortButton(th) {
+		if (th.getAttribute('data-sortable') === 'false' || th.closest('table').getAttribute('data-sortable') === 'false' ||
+		    th.querySelector('a, button, input, select') || th.matches('.fs-col-actions, .fs-col-select')) {
+			return;
+		}
+		var text = Array.prototype.some.call(th.childNodes, function (n) {
+			return n.textContent.trim() !== '' && !(n.classList && n.classList.contains('visually-hidden'));
+		});
+		if (!text) {
+			return;
+		}
+		var btn = document.createElement('button');
+		btn.type = 'button';
+		btn.className = 'fs-sort';
+		while (th.firstChild) {
+			btn.appendChild(th.firstChild);
+		}
+		th.appendChild(btn);
+	}
+
+	/*
+	 * After a failed save: the summary gets the focus, each message links to its
+	 * field when the server named it, and the field is marked.
+	 */
+	function initErrors() {
+		var box = document.querySelector('.input-errors');
+		if (!box) {
+			return;
+		}
+		box.querySelectorAll('a[data-fs-error-field]').forEach(function (a) {
+			var name = a.getAttribute('data-fs-error-field');
+			var field = document.getElementById(name) || document.getElementsByName(name)[0];
+			if (!field || field.type === 'hidden') {
+				a.replaceWith(document.createTextNode(a.textContent));
+				return;
+			}
+			field.classList.add('is-invalid');
+			field.setAttribute('aria-invalid', 'true');
+			a.addEventListener('click', function (e) {
+				e.preventDefault();
+				var body = field.closest('.panel-body.collapse:not(.show)');
+				if (body && window.bootstrap && window.bootstrap.Collapse) {
+					body.addEventListener('shown.bs.collapse', function () { field.focus(); }, {once: true});
+					window.bootstrap.Collapse.getOrCreateInstance(body, {toggle: false}).show();
+				} else {
+					field.focus();
+				}
+			});
+		});
+		/* a form that reopens in a dialog takes the focus itself */
+		if (!document.querySelector('[data-fs-open]')) {
+			box.focus();
+		}
+	}
+
 	function watchSortHeader(th) {
 		if (th._fsSortWatch) {
 			return;
 		}
 		th._fsSortWatch = true;
+		sortButton(th);
 		new MutationObserver(function () {
 			var dir = th.getAttribute('data-sorted') === 'true' ? th.getAttribute('data-sorted-direction') : null;
 			if (dir === 'ascending' || dir === 'descending') {
