@@ -689,7 +689,7 @@ events.push(function() {
 				$('#ldap_attr_user').val("<?=$tmpldata['attr_user'];?>");
 				$('#ldap_attr_group').val("<?=$tmpldata['attr_group'];?>");
 				$('#ldap_attr_member').val("<?=$tmpldata['attr_member'];?>");
-				$("#ldap_allow_unauthenticated").attr("checked", <?=$tmpldata['allow_unauthenticated'];?>);
+				$("#ldap_allow_unauthenticated").prop("checked", <?=$tmpldata['allow_unauthenticated'];?>);
 				break;
 <?php
 			$index++;
@@ -713,7 +713,7 @@ events.push(function() {
 		set_ldap_port();
 
 <?php
-	if ($act == 'edit') {
+	if (($act == 'edit') && (isset($id) || $dup)) {
 ?>
 		$('#type option:not(:selected)').each(function(){
 			$(this).attr('disabled', 'disabled');
