@@ -15,6 +15,9 @@
 	D.define('states', {
 		mount: function (w) {
 			w.state.h = [];
+			FS.api.get('/status/system/history', { range: '10m' }).then(function (r) {
+				w.state.h = (r.data.states || []).slice(-60).concat(w.state.h);
+			}, function () { /* no history yet */ });
 			w.$body.append(el('div', 'fs-stat'), el('div', 'fs-states-spark'), el('dl', 'fs-kv fs-kv-inline'));
 		},
 		load: function (w) {

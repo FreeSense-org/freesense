@@ -176,7 +176,7 @@ $gwh = fn_source($src, 'status_metrics_gateway_history');
 check(strpos($gwh, "preg_match('/^[A-Za-z0-9_.-]{1,64}\$/'") !== false && strpos($gwh, 'escapeshellarg($file)') !== false,
     'gateway RRD paths are built only from validated names and passed escaped');
 check(strpos($gwh, 'CDEF:dms=d,1000,*') !== false, 'gateway delay is converted from seconds to ms');
-$sysh = fn_source($src, 'status_metrics_system_history');
+$sysh = fn_source($src, 'status_metrics_system_rrd');
 check(strpos($sysh, 'CDEF:cpu=u,n,ADDNAN,s,ADDNAN,i,ADDNAN') !== false && strpos($sysh, 'CDEF:mem=a,w,ADDNAN,l,ADDNAN') !== false,
     'CPU = user+nice+system+interrupt, memory = active+wired+laundry');
 

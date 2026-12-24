@@ -22,9 +22,9 @@
 
 /*
  * The system statistics sampler (sysstat.inc): one snapshot a second in
- * /var/run/sysstat.json while someone reads it. Started on demand by
- * sysstat_read(); runs once (a lock on the PID file) and exits on its own
- * after ten minutes without a reader.
+ * /var/run/sysstat.json while someone reads it, and the recent history for the
+ * graphs always. Started at boot (rc.bootup) or by sysstat_read(); runs once
+ * (a lock on the PID file).
  */
 
 require_once('config.inc');

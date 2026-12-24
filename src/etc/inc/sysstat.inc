@@ -29,9 +29,12 @@
  * runs while a page or the API waits, CPU use is measured over a real
  * second whoever asks, and the last two minutes of CPU history come along.
  *
- * The sampler starts on demand (the first read starts it) and stops after
- * SYSSTAT_IDLE seconds without a reader, so an unwatched firewall pays
- * nothing. Owns no config.xml section.
+ * The sampler also keeps the last SYSSTAT_ROWS * SYSSTAT_STEP seconds of CPU,
+ * memory, mbuf, state table and interface traffic use in SYSSTAT_HISTFILE (a
+ * memory file system), so a graph has no hole for the time nobody had it open.
+ *
+ * It starts at boot, or with the first read. Without a reader for SYSSTAT_IDLE
+ * seconds it only takes that history sample. Owns no config.xml section.
  */
 
 require_once('config.inc');
@@ -44,6 +47,11 @@ define('SYSSTAT_DAEMON', '/usr/local/sbin/freesense-sysstatd');
 define('SYSSTAT_FRESH', 5);
 define('SYSSTAT_IDLE', 600);
 define('SYSSTAT_HISTORY', 120);
+define('SYSSTAT_HISTFILE', '/var/run/sysstat.history.json');
+define('SYSSTAT_STEP', 5);
+define('SYSSTAT_ROWS', 180);
+/* the history file stays small on a firewall with hundreds of VLANs */
+define('SYSSTAT_MAX_IFS', 64);
 
 /* ------------------------------------------------------------ parsers */
 
@@ -91,7 +99,99 @@ function sysstat_cpu_split(array $d): array {
 	return ['busy' => $p($all - $d[4]), 'user' => $p($d[0] + $d[1]), 'system' => $p($d[2]), 'interrupt' => $p($d[3])];
 }
 
+/*
+ * pure: bits/s and packets/s of every device between two counter samples
+ * {t, if: {device: [in bytes, out bytes, in packets, out packets]}}. A device
+ * that is new or whose counters went back has no reading.
+ */
+function sysstat_if_rates(array $prev, array $now): array {
+	$dt = ($now['t'] ?? 0) - ($prev['t'] ?? 0);
+	$out = [];
+	if ($dt <= 0) {
+		return $out;
+	}
+	foreach ($now['if'] ?? [] as $dev => $c) {
+		$p = $prev['if'][$dev] ?? null;
+		if (!is_array($p)) {
+			continue;
+		}
+		$r = [];
+		foreach ([8, 8, 1, 1] as $k => $factor) {
+			if ($c[$k] < $p[$k]) {
+				continue 2;
+			}
+			$r[] = (int)round(($c[$k] - $p[$k]) * $factor / $dt);
+		}
+		$out[$dev] = $r;
+	}
+	return $out;
+}
+
+/*
+ * pure: history rows ({t, cpu, mem, mbuf, states, if}) not older than $since as
+ * columns: t, cpu, mem, mbuf, states and, for $dev, in_bps, out_bps, in_pps, out_pps.
+ */
+function sysstat_history_columns(array $rows, int $since, ?string $dev = null): array {
+	$keys = ($dev === null) ? ['cpu', 'mem', 'mbuf', 'states'] : ['in_bps', 'out_bps', 'in_pps', 'out_pps'];
+	$out = array_fill_keys(array_merge(['t'], $keys), []);
+	foreach ($rows as $row) {
+		if (!is_array($row) || ((int)($row['t'] ?? 0) < $since)) {
+			continue;
+		}
+		$out['t'][] = (int)$row['t'];
+		foreach ($keys as $i => $k) {
+			$out[$k][] = ($dev === null) ? ($row[$k] ?? null) : ($row['if'][$dev][$i] ?? null);
+		}
+	}
+	return $out;
+}
+
+/*
+ * pure: older history (RRD columns, one row a minute) continued by the recent
+ * one: rows of $old up to the first recent row, then $recent. Columns that
+ * only $old has are null in the recent part.
+ */
+function sysstat_history_join(?array $old, array $recent): array {
+	if (($old === null) || empty($old['t'])) {
+		return $recent;
+	}
+	if (empty($recent['t'])) {
+		return $old;
+	}
+	$n = 0;
+	while (($n < count($old['t'])) && ($old['t'][$n] < $recent['t'][0])) {
+		$n++;
+	}
+	$out = $old;
+	foreach ($old as $k => $col) {
+		if (is_array($col)) {
+			$out[$k] = array_merge(array_slice($col, 0, $n), $recent[$k] ?? array_fill(0, count($recent['t']), null));
+		} elseif (($col === null) && isset($recent[$k])) {
+			$out[$k] = array_merge(($n > 0) ? array_fill(0, $n, null) : [], $recent[$k]);
+		}
+	}
+	return $out;
+}
+
 /* ------------------------------------------------------------ sampler */
+
+/* Byte and packet counters of every network device: {device: [in bytes, out bytes, in packets, out packets]}. */
+function sysstat_if_counters(): array {
+	$out = [];
+	foreach ((array)FreeSense_interface_listget() as $dev) {
+		if (preg_match('/^(lo|pflog|pfsync)[0-9]/', $dev)) {
+			continue;
+		}
+		$s = FreeSense_get_interface_stats($dev);
+		if (is_array($s)) {
+			$out[$dev] = [(int)$s['inbytes'], (int)$s['outbytes'], (int)($s['inpkts'] ?? 0), (int)($s['outpkts'] ?? 0)];
+		}
+		if (count($out) >= SYSSTAT_MAX_IFS) {
+			break;
+		}
+	}
+	return $out;
+}
 
 /* One fast sample: CPU ticks, load, frequency. */
 function sysstat_fast(): array {
@@ -126,43 +226,97 @@ function sysstat_disks(): array {
 	return status_metrics_parse_df((string)shell_exec('/bin/df -kTt ufs,zfs,tmpfs,cd9660 2>/dev/null'));
 }
 
-/* Write the snapshot atomically (mode 0644: readable by the WebUI's PHP). */
-function sysstat_write(array $snap): void {
-	$tmp = SYSSTAT_SNAPSHOT . '.' . getmypid();
-	if (@file_put_contents($tmp, json_encode($snap)) !== false) {
+/* Write a file atomically (mode 0644: readable by the WebUI's PHP). */
+function sysstat_write(array $data, string $file = SYSSTAT_SNAPSHOT): void {
+	$tmp = $file . '.' . getmypid();
+	if (@file_put_contents($tmp, json_encode($data)) !== false) {
 		@chmod($tmp, 0644);
-		@rename($tmp, SYSSTAT_SNAPSHOT);
+		@rename($tmp, $file);
+	} else {
+		@unlink($tmp);
 	}
 }
 
-/* The sampler loop (freesense-sysstatd). Returns when nobody read the snapshot for SYSSTAT_IDLE seconds. */
+/*
+ * The sampler loop (freesense-sysstatd): a snapshot a second while someone
+ * reads it, and a history row every SYSSTAT_STEP seconds always.
+ */
 function sysstat_run(): void {
-	$prev = sysstat_fast()['ticks'];
+	$prev = $row_ticks = sysstat_fast()['ticks'];
+	$counters = ['t' => microtime(true), 'if' => sysstat_if_counters()];
 	$slow = sysstat_slow();
+	$slow_at = $row_at = time();
 	$disks = sysstat_disks();
+	$disks_at = time();
 	$history = [];
-	$tick = 0;
+	$rows = sysstat_rows();
+	$watched = true;
 	@touch(SYSSTAT_READMARK);
 	while (true) {
 		sleep(1);
-		$tick++;
+		clearstatcache(true, SYSSTAT_READMARK);
+		$now = time();
+		$was = $watched;
+		$watched = ($now - (int)@filemtime(SYSSTAT_READMARK)) <= SYSSTAT_IDLE;
+		$row_due = ($now - $row_at) >= SYSSTAT_STEP || ($now < $row_at);
+		if (!$watched) {
+			if ($was) {
+				@unlink(SYSSTAT_SNAPSHOT);
+				$history = [];
+			}
+			if (!$row_due) {
+				continue;
+			}
+		}
 		$fast = sysstat_fast();
-		$use = sysstat_cpu_use($prev, $fast['ticks']);
-		$prev = $fast['ticks'];
-		if (($tick % 5) === 0) {
+		/* the slower figures start commands: seldom while nobody looks */
+		if (abs($now - $slow_at) >= ($watched ? SYSSTAT_STEP : 30)) {
 			$slow = sysstat_slow();
+			$slow_at = $now;
 		}
-		if (($tick % 60) === 0) {
-			$disks = sysstat_disks();
+		if ($watched) {
+			$use = sysstat_cpu_use($prev, $fast['ticks']);
+			if (abs($now - $disks_at) >= 60) {
+				$disks = sysstat_disks();
+				$disks_at = $now;
+			}
+			$history[] = ($use === null) ? null : $use['total']['busy'];
+			$history = array_slice($history, -SYSSTAT_HISTORY);
+			sysstat_write(['t' => $now, 'cpu' => $use, 'cpu_history' => $history, 'load' => $fast['load'],
+			    'freq_mhz' => $fast['freq_mhz'], 'disks' => $disks] + $slow);
 		}
-		$history[] = ($use === null) ? null : $use['total']['busy'];
-		$history = array_slice($history, -SYSSTAT_HISTORY);
-		sysstat_write(['t' => time(), 'cpu' => $use, 'cpu_history' => $history, 'load' => $fast['load'],
-		    'freq_mhz' => $fast['freq_mhz'], 'disks' => $disks] + $slow);
-		if ((time() - (int)@filemtime(SYSSTAT_READMARK)) > SYSSTAT_IDLE) {
-			@unlink(SYSSTAT_SNAPSHOT);
-			return;
+		$prev = $fast['ticks'];
+		if ($row_due) {
+			$use = sysstat_cpu_use($row_ticks, $fast['ticks']);
+			$next = ['t' => microtime(true), 'if' => sysstat_if_counters()];
+			$pct = function ($part, $all) { return (is_numeric($part) && ($all > 0)) ? round(100 * $part / $all, 1) : null; };
+			$rows[] = ['t' => $now, 'cpu' => ($use === null) ? null : $use['total']['busy'],
+			    'mem' => $pct($slow['memory']['used_bytes'], $slow['memory']['total_bytes']),
+			    'mbuf' => $pct($slow['mbuf']['used'] ?? null, $slow['mbuf']['max'] ?? 0),
+			    'states' => $slow['states']['current'], 'if' => sysstat_if_rates($counters, $next)];
+			$rows = array_slice($rows, -SYSSTAT_ROWS);
+			sysstat_write(['step' => SYSSTAT_STEP, 'rows' => $rows], SYSSTAT_HISTFILE);
+			$counters = $next;
+			$row_ticks = $fast['ticks'];
+			$row_at = $now;
 		}
+	}
+}
+
+/* The history rows on file that are still recent (oldest first); also what a restarted sampler goes on with. */
+function sysstat_rows(): array {
+	$doc = @json_decode((string)@file_get_contents(SYSSTAT_HISTFILE), true);
+	$now = time();
+	$old = $now - SYSSTAT_STEP * SYSSTAT_ROWS;
+	return array_values(array_filter((array)($doc['rows'] ?? []), function ($row) use ($old, $now) {
+		return is_array($row) && (($row['t'] ?? 0) >= $old) && ($row['t'] <= $now);
+	}));
+}
+
+/* Start the sampler when it is not running (a lock keeps it to one). */
+function sysstat_start(): void {
+	if (!sysstat_running()) {
+		mwexec_bg(SYSSTAT_DAEMON);
 	}
 }
 
@@ -187,9 +341,7 @@ function sysstat_read(): ?array {
 	if ($snap !== null) {
 		return $snap;
 	}
-	if (!sysstat_running()) {
-		mwexec_bg(SYSSTAT_DAEMON);
-	}
+	sysstat_start();
 	for ($i = 0; $i < 10; $i++) {
 		usleep(250000);
 		if (($snap = $fresh()) !== null) {

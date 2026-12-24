@@ -412,6 +412,28 @@ function status_metrics_xport($range, $defs) {
  * Null when the processor and memory RRDs do not exist yet.
  */
 function status_metrics_system_history($range) {
+	$recent = status_metrics_recent($range);
+	$old = status_metrics_system_rrd($range);
+	if (($old === null) && empty($recent['t'])) {
+		return null;
+	}
+	return sysstat_history_join($old, $recent) + array('range' => $range, 'step' => SYSSTAT_STEP);
+}
+
+/*
+ * The sampler's rows of the last minutes (sysstat.inc) as columns, for the
+ * short ranges; the long ones stay on the even steps of the RRD.
+ */
+function status_metrics_recent($range, $dev = null) {
+	require_once('sysstat.inc');
+	$short = in_array($range, array('10m', '1h'), true);
+	if ($short) {
+		sysstat_start();
+	}
+	return sysstat_history_columns($short ? sysstat_rows() : array(), time() - status_metrics_ranges()[$range][0], $dev);
+}
+
+function status_metrics_system_rrd($range) {
 	$dir = g_get('vardb_path') . '/rrd';
 	$cpu = "{$dir}/system-processor.rrd";
 	$mem = "{$dir}/system-memory.rrd";
@@ -671,6 +693,29 @@ function status_metrics_traffic_history($if, $range) {
 	if (!isset($ranges[$range]) || !preg_match('/^[a-z][a-z0-9_]{0,31}$/', (string)$if)) {
 		return null;
 	}
+	$recent = status_metrics_recent($range, (string)get_real_interface($if));
+	$old = status_metrics_traffic_rrd($if, $range);
+	if (($old === null) && empty(array_filter($recent['in_bps'], 'is_int'))) {
+		return null;
+	}
+	return sysstat_history_join($old, $recent) + array('interface' => $if, 'range' => $range, 'step' => SYSSTAT_STEP);
+}
+
+/* The last minutes of every assigned interface at once, for the small graphs: {t, interfaces: {wan: {in_bps, out_bps}}}. */
+function status_metrics_traffic_recent() {
+	require_once('sysstat.inc');
+	sysstat_start();
+	$rows = sysstat_rows();
+	$out = array('t' => array_column($rows, 't'), 'step' => SYSSTAT_STEP, 'interfaces' => array());
+	foreach (array_keys(get_configured_interface_with_descr()) as $if) {
+		$c = sysstat_history_columns($rows, 0, (string)get_real_interface($if));
+		$out['interfaces'][$if] = array('in_bps' => $c['in_bps'], 'out_bps' => $c['out_bps']);
+	}
+	return $out;
+}
+
+function status_metrics_traffic_rrd($if, $range) {
+	$ranges = status_metrics_ranges();
 	$dir = g_get('vardb_path') . '/rrd';
 	$file = "{$dir}/{$if}-traffic.rrd";
 	if (!is_file($file)) {

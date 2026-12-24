@@ -70,6 +70,7 @@
 		var frame = 0;
 		var onScreen = true;
 		var pending = false;
+		var seededNow = false;
 		/* Live glide: the x axis follows the clock a little behind now, so new samples slide in instead of stepping. */
 		var gliding = false, glideFrame = 0, lastGlide = 0, lag = opts.lag || 3, skew = null;
 		/* seconds the firewall's clock is ahead of this browser's (measured on every live sample) */
@@ -236,7 +237,7 @@
 		return {
 			seed: function (t, values) {
 				/* RRD rows run up to the next step boundary; drop rows in the future so live samples follow on. */
-				var now = serverNow(), n = 0;
+				var now = serverNow(), n = 0, live = data;
 				while (n < t.length && t[n] <= now) n++;
 				data = [t.slice(0, n)].concat(opts.series.map(function (s) {
 					return (values[s.key] || []).slice(0, n).map(function (v) { return signed(s, v); });
@@ -245,6 +246,11 @@
 				while (data[0].length && data.slice(1).every(function (col) { return col[col.length - 1] == null; })) {
 					data = data.map(function (col) { return col.slice(0, -1); });
 				}
+				/* live samples newer than the history stay */
+				var end = data[0].length ? data[0][data[0].length - 1] : 0, from = 0;
+				while (from < live[0].length && live[0][from] <= end) from++;
+				data = data.map(function (col, k) { return col.concat(live[k].slice(from)); });
+				seededNow = true;
 				prune();
 				draw();
 			},
@@ -252,6 +258,9 @@
 				if (t == null) return;
 				var last = data[0].length ? data[0][data[0].length - 1] : null;
 				if (last !== null && t <= last) return;
+				/* the first live answer has no rate yet: it must not cut the line off from the history */
+				if (seededNow && keys.every(function (k) { return values[k] == null; })) return;
+				seededNow = false;
 				/* follow the firewall's clock: smooth the offset, jump when it is far off */
 				var off = t - Date.now() / 1000;
 				skew = (skew === null || Math.abs(off - skew) > 5) ? off : skew * 0.8 + off * 0.2;

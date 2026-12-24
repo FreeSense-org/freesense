@@ -8,14 +8,15 @@
  * One row per assigned interface: link state, speed and duplex, addressing,
  * VLAN/LAGG, addresses, MAC and vendor, gateway, MTU and live rates with a
  * sparkline. A row opens the interface drawer (FSDashboard.nicDrawer).
- * Data: GET /api/v1/status/nics every 30 s, /status/traffic every tick.
+ * Data: GET /api/v1/status/nics every 30 s, /status/traffic every tick; the
+ * sparklines start with /status/traffic/recent.
  */
 (function ($, FS, D) {
 	'use strict';
 
 	var T = FS.t, F = FS.fmt, el = D.el;
 	var KIND_ICON = { ethernet: 'fa-ethernet', vlan: 'fa-tags', lagg: 'fa-link', wireless: 'fa-wifi', ppp: 'fa-plug', tunnel: 'fa-shield-halved', bridge: 'fa-bridge', loopback: 'fa-rotate', other: 'fa-network-wired' };
-	var NICS_EVERY = 30000;
+	var NICS_EVERY = 30000, SPARK = 40;
 
 	/* ------------------------------------------------ shared formatting */
 
@@ -121,12 +122,23 @@
 		});
 	}
 
+	/* The sparklines start with the last minutes, also after the page was left for a while. */
+	function seed(w) {
+		return FS.api.get('/status/traffic/recent').then(function (r) {
+			Object.keys(r.data.interfaces || {}).forEach(function (k) {
+				var i = r.data.interfaces[k];
+				w.state.hist[k] = i.in_bps.map(function (v, n) { return v == null ? null : v + (i.out_bps[n] || 0); }).slice(-SPARK);
+			});
+		}, function () { /* no history yet: they fill up live */ });
+	}
+
 	D.define('interfaces', {
 		mount: function (w) {
 			w.state.hist = {};
 			w.state.growth = {};
 			w.state.prev = {};
 			w.state.nicsAt = 0;
+			w.state.seenAt = 0;
 			w.$body.append(el('ul', 'fs-wlist fs-nic-list').attr('role', 'list'));
 			w.$body.on('click keydown', '.fs-nic', function (e) {
 				if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
@@ -149,11 +161,13 @@
 					return true;
 				}));
 			}
-			jobs.push(FS.api.get('/status/traffic').then(function (r) {
+			var away = Date.now() - w.state.seenAt > 10000 + 1000 * (w.settings.every != null ? +w.settings.every : w.def.every);
+			w.state.seenAt = Date.now();
+			jobs.push((away ? seed(w) : Promise.resolve()).then(function () { return FS.api.get('/status/traffic'); }).then(function (r) {
 				w.state.traffic = (r.data && r.data.interfaces) || {};
 				Object.keys(w.state.traffic).forEach(function (k) {
 					var t = w.state.traffic[k];
-					D.push(w.state.hist[k] = w.state.hist[k] || [], (t.in_bps == null) ? null : t.in_bps + (t.out_bps || 0), 40);
+					D.push(w.state.hist[k] = w.state.hist[k] || [], (t.in_bps == null) ? null : t.in_bps + (t.out_bps || 0), SPARK);
 				});
 				return false;
 			}));
@@ -307,7 +321,7 @@
 		});
 	};
 
-	/* Live In/Out tiles and a 10-minute chart (RRD seed, then samples every 2 s) in a detail box. */
+	/* Live In/Out tiles and a 10-minute chart (the history, then samples every 2 s) in a detail box. */
 	D.nicLive = function ($box, name, onChart, taskId) {
 		var $chart = $box.find('.fs-nicd-chart');
 		var chart = $chart.length ? FS.chart.timeseries($chart[0], {
@@ -321,10 +335,10 @@
 			run: function () {
 				var seed = seeded ? Promise.resolve() : FS.api.get('/status/traffic/history', { if: name, range: '10m' }).then(function (r) {
 					chart.seed(r.data.t, { in: r.data.in_bps, out: r.data.out_bps });
-				}, function () { /* no RRD yet: live only */ }).then(function () { seeded = true; });
+				}, function () { /* no history yet: live only */ }).then(function () { seeded = true; });
 				return seed.then(function () { return FS.api.get('/status/traffic', { if: name }); }).then(function (r) {
 					var t = (r.data.interfaces || {})[name] || {};
-					if (lastT && (r.data.t - lastT) > 20) seeded = !chart;
+					if (lastT && (r.data.t - lastT) > 10) seeded = !chart;
 					lastT = r.data.t;
 					$box.find('.fs-nicd-in b').text(F.bps(t.in_bps));
 					$box.find('.fs-nicd-out b').text(F.bps(t.out_bps));

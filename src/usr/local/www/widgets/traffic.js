@@ -6,7 +6,7 @@
  * Licensed under the Apache License, Version 2.0.
  *
  * Live throughput of one interface on a real time axis: the chart opens
- * with the RRD history of the chosen span (GET /api/v1/status/traffic/history)
+ * with the history of the chosen span (GET /api/v1/status/traffic/history)
  * and continues with a sample every 2 seconds (GET /status/traffic). In above
  * the axis, out below it.
  */
@@ -52,14 +52,14 @@
 			var seed = w.state.seeded ? Promise.resolve() : FS.api.get('/status/traffic/history', { if: iface, range: RANGE[span] || '10m' }).then(function (r) {
 				var d = r.data;
 				w.state.chart.seed(d.t, pps ? { in: d.in_pps || [], out: d.out_pps || [] } : { in: d.in_bps, out: d.out_bps });
-				w.foot(T('History from the RRD, then live every 2 seconds'));
+				w.foot(null);
 			}, function () {
-				w.foot(T('Live only: there is no history for this interface yet'));
+				w.foot(T('No history for this interface yet. It fills up from now on.'));
 			}).then(function () { w.state.seeded = true; });
 			return seed.then(function () { return FS.api.get('/status/traffic', { if: iface }); }).then(function (r) {
 				var v = (r.data.interfaces || {})[iface] || {};
-				/* back from a hidden tab or a pause: reseed from the RRD so the hole fills */
-				if (w.state.lastT && (r.data.t - w.state.lastT) > 20) w.state.seeded = false;
+				/* back from another page, a hidden tab or a pause: read the history again so the hole fills */
+				if (w.state.lastT && (r.data.t - w.state.lastT) > 10) w.state.seeded = false;
 				w.state.lastT = r.data.t;
 				var vin = pps ? v.in_pps : v.in_bps, vout = pps ? v.out_pps : v.out_bps;
 				w.state.chart.push(r.data.t, { in: vin, out: vout });

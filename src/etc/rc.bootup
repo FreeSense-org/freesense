@@ -476,6 +476,10 @@ reload_ttys();
 /* load graphing functions */
 enable_rrd_graphing();
 
+/* the recent history of the live graphs */
+require_once('sysstat.inc');
+sysstat_start();
+
 /* enable watchdog if supported */
 enable_watchdog();
 

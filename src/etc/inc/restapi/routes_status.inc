@@ -45,11 +45,14 @@ function restapi_routes_status() {
 		restapi_route('GET', '/v1/status/traffic/history', 'restapi_h_status_traffic_history', array(
 			'page' => 'status_graph.php', 'area' => 'status',
 			'query' => array('if' => 'Interface (wan, lan, opt1)', 'range' => '10m, 1h, 24h, 7d or 30d'),
-			'summary' => 'Traffic history from the interface RRDs: passed and blocked bits/s, passed packets/s')),
+			'summary' => 'Traffic history: passed and blocked bits/s, passed packets/s from the interface RRDs; 10m and 1h end with the last minutes in 5-second steps')),
+		restapi_route('GET', '/v1/status/traffic/recent', 'restapi_h_status_traffic_recent', array(
+			'page' => 'status_graph.php', 'area' => 'status',
+			'summary' => 'The last 15 minutes of every assigned interface in 5-second steps: bits/s in and out')),
 		restapi_route('GET', '/v1/status/system/history', 'restapi_h_status_system_history', array(
 			'page' => 'index.php', 'area' => 'system',
 			'query' => array('range' => '10m, 1h, 24h, 7d or 30d'),
-			'summary' => 'CPU, memory and mbuf use in percent and state table entries over time (system RRDs)')),
+			'summary' => 'CPU, memory and mbuf use in percent and state table entries over time (system RRDs; 10m and 1h end with the last minutes in 5-second steps)')),
 		restapi_route('GET', '/v1/status/gateways/history', 'restapi_h_status_gateway_history', array(
 			'page' => 'status_gateways.php', 'area' => 'status',
 			'query' => array('range' => '10m, 1h, 24h, 7d or 30d'),
@@ -162,6 +165,10 @@ function restapi_h_status_traffic_history($req) {
 		throw new RestApiError(404, 'no_history', 'There is no traffic history for this interface yet.');
 	}
 	return array('data' => $data);
+}
+
+function restapi_h_status_traffic_recent($req) {
+	return array('data' => status_metrics_traffic_recent());
 }
 
 function restapi_h_status_states($req) {

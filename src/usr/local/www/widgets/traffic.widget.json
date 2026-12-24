@@ -70,7 +70,6 @@
 		"Out",
 		"Peak",
 		"Traffic on %s",
-		"History from the RRD, then live every 2 seconds",
-		"Live only: there is no history for this interface yet"
+		"No history for this interface yet. It fills up from now on."
 	]
 }

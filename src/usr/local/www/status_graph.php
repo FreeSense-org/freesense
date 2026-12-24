@@ -325,7 +325,7 @@ events.push(function() {
 	FS.live.add({id: 'traffic-graph', every: 1, run: function() {
 		var seed = seeded ? Promise.resolve() : FS.api.get('/status/traffic/history', {if: iface, range: '10m'}).then(function(r) {
 			chart.seed(r.data.t, {in: r.data.in_bps, out: r.data.out_bps});
-		}, function() { /* no RRD for this interface: live only */ }).then(function() { seeded = true; });
+		}, function() { /* no history for this interface: live only */ }).then(function() { seeded = true; });
 		return seed.then(function() { return FS.api.get('/status/traffic', {if: iface}); }).then(function(r) {
 			var v = (r.data.interfaces || {})[iface];
 			if (!v) {
@@ -333,8 +333,8 @@ events.push(function() {
 				return;
 			}
 			$('#traffic-chart-error').hide();
-			/* back from a hidden tab or a pause: fetch the history again so the RRD fills the hole */
-			if (lastT && (r.data.t - lastT) > 20) {
+			/* back from a hidden tab or a pause: fetch the history again so the hole fills */
+			if (lastT && (r.data.t - lastT) > 10) {
 				seeded = false;
 			}
 			lastT = r.data.t;

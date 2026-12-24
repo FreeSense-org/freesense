@@ -6,7 +6,7 @@
  * Licensed under the Apache License, Version 2.0.
  *
  * CPU, memory, swap, mbuf and state table use, each with a sparkline that
- * starts with the last hour from the RRDs (GET /api/v1/status/system/history)
+ * starts with the recent history (GET /api/v1/status/system/history)
  * and continues with the live values (GET /status/system).
  */
 (function ($, FS, D) {
@@ -71,7 +71,7 @@
 				});
 				if (h.states) w.state.rawStates = h.states.slice(-KEEP / 2);
 				seedStates(w);
-			}, function () { /* no RRD history yet */ });
+			}, function () { /* no history yet */ });
 		},
 		load: function (w) {
 			return FS.api.get('/status/system').then(function (r) {

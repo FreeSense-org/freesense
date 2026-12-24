@@ -21,7 +21,7 @@ function fn_source($code, $name) {
 	return substr($code, $start, strpos($code, "\n}\n", $start) - $start) . "\n}\n";
 }
 
-foreach (['sysstat_parse_cptimes', 'sysstat_cpu_use', 'sysstat_cpu_split'] as $fn) {
+foreach (['sysstat_parse_cptimes', 'sysstat_cpu_use', 'sysstat_cpu_split', 'sysstat_if_rates', 'sysstat_history_columns', 'sysstat_history_join'] as $fn) {
 	eval(fn_source($src, $fn));
 }
 
@@ -43,7 +43,24 @@ check(strpos($system, 'sysstat_read()') !== false && strpos($system, 'shell_exec
 foreach (['status_metrics_sensors', 'status_metrics_states', 'status_metrics_parse_swapinfo', 'status_metrics_parse_mbuf', 'status_metrics_parse_df'] as $need) {
 	check(strpos($metrics, "function {$need}(") !== false, "the sampler's helper {$need}() exists");
 }
-check(strpos(fn_source($src, 'sysstat_run'), 'SYSSTAT_IDLE') !== false, 'the sampler stops when nobody reads');
+check(strpos(fn_source($src, 'sysstat_run'), 'SYSSTAT_IDLE') !== false, 'the sampler slows down when nobody reads');
+check(strpos(file_get_contents("{$root}/src/etc/rc.bootup"), 'sysstat_start();') !== false, 'the sampler starts at boot');
+
+/* The recent history: rates per device, columns, and the RRD rows before it */
+$a = ['t' => 100.0, 'if' => ['vtnet0' => [1000, 2000, 10, 20], 'vtnet1' => [500, 500, 5, 5], 'gone0' => [1, 1, 1, 1]]];
+$b = ['t' => 105.0, 'if' => ['vtnet0' => [6000, 2000, 60, 20], 'vtnet1' => [400, 900, 9, 9], 'new0' => [9, 9, 9, 9]]];
+check(sysstat_if_rates($a, $b) === ['vtnet0' => [8000, 0, 10, 0]], 'rates per device; a reset counter or a new device has none');
+check(sysstat_if_rates($b, $a) === [] && sysstat_if_rates([], $b) === [], 'no rates without an earlier sample');
+$rows = [['t' => 90, 'cpu' => 1.0, 'if' => []], ['t' => 100, 'cpu' => 2.5, 'mem' => 19.0, 'mbuf' => 1.0, 'states' => 70, 'if' => ['vtnet0' => [8, 9, 1, 2]]],
+    ['t' => 105, 'cpu' => null, 'mem' => 19.0, 'mbuf' => 1.0, 'states' => 71, 'if' => []]];
+check(sysstat_history_columns($rows, 95) === ['t' => [100, 105], 'cpu' => [2.5, null], 'mem' => [19.0, 19.0], 'mbuf' => [1.0, 1.0], 'states' => [70, 71]], 'system columns');
+$recent = sysstat_history_columns($rows, 95, 'vtnet0');
+check($recent === ['t' => [100, 105], 'in_bps' => [8, null], 'out_bps' => [9, null], 'in_pps' => [1, null], 'out_pps' => [2, null]], 'columns of one device');
+$old = ['interface' => 'wan', 'step' => 60, 't' => [0, 60, 120], 'in_bps' => [1.5, 2.5, null], 'out_bps' => [1, 2, 3], 'in_block_bps' => [0, 0, 0], 'in_pps' => null];
+$j = sysstat_history_join($old, $recent);
+check($j['t'] === [0, 60, 100, 105] && $j['in_bps'] === [1.5, 2.5, 8, null] && $j['in_block_bps'] === [0, 0, null, null] && $j['in_pps'] === [null, null, 1, null] &&
+    $j['interface'] === 'wan', 'older rows end where the recent ones start');
+check(sysstat_history_join(null, $recent) === $recent && sysstat_history_join($old, ['t' => [], 'in_bps' => []]) === $old, 'one of the two alone');
 $daemon = file_get_contents("{$root}/src/usr/local/sbin/freesense-sysstatd");
 check(strpos($daemon, 'flock($fp, LOCK_EX | LOCK_NB)') !== false, 'only one sampler runs');
 
