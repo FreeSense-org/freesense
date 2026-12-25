@@ -812,8 +812,9 @@ function lock($lock, $op = LOCK_SH) {
 	if (!$lock) {
 		die(gettext("WARNING: A name must be given as parameter to lock() function."));
 	}
-	// Mode 'c' creates the file if needed and never truncates it.
-	if ($fp = @fopen(lock_file_path($lock), "c")) {
+	// Mode 'c' creates the file if needed and never truncates it. 'e' closes it in
+	// programs started while it is held: a daemon would keep the lock for ever.
+	if ($fp = @fopen(lock_file_path($lock), "ce")) {
 		if (flock($fp, $op)) {
 			return $fp;
 		} else {
@@ -827,7 +828,7 @@ function try_lock($lock, $timeout = 5) {
 	if (!$lock) {
 		die(gettext("WARNING: A name must be given as parameter to try_lock() function."));
 	}
-	if ($fp = @fopen(lock_file_path($lock), "c")) {
+	if ($fp = @fopen(lock_file_path($lock), "ce")) {
 		$trycounter = 0;
 		while (!flock($fp, LOCK_EX | LOCK_NB)) {
 			if ($trycounter >= $timeout) {

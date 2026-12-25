@@ -1469,7 +1469,7 @@ function config_cache_path(): string {
  *                       writer holds the exclusive config lock.
  */
 function config_cache_lock() {
-	$fp = @fopen(lock_file_path('config'), 'c');
+	$fp = @fopen(lock_file_path('config'), 'ce');
 	if ($fp === false) {
 		return null;
 	}

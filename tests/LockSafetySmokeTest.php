@@ -78,6 +78,23 @@ check(file_exists($db . '/freesense/locks/.._.._escape.lock'), 'an unsafe name m
 unlock(lock('voucher-guest_zone.1', LOCK_EX));
 check(file_exists($db . '/freesense/locks/voucher-guest_zone.1.lock'), 'ordinary names must be kept as they are');
 
+// A program started while a lock is held must not inherit it (a daemon would keep it for ever).
+{
+	$held = lock('xmlrpc', LOCK_EX);
+	$child = proc_open(['sleep', '5'], [], $pipes);
+	unlock($held);
+	$held = lock('xmlrpc', LOCK_EX | LOCK_NB);
+	fclose($held);
+	$held = lock('xmlrpc', LOCK_EX);
+	$other = proc_open(['sleep', '5'], [], $pipes);
+	fclose($held);
+	$probe = fopen($db . '/freesense/locks/xmlrpc.lock', 'c');
+	check(flock($probe, LOCK_EX | LOCK_NB), 'a program started under a lock must not keep it');
+	fclose($probe);
+	proc_terminate($child);
+	proc_terminate($other);
+}
+
 unlock_force('voucher-guest_zone.1');
 check(!file_exists($db . '/freesense/locks/voucher-guest_zone.1.lock'), 'unlock_force must remove the file');
 
