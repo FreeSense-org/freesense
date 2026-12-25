@@ -378,6 +378,7 @@ $system_menu[] = array(gettext("Update"), "/pkg_mgr_install.php?id=firmware", 'g
 $system_menu[] = array(gettext("General Setup"), "/system.php", 'group' => 'general');
 $system_menu[] = array(gettext("Boot Environments"), "/system_boot_environments.php", 'group' => 'general');
 $system_menu[] = array(gettext("High Availability"), "/system_hasync.php", 'group' => 'network');
+$system_menu[] = array(gettext("Central Management"), "/system_fleet.php", 'group' => 'network');
 $system_menu[] = array(gettext("Package Manager"), "/pkg_mgr_installed.php", 'group' => 'general');
 $system_menu[] = array(gettext("Setup Wizard"), "/wizard.php?xml=setup_wizard.xml", 'group' => 'general');
 $system_menu[] = array(gettext("Routing"), "/system_gateways.php", 'group' => 'network');
